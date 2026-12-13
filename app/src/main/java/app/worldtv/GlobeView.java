@@ -224,6 +224,12 @@ final class GlobeView extends View {
         return selected;
     }
 
+    /** Whether the globe has this country and it can be chosen in this mode. */
+    boolean selectable(String code) {
+        Country c = byCode.get(code);
+        return c != null && c.group != null;
+    }
+
     /** Selects a country by ISO code (falling back to any available one) and turns the globe to it. */
     void selectCode(String code, boolean animate) {
         Country c = byCode.get(code);

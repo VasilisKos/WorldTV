@@ -446,9 +446,24 @@ final class Stats {
      * itself; time from before streams were told apart is listed for the channel.
      */
     List<Play> plays(boolean radio, int year, int n) {
+        return plays(e -> e.radio == radio, year, n);
+    }
+
+    /** Every channel's and station's streams played in a country (ISO code, GB for UK), longest first. */
+    List<Play> playsIn(String country, int year, Boolean radio) {
+        return plays(e -> (radio == null || e.radio == radio) && country.equals(countryCode(e)), year, Integer.MAX_VALUE);
+    }
+
+    private static String countryCode(Entry e) {
+        if (e.country == null || e.country.length() != 2 || e.country.equals(TvRepository.UNSORTED)) return null;
+        String code = e.country.toUpperCase(Locale.ROOT);
+        return code.equals("UK") ? "GB" : code;
+    }
+
+    private List<Play> plays(java.util.function.Predicate<Entry> which, int year, int n) {
         List<Play> out = new ArrayList<>();
         for (Entry e : entries.values()) {
-            if (e.radio != radio) continue;
+            if (!which.test(e)) continue;
             long rest = year > 0 ? e.yearMs(year) : e.ms;
             for (Map.Entry<String, Stream> x : e.streams.entrySet()) {
                 Stream s = x.getValue();
@@ -470,13 +485,17 @@ final class Stats {
 
     /** Country codes with at least a minute, largest first; {@code year} > 0 counts only that year. */
     List<Map.Entry<String, Long>> countriesBy(int year, int n) {
+        return countriesBy(year, n, null);
+    }
+
+    /** @param radio only radio (true) or only TV (false); null for both together */
+    List<Map.Entry<String, Long>> countriesBy(int year, int n, Boolean radio) {
         Map<String, Long> m = new HashMap<>();
         for (Entry e : entries.values()) {
-            if (e.country == null || e.country.length() != 2 || e.country.equals(TvRepository.UNSORTED)) continue;
-            long v = year > 0 ? e.yearMs(year) : e.ms;
-            String code = e.country.toUpperCase(Locale.ROOT);
-            if (code.equals("UK")) code = "GB";
-            m.merge(code, v, Long::sum);
+            if (radio != null && e.radio != radio) continue;
+            String code = countryCode(e);
+            if (code == null) continue;
+            m.merge(code, year > 0 ? e.yearMs(year) : e.ms, Long::sum);
         }
         List<Map.Entry<String, Long>> out = new ArrayList<>();
         for (Map.Entry<String, Long> x : m.entrySet()) if (x.getValue() >= MINUTE) out.add(x);

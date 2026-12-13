@@ -12,8 +12,8 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/globe.jpg" alt="The 3D globe, with the United States selected" width="100%"><br><b>Globe:</b> the arrow keys hop from country to country</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-zoom.jpg" alt="The globe zoomed in on Finland" width="100%"><br>It zooms in to fit the selected country</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe.jpg" alt="The 3D globe, with the United States selected and the filters above it" width="100%"><br><b>Globe:</b> the arrow keys hop from country to country</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe-zoom.jpg" alt="The globe zoomed in on Finland, with only countries that have News channels lit" width="100%"><br>It zooms in to fit the country; hold ▲ for filters, here News</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="Searching for “japan”: the country Japan above matching channels, with country and category chips" width="100%"><br><b>Search &amp; browse:</b> a country above matching channels, narrowed by country and category</td>
@@ -29,7 +29,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/recap.jpg" alt="The yearly recap: time tuned in, days, streak, countries and month by month" width="100%"><br><b>Your year in WorldTV:</b> a recap of the year so far</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-explored.jpg" alt="The globe with the countries you&#x27;ve tuned in to highlighted" width="100%"><br><b>Countries explored</b>, highlighted on the globe</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe-explored.jpg" alt="The countries you&#x27;ve tuned in to, listed beside the globe with their ranks" width="100%"><br><b>Countries explored:</b> ▲ ▼ turns the globe; TV, radio or both</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.jpg" alt="Settings, with its sections on the left and Playback open" width="100%"><br><b>Settings,</b> grouped into sections</td>
@@ -59,7 +59,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **Live TV:** thousands of public channels from the [iptv-org](https://github.com/iptv-org/iptv) community list, by country or category.
 - **Radio:** every station in the [radio-browser.info](https://www.radio-browser.info) directory, tens of thousands in all. Big countries load in pages, so the first stations appear within a second or two while the rest fill in.
 - **Live preview** in the guide; press OK again for full screen.
-- **TV-style channel surfing:** in full screen, ↑/↓ or CH+/CH− change channel, with the channel name and details shown for a few seconds. Broken channels are skipped while surfing (you can turn this off).
+- **TV-style channel surfing:** in full screen, ▲/▼ or CH+/CH− change channel, with the channel name and details shown for a few seconds. Broken channels are skipped while surfing (you can turn this off).
 - **Full-screen options (`Hold OK` or `Menu`):** **add a stream** (up to 4 at once), **change channel** with the same search, filters, groups and recent list as the guide, **switch stream**, put the channel in a **group**, go back to the **previous channel**, set the **sleep timer**, and choose **captions**, **quality**, **audio track** and **stream health**. BACK goes back one screen at a time.
 - **Multi-view (up to 4 streams at once):** in full screen, hold `OK` → **Add stream** and pick a channel; repeat for a third and fourth.
   - `◀ ▲ ▼ ▶` moves the sound and the outline between streams, `OK` changes the channel of the active one, and `BACK` keeps only the active stream, without reloading it.
@@ -67,7 +67,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
   - Each stream has its own captions and quality. With several on screen, WorldTV plays a lower quality of the same stream where there is one, and goes back up if that doesn't work.
 - **Radio "Now Playing" screen:** full-screen radio shows the station logo, live song/artist metadata (ICY/Shoutcast when broadcast), local clock and sleep timer countdown, with gentle pixel shift to protect OLED screens.
 - **Sleep timer:** stop playback automatically after 15, 30, 45, 60 or 90 minutes, with a 1-minute warning and countdown badge.
-- **Channels with several streams:** they can carry different programs or languages, so WorldTV asks which one to play and shows each one's name and quality. Change it later with **Switch stream**. If a stream fails or stalls, the next one is tried.
+- **Channels with several streams:** they can carry different programs or languages, so WorldTV asks which one to play and shows each one's name and quality. While it plays, the info shown with OK names the stream on screen. Change it later with **Switch stream**. If a stream fails or stalls, the next one is tried.
 - **Fewer endless spinners:** a stream that is still loading after 10 seconds is given up (change this with **Give up on a stream after**). With a longer wait chosen, WorldTV still moves on after about half of it when no data arrives at all. A stream that stalls or breaks after it has been playing (for example when its live playlist stops updating for a moment) is reloaded at the live edge, up to three times in three minutes, before WorldTV gives up.
 - **Smoother live streams:** many live streams carry wrong clock stamps or number their programs inconsistently. WorldTV corrects both, so streams no longer stutter or jump when one program hands over to the next.
 - **Stream health:** optional readings in a corner of each stream: playback state, resolution, frame rate, bitrate, codecs, audio, buffer, live delay, dropped frames and time spent buffering. Only values the stream reports are shown. Turn it on and pick the corner from the full-screen options or in Settings.
@@ -75,7 +75,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **Opens where you left off:** the same list, channel, and multi-view streams. Or choose to start in TV or Radio.
 
 ### Finding things
-- **🌍 Globe:** a 3D globe you steer with the arrow keys. Each press hops to the next country in that direction, and the globe turns and zooms to fit it, so even Malta or Luxembourg is easy to reach. Countries without channels are dimmed and skipped.
+- **🌍 Globe:** a 3D globe you steer with the arrow keys. Each press hops to the next country in that direction, and the globe turns and zooms to fit it, so even Malta or Luxembourg is easy to reach. Countries without channels are dimmed and skipped. Hold **▲** to reach the filters at the top: the country follows the globe (choose one and the globe turns to it), and a category or broadcast language lights up only the countries that have some.
 - **🔍 Search & browse (TV):** type a name, or leave the box empty and browse. Narrow the list by country, category and broadcast language, each with channel counts, in any combination: "bbc" in News, or Sports in Argentina. Typing a country or category name offers it as a filter. Recent searches appear as chips; hold OK on one to remove it. The keyboard opens only when you press OK on the search box.
 - **Search (radio):** by station or country name. Countries appear above the stations; open one to see all its stations.
 - Accents are ignored, and codes and common names work too ("uk", "usa", "u.s.a.", "gbr", "turkey", "holland", "deutschland"), as do English country names in any menu language.
@@ -90,21 +90,21 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **➕ My channels / My stations:** add a stream link (HLS `.m3u8`, `.mp3`, `.aac`…) or import a whole `.m3u` playlist, which brings in every channel with its name, logo and group. Radio `.pls` and `.m3u` files work too. Hold OK on one of your entries to remove it. You can also add them on the companion website, where typing is easier.
 
 ### Made for a remote
-- **Full-width browsing:** the left menu folds away when you move into a list, so the list and a bigger preview fill the screen. Press ← to bring it back.
-- **Nothing changes until you press OK:** moving through the menu only highlights entries; OK opens one, and → goes into the list already showing.
-- **Straight to full screen and back:** → in a list goes full screen when something is playing, and ← returns to the list. ← again opens the menu.
+- **Full-width browsing:** the left menu folds away when you move into a list, so the list and a bigger preview fill the screen. Press ◀ to bring it back.
+- **Nothing changes until you press OK:** moving through the menu only highlights entries; OK opens one, and ▶ goes into the list already showing.
+- **Straight to full screen and back:** ▶ in a list goes full screen when something is playing, and ◀ returns to the list. ◀ again opens the menu.
 - **On-screen help:** the keys listed under the preview change with where you are (menu, list, category chips, TV / Radio switch, search, My channels).
 - **Playback badges** show the selected stream number, quality, region lock and sleep timer when available. They disappear with the controls.
 - **Remote navigation** remembers your highlighted row when you move between the menu, channel list and preview or switch tabs in Change channel.
 - **Clear cues:** solid blue marks what is active (TV or Radio, the chosen filter) and a ring marks where you are, so there is only ever one focus mark.
-- **Hold ↑** in the menu to jump to the TV / Radio switch, or in a list to jump to its top.
+- **Hold ▲** in the menu to jump to the TV / Radio switch, or in a list to jump to its top.
 - **Long names scroll** across when they don't fit, in lists, titles, Settings and the player.
 
 ### Stats, languages and updates
 - **📊 Stats:**
   - a chart of the last 14 days, TV and radio stacked; your current and longest streak, daily average, and how your time splits between TV and radio
   - total and last-7-day time, and your most-watched channels and most-played stations: press OK on one to play it. Each stream of a channel is counted by itself
-  - **Countries explored:** how many, your top countries, and OK shows their ranks on the globe by combined TV and radio time
+  - **Countries explored:** how many, your top countries, and OK shows them on the globe, ranked by combined TV and radio time. ▲ / ▼ goes through the list and turns the globe, and ▲ from the top chooses TV, radio or both; OK lists every stream and station you played in that country, and OK on one plays it
   - **Your year in WorldTV:** time tuned in, days you tuned in, longest streak, month by month, busiest month and day, and what you played most
   - **Streams that failed most**, with how often (press OK to try one again)
 
@@ -129,14 +129,14 @@ Once WorldTV is installed, later versions can be installed from inside the app (
 ### A. Downloader app (easiest)
 
 **Google TV / Android TV**
-1. Settings → System → About → click **Android TV OS build** 7 times to turn on Developer options.
+1. Settings → System → About ▶ click **Android TV OS build** 7 times to turn on Developer options.
 2. Install **Downloader** (by AFTVnews) from the Play Store.
-3. Settings → Apps → Security & restrictions → **Unknown sources** → allow **Downloader**.
+3. Settings → Apps → Security & restrictions → **Unknown sources** ▶ allow **Downloader**.
 4. Open Downloader, enter **4461597**, and choose **Install**.
 
 **Amazon Fire TV**
 1. Install **Downloader** (by AFTVnews) from the Amazon Appstore.
-2. Settings → My Fire TV → **Developer options** → **Install unknown apps** → turn on **Downloader**. If Developer options is missing: Settings → My Fire TV → **About** → click your device's name 7 times.
+2. Settings → My Fire TV → **Developer options** → **Install unknown apps** ▶ turn on **Downloader**. If Developer options is missing: Settings → My Fire TV → **About** ▶ click your device's name 7 times.
 3. Open Downloader, enter **4461597**, and choose **Install**.
 
 ### B. From a computer with ADB
@@ -165,40 +165,43 @@ WorldTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). N
 |---|---|---|
 | Channel list | OK on a channel | Play it in the preview |
 | | OK on the playing channel | Full screen |
-| | → (while something plays) | Full screen |
+| | ▶ (while something plays) | Full screen |
 | | Hold OK (or Menu / Bookmark) | Choose the channel's groups |
 | | Hold OK in My channels / My stations | Remove the entry |
-| | ↑ from the top of a list with chips | Jump to the chosen chip (← / → to pick, OK to filter, ↓ back to the list) |
-| | Hold ↑ | Jump to the top of the list |
-| | ← (at the left edge) or BACK | Bring back the left menu |
-| Left menu | ↑ / ↓ | Move the highlight (the list on the right stays as it is) |
+| | ▲ from the top of a list with chips | Jump to the chosen chip (◀ / ▶ to pick, OK to filter, ▼ back to the list) |
+| | Hold ▲ | Jump to the top of the list |
+| | ◀ (at the left edge) or BACK | Bring back the left menu |
+| Left menu | ▲ / ▼ | Move the highlight (the list on the right stays as it is) |
 | | OK | Open the highlighted entry and go into its list |
-| | → | Go into the list that's showing |
-| | Hold ↑ | Jump to the TV / Radio switch; the menu highlight moves to its top (Search & browse, Groups, Recent, My channels, Globe, Stats, Settings…) |
+| | ▶ | Go into the list that's showing |
+| | Hold ▲ | Jump to the TV / Radio switch; the menu highlight moves to its top (Search & browse, Groups, Recent, My channels, Globe, Stats, Settings…) |
 | | BACK | Exit WorldTV |
 | TV / Radio switch | OK on 📺 TV or 📻 Radio | Switch mode |
-| | ↑ / ↓ | Up to 🔍 / 🌍 beside the title, down to the menu |
+| | ▲ / ▼ | Up to 🔍 / 🌍 beside the title, down to the menu |
 | 🔍 / 🌍 (beside the title) | OK | Search & browse / open the globe. The remote's Search key opens the keyboard straight away |
-| Search & browse | OK on the search box, type, then ✓ | Search; ↓ goes to the chips and results |
+| Search & browse | OK on the search box, type, then ✓ | Search; ▼ goes to the chips and results |
 | | OK on a chip | Choose a country, category or language, clear the filters, play something at random, or repeat a recent search |
 | | OK on a country or category row | Apply it as a filter (TV) or open the country (radio); BACK closes the country drop-down |
 | My channels / My stations | OK on Add a channel / Add a station | Open the form: type the name, then the link, then Save. ✓ (Next) on the keyboard moves to the next field; on Fire TV, BACK closes the keyboard and moves on too |
 | Globe | ◀ ▲ ▼ ▶ | Move to the next country in that direction |
+| | Hold ▲ | Go to the filters (country, category, language); ◀ ▶ between them, OK to change one, ▼ or BACK back to the globe |
 | | OK / BACK | Open the selected country / close the globe |
-| Settings | ↑ / ↓ in the section list | Show each section (Language, Start-up, Browsing, Playback, Sync & data, About & updates) |
-| | → or OK in the section list | Go into the section's settings |
-| | OK or ← / → | Change the highlighted setting. ← on other rows, or BACK, returns to the section list |
-| Stats | ↑ / ↓ | Move between the rows you can select (the recap, channels, stations, Countries explored), scrolling through the rest |
+| Globe from Stats | ▲ / ▼ | Next country you've tuned in to; the globe turns to it |
+| | OK / BACK | What you played there (OK plays one) / back to Stats |
+| Settings | ▲ / ▼ in the section list | Show each section (Language, Start-up, Browsing, Playback, Sync & data, About & updates) |
+| | ▶ or OK in the section list | Go into the section's settings |
+| | OK or ◀ / ▶ | Change the highlighted setting. ◀ on other rows, or BACK, returns to the section list |
+| Stats | ▲ / ▼ | Move between the rows you can select (the recap, channels, stations, Countries explored), scrolling through the rest |
 | | OK | Play the channel or station; open the recap; show the countries on the globe |
 | | BACK in the recap, or on the globe | Back to Stats |
 | Settings (section list), Stats | BACK | Close the page |
-| Update pop-up | ← / →, OK | Pick Install now or Later; BACK is Later |
-| Full screen | ↑ / ↓, CH+ / CH− | Previous / next channel |
-| | OK, → | Show / hide channel info |
+| Update pop-up | ◀ / ▶, OK | Pick Install now or Later; BACK is Later |
+| Full screen | ▲ / ▼, CH+ / CH− | Previous / next channel |
+| | OK, ▶ | Show / hide channel info |
 | | Hold OK (or Menu) | Open options (add stream, change channel, switch stream, groups, captions, quality, stream health, previous channel, audio track, sleep timer) |
 | | Last channel / ⏮ (on remotes that have them) | Previous channel |
 | | Bookmark (on remotes that have it) | Choose the channel's groups |
-| | ← or BACK | Back to the list |
+| | ◀ or BACK | Back to the list |
 | Multi-view (2–4 streams) | ◀ ▲ ▼ ▶ | Reveal the active stream, then move sound and focus between streams |
 | | OK | Change the active stream's channel (Search & browse, Groups, Recent, Random) |
 | | Hold OK (or Menu) | Open options for the active stream (add stream, change channel, switch stream, groups, watch this one full screen, remove, layout, captions, quality, stream health) |
@@ -208,7 +211,7 @@ WorldTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). N
 
 ## Settings
 
-Open **⚙ Settings** near the top of the left menu (hold ↑ in the menu, then ↓ a few times). Settings are grouped into sections, listed on the left; the chosen section's settings show on the right.
+Open **⚙ Settings** near the top of the left menu (hold ▲ in the menu, then ▼ a few times). Settings are grouped into sections, listed on the left; the chosen section's settings show on the right.
 
 | Setting | Choices | Default |
 |---|---|---|
@@ -271,7 +274,7 @@ app/src/main/java/app/worldtv/
   Diagnostics.java      playback log, crash reports and device information for export
   StreamHealth.java     stream health readings and corner placement
   StallWatch.java       when to keep waiting, reload or give up on a buffering stream
-  ArrowText.java        lines ← → ↑ ↓ up with the text around them
+  ArrowText.java        lines ▲ ▼ ◀ ▶ up with the text around them
   PlaylistRepair.java   fixes live playlists' clock stamps and program numbering
   StreamOptions.java, SplitOutline.java, MultiLayout.java
                         per-stream captions and quality, the multi-view outline and layouts

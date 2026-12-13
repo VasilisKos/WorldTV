@@ -536,6 +536,11 @@ public class WorldTVAuditTest {
         assertEquals("News / Business  ·  5 streams  ·  1080p / 720p / 480p", c.meta());
         c.sources.add(new Channel.Source("https://x.example/y", null, null, "576p", "X West", false));
         assertEquals("News / Business  ·  X West", c.playbackDescription(5));
+        assertEquals("News / Business  ·  X", c.playbackDescription(0)); // unnamed streams still say which one is on
+        assertEquals("News / Business  ·  X  ·  x.example", c.playbackDescription(1)); // as Switch stream tells them apart
+        Channel one = new Channel(false, "y", "Y");
+        one.sources.add(new Channel.Source("https://y.example/", null, null, "720p", null, false));
+        assertEquals("", one.playbackDescription(0)); // one stream: the title already names it
         assertEquals("News / Business  ·  Stream 1 of 6  ·  X  ·  480p", c.meta(0)); // while it plays: only that stream
         assertEquals("News / Business  ·  Stream 6 of 6  ·  X West  ·  576p", c.meta(5));
     }

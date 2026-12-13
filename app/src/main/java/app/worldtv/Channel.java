@@ -89,13 +89,24 @@ public class Channel {
 
     /** A stream's name and quality; with its site when another one has the same. */
     String streamText(int stream) {
+        return nameAndQuality(stream) + site(stream);
+    }
+
+    /** A stream's name as Switch stream lists it, without the quality (the playback overlay has a badge for it). */
+    String streamName(int stream) {
+        String label = sources.get(stream).label;
+        return (label == null || label.isEmpty() ? name : label) + site(stream);
+    }
+
+    /** "  ·  site" when another stream has the same name and quality, to tell them apart; else nothing. */
+    private String site(int stream) {
         String text = nameAndQuality(stream);
         for (int i = 0; i < sources.size(); i++) {
             if (i == stream || !nameAndQuality(i).equals(text)) continue;
             String url = sources.get(stream).url, site = Customs.hostName(url);
-            return site.equals(url) ? text : text + "  ·  " + site;
+            return site.equals(url) ? "" : "  ·  " + site;
         }
-        return text;
+        return "";
     }
 
     private String nameAndQuality(int stream) {
@@ -167,10 +178,15 @@ public class Channel {
         return locked(sb, s.geoBlocked);
     }
 
-    /** The playback overlay already shows quality, source number and region restrictions in badges. */
+    /**
+     * The playback overlay already shows quality, source number and region restrictions in badges. With several
+     * streams it always names the one on screen, as Switch stream does, even when that is the channel's own name.
+     */
     String playbackDescription(int stream) {
         StringBuilder sb = about();
-        if (stream >= 0 && stream < sources.size()) {
+        if (stream >= 0 && stream < sources.size() && sources.size() > 1) {
+            sep(sb).append(streamName(stream));
+        } else if (stream >= 0 && stream < sources.size()) {
             String label = sources.get(stream).label;
             if (label != null && !label.isEmpty() && !label.equals(name)) sep(sb).append(label);
         }

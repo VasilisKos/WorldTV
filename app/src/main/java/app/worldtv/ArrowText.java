@@ -10,8 +10,9 @@ import android.text.style.ReplacementSpan;
 import android.widget.TextView;
 
 /**
- * A TextView whose ← → ↑ ↓ line up with the words around them. The arrows come from a symbol font with
- * other vertical metrics, so on some TVs they sit low; each one is raised to the middle of the x-height.
+ * A TextView whose key triangles (▲ ▼ ◀ ▶) and arrows (← → ↑ ↓) line up with the words around them. They come
+ * from a symbol font with other vertical metrics, so on some TVs they sit low or high; each one is moved to the
+ * middle of the x-height.
  */
 final class ArrowText extends TextView {
     ArrowText(Context context) {
@@ -24,7 +25,7 @@ final class ArrowText extends TextView {
     }
 
     static boolean isArrow(char c) {
-        return c >= '←' && c <= '↓';
+        return c >= '←' && c <= '↓' || c == '▲' || c == '▶' || c == '▼' || c == '◀';
     }
 
     static CharSequence align(CharSequence text) {
@@ -33,7 +34,7 @@ final class ArrowText extends TextView {
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (!isArrow(c)) continue;
-            // Arrows drawn by a span of their own (the enlarged hint arrows) already centre themselves.
+            // A glyph drawn by a span of its own already places itself.
             if (text instanceof Spanned && ((Spanned) text).getSpans(i, i + 1, ReplacementSpan.class).length > 0) continue;
             if (out == null) out = new SpannableString(text);
             out.setSpan(new Raise(c), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

@@ -18,17 +18,21 @@ final class RadioBrowse {
     }
 
     String country() { return country; }
-    private String genreKey() { return "genre." + (country == null ? "*" : country); }
-    String genre() { return state.getString(genreKey(), null); }
+    private static String genreKey(String country) { return "genre." + (country == null ? "*" : country); }
+    String genre() { return genreOf(country); }
+    /** The genre kept for a country (null = worldwide), as the globe shows it for the highlighted one. */
+    String genreOf(String country) { return state.getString(genreKey(country), null); }
 
     void country(String code) {
         country = code;
         state.edit().putString("radioCountry", code == null ? "" : code).apply();
     }
 
-    void genre(String key) {
-        if (key == null) state.edit().remove(genreKey()).apply();
-        else state.edit().putString(genreKey(), key).apply();
+    void genre(String key) { genre(country, key); }
+
+    void genre(String country, String key) {
+        if (key == null) state.edit().remove(genreKey(country)).apply();
+        else state.edit().putString(genreKey(country), key).apply();
     }
 
     void clear() {

@@ -701,88 +701,45 @@ public class MainActivity extends Activity {
         List<String> h = new ArrayList<>();
         if (f == leftList) {
             h.add("OK  ·  open");
-            h.add("→  ·  go into the list");
-            h.add("Hold ↑  ·  jump to the TV / Radio switch");
+            h.add("▶  ·  go into the list");
+            h.add("Hold ▲  ·  jump to the TV / Radio switch");
             h.add("BACK  ·  exit");
         } else if (f == modeTv || f == modeRadio) {
             h.add("OK  ·  switch between TV and Radio");
-            h.add("↑  ·  🔍 search and 🌍 globe");
-            h.add("↓  ·  back to the menu");
+            h.add("▲  ·  🔍 search and 🌍 globe");
+            h.add("▼  ·  back to the menu");
         } else if (f == searchButton || f == globeButton) {
             h.add(f == searchButton ? "OK  ·  search" : "OK  ·  open the globe");
-            h.add("↓  ·  TV / Radio switch");
+            h.add("▼  ·  TV / Radio switch");
         } else if (f == searchBox) {
             h.add("OK  ·  search");
             h.add("Type a name, then ✓ on the keyboard");
-            h.add("↓  ·  results");
-            h.add("←  ·  show the menu");
+            h.add("▼  ·  results");
+            h.add("◀  ·  show the menu");
         } else if (f != null && f.getParent() == browseTabs) {
             h.add(browseTabs.indexOfChild(f) == TAB_RANDOM ? "OK  ·  play something from this list" : "OK  ·  open");
-            h.add("← →  ·  other lists");
-            h.add("↓  ·  results");
+            h.add("◀ ▶  ·  other lists");
+            h.add("▼  ·  results");
         } else if (f != null && (f.getParent() == recentSearchRow || f.getParent() == browseCountryRow)) {
             h.add("OK  ·  choose");
-            h.add("← →  ·  other filters");
-            h.add("↓  ·  results");
+            h.add("◀ ▶  ·  other filters");
+            h.add("▼  ·  results");
         } else {
             // The channel / station list (also the default before anything has focus).
             boolean custom = currentGroup != null && currentGroup.type == Group.CUSTOM;
             h.add("OK  ·  play, then full screen");
-            if (current() != null) h.add("→  ·  full screen");
+            if (current() != null) h.add("▶  ·  full screen");
             h.add(custom ? "Hold OK  ·  remove from this list" : "Hold OK  ·  add to a group");
             if (browseBar.getVisibility() == View.VISIBLE) {
-                h.add(currentGroup != null && currentGroup.type == Group.GROUPS ? "↑ at the top  ·  choose a group" : "↑ at the top  ·  category filters");
+                h.add(currentGroup != null && currentGroup.type == Group.GROUPS ? "▲ at the top  ·  choose a group" : "▲ at the top  ·  category filters");
             }
-            h.add("Hold ↑  ·  top of the list");
-            h.add("←  ·  show the menu");
+            h.add("Hold ▲  ·  top of the list");
+            h.add("◀  ·  show the menu");
             // ↑ ↓ to change channel is shown on the full-screen info bar itself.
         }
         StringBuilder sb = new StringBuilder();
         for (String line : h) sb.append(sb.length() > 0 ? "\n" : "").append(I18n.t(line));
-        hintsView.setText(bigArrows(sb));
-    }
-
-    /**
-     * The arrow characters in on-screen instructions are small in the system font; draw them larger. The
-     * line height is left alone, so lines with arrows are spaced like the others.
-     */
-    private static CharSequence bigArrows(CharSequence s) {
-        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(s);
-        for (int i = 0; i < b.length(); i++) {
-            if ("←→↑↓".indexOf(b.charAt(i)) >= 0) {
-                b.setSpan(new BigGlyphSpan(), i, i + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-        }
-        return b;
-    }
-
-    private static final class BigGlyphSpan extends android.text.style.ReplacementSpan {
-        private static final float SCALE = 1.45f;
-
-        @Override
-        public int getSize(android.graphics.Paint paint, CharSequence text, int start, int end,
-                           android.graphics.Paint.FontMetricsInt fm) {
-            float size = paint.getTextSize();
-            paint.setTextSize(size * SCALE);
-            float w = paint.measureText(text, start, end);
-            paint.setTextSize(size);
-            return (int) Math.ceil(w);
-        }
-
-        @Override
-        public void draw(android.graphics.Canvas canvas, CharSequence text, int start, int end, float x,
-                         int top, int y, int bottom, android.graphics.Paint paint) {
-            // Centre the bigger arrow on the middle of an "x" in the surrounding text, measured in this
-            // font: a fixed nudge left it low on some TVs.
-            float size = paint.getTextSize();
-            android.graphics.Rect xb = new android.graphics.Rect(), ab = new android.graphics.Rect();
-            paint.getTextBounds("x", 0, 1, xb);
-            paint.setTextSize(size * SCALE);
-            paint.getTextBounds(text.toString(), start, end, ab);
-            float shift = xb.isEmpty() || ab.isEmpty() ? 0 : xb.exactCenterY() - ab.exactCenterY();
-            canvas.drawText(text, start, end, x, y + shift, paint);
-            paint.setTextSize(size);
-        }
+        hintsView.setText(sb);
     }
 
     private static boolean isInside(View v, View parent) {
@@ -976,7 +933,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(10), 0, 0, dp(4));
         nav.addView(title);
         TextView sub = text(13, MUTED, false);
-        sub.setText(bigArrows(I18n.t("OK or ← → to change  ·  BACK to go back")));
+        sub.setText(I18n.t("OK or ◀ ▶ to change  ·  BACK to go back"));
         sub.setPadding(dp(10), 0, 0, dp(14));
         nav.addView(sub);
         settingsNav = vbox();
@@ -1043,7 +1000,7 @@ public class MainActivity extends Activity {
         subheader("Changing channels");
         choice("infoSecs", "Channel info in full screen", "How long the name stays up after changing channel",
                 new String[]{"3", "5", "10"}, new String[]{secs(3), secs(5), secs(10)}, "5", null);
-        choice("skipBrokenZap", "Skip broken channels while surfing", "When changing channels with ↑ / ↓, automatically try the next one if a stream fails",
+        choice("skipBrokenZap", "Skip broken channels while surfing", "When changing channels with ▲ / ▼, automatically try the next one if a stream fails",
                 ON_OFF, new String[]{"On", "Off"}, "on", null);
         choice("stallSecs", "Give up on a stream after", "How long to wait before trying the backup stream",
                 new String[]{"10", "15", "25", "40"},
@@ -2092,9 +2049,9 @@ public class MainActivity extends Activity {
                                 java.util.function.Consumer<String> pick, View returnTo) {
         listPickerTitle.setText(title);
         boolean letters = items.size() - fixed > 12;
-        listPickerHint.setText(bigArrows((letters ? I18n.t("← →  jump by letter") + "  ·  " : "")
+        listPickerHint.setText((letters ? I18n.t("◀ ▶  jump by letter") + "  ·  " : "")
                 + I18n.t("OK  select  ·  BACK  cancel")
-                + (listPickerLongPick != null ? "  ·  " + I18n.t("Hold OK  ·  remove") : "")));
+                + (listPickerLongPick != null ? "  ·  " + I18n.t("Hold OK  ·  remove") : ""));
         if (listPickerNote != null) listPickerHint.setText(listPickerNote);
         listPickerNote = null;
         listPickerSerial++;
@@ -2644,6 +2601,21 @@ public class MainActivity extends Activity {
 
     private TextView globeHeading;
     private boolean globeFromStats; // the globe was opened from Stats to show the countries you've explored
+    private LinearLayout globeFilterRow; // the filters in use, at the top of the globe's card
+    private View globeCard;
+    // From Stats: the countries you've tuned in to as a list on the left, ↑ ↓ turning the globe.
+    private LinearLayout exploredPanel, exploredRows;
+    private ScrollView exploredScroll;
+    private TextView exploredTitle;
+    private List<Map.Entry<String, Long>> explored = Collections.emptyList();
+    private int exploredIndex, exploredYear;
+    private LinearLayout exploredFilterRow; // TV and radio / TV / Radio, at the top of the list
+    private TextView globeKeys;
+    private boolean globeUpDown, globeUpHeld; // holding ▲ on the globe goes up to the filters
+    /** The countries lit on the globe, by ISO code. */
+    private Map<String, Group> globeLit = new HashMap<>();
+    /** TV: channels per country with the category and language in use. */
+    private final Map<String, Integer> globeCounts = new HashMap<>();
     private FrameLayout statsOverlay;
     private ScrollView statsScroll;
     private LinearLayout statsCol;
@@ -2935,7 +2907,7 @@ public class MainActivity extends Activity {
         t.setText(title);
         statsCol.addView(t);
         TextView sub = text(14, MUTED, false);
-        sub.setText(bigArrows(subtitle));
+        sub.setText(subtitle);
         sub.setPadding(0, dp(4), 0, dp(4));
         sub.setLineSpacing(dp(2), 1f);
         statsCol.addView(sub);
@@ -2953,7 +2925,7 @@ public class MainActivity extends Activity {
         statsActions.clear();
         lastStatsRow = null;
         statsTitle("📊  " + I18n.t("Stats"), I18n.t("Time spent watching and listening on this TV  ·  BACK to close")
-                + "  ·  " + I18n.t("↑ ↓  scroll") + "\n" + I18n.t("OK on a channel or station plays it"));
+                + "  ·  " + I18n.t("▲ ▼  scroll") + "\n" + I18n.t("OK on a channel or station plays it"));
         int y = year();
         statsRow("✨  " + I18n.f("Your %d in WorldTV", y), I18n.t("Time, busiest month, top channels and more"), "›", 0,
                 this::showRecap);
@@ -3033,7 +3005,7 @@ public class MainActivity extends Activity {
         lastStatsRow = null;
         int y = year();
         statsTitle("✨  " + I18n.f("Your %d in WorldTV", y), I18n.t("BACK to return to Stats") + "  ·  "
-                + I18n.t("↑ ↓  scroll") + "\n" + I18n.t("OK on a channel or station plays it"));
+                + I18n.t("▲ ▼  scroll") + "\n" + I18n.t("OK on a channel or station plays it"));
         long tv = stats.yearTotal(y, false), radio = stats.yearTotal(y, true);
         statsRow(I18n.t("Time tuned in"), null, duration(tv + radio), 0, null);
         statsSplit(tv, radio);
@@ -3148,20 +3120,185 @@ public class MainActivity extends Activity {
 
     /** Opens the globe from Stats, with every country you've tuned in to highlighted. */
     private void showExploredGlobe() {
-        List<Map.Entry<String, Long>> list = stats.countriesBy(statsRecap ? year() : 0, 0);
+        exploredYear = statsRecap ? year() : 0;
+        List<Map.Entry<String, Long>> list = stats.countriesBy(exploredYear, 0, exploredRadio());
+        if (list.isEmpty()) list = stats.countriesBy(exploredYear, 0); // nothing of that kind (yet): show both
         if (list.isEmpty()) return;
         globeFromStats = true;
+        explored = list;
+        exploredIndex = 0;
         globe.setRanking(list);
-        globeHeading.setText(I18n.upper("Countries you've tuned in to") + "  ·  " + list.size());
+        exploredTitle.setText(I18n.upper("Countries you've tuned in to") + "  ·  " + list.size());
+        fillExploredRows();
+        fillExploredFilters();
+        globeCard.setVisibility(View.GONE);
+        exploredPanel.setVisibility(View.VISIBLE);
         statsOverlay.setVisibility(View.GONE);
         showGlobe(list.get(0).getKey());
+    }
+
+    private void buildExploredPanel() {
+        exploredPanel = vbox();
+        exploredPanel.setVisibility(View.GONE);
+        exploredPanel.setPadding(dp(14), dp(14), dp(14), dp(12));
+        exploredPanel.setBackground(round(0xD90D1117, 0x333B82F6, dp(1)));
+        exploredFilterRow = new LinearLayout(this);
+        exploredFilterRow.setPadding(0, 0, 0, dp(12));
+        exploredPanel.addView(exploredFilterRow);
+        exploredTitle = text(10, MUTED, true);
+        exploredTitle.setLetterSpacing(0.1f);
+        exploredTitle.setPadding(dp(4), 0, 0, dp(8));
+        exploredPanel.addView(exploredTitle);
+        exploredScroll = new ScrollView(this);
+        exploredScroll.setVerticalScrollBarEnabled(false);
+        exploredScroll.setFocusable(false);
+        exploredRows = vbox();
+        exploredScroll.addView(exploredRows);
+        exploredPanel.addView(exploredScroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        TextView keys = text(10, MUTED, false);
+        keys.setPadding(dp(4), dp(10), 0, 0);
+        keys.setLineSpacing(dp(2), 1f);
+        keys.setText(I18n.t("▲ ▼  next country") + "\n" + I18n.t("▲ at the top  ·  TV or radio") + "\n"
+                + I18n.t("OK  what you played there   ·   BACK  close"));
+        exploredPanel.addView(keys);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(330), MATCH, Gravity.START);
+        lp.setMargins(dp(20), dp(18), dp(20), dp(18));
+        globeOverlay.addView(exploredPanel, lp);
+    }
+
+    /** Which countries the list counts: 0 TV and radio, 1 TV, 2 radio. Kept between sessions, like other filters. */
+    private int exploredKind() {
+        return statePrefs.getInt("exploredKind", 0);
+    }
+
+    private Boolean exploredRadio() {
+        int kind = exploredKind();
+        return kind == 0 ? null : kind == 2;
+    }
+
+    private void fillExploredFilters() {
+        rebuildChips(exploredFilterRow, () -> {
+            String[] labels = {I18n.t("TV and radio"), "📺  " + I18n.t("TV"), "📻  " + I18n.t("Radio")};
+            for (int i = 0; i < labels.length; i++) {
+                int kind = i;
+                browseChip(exploredFilterRow, "kind" + i, labels[i], i == exploredKind(), () -> setExploredKind(kind));
+            }
+        });
+    }
+
+    /** TV, radio or both: the list, the ranks and the lit countries follow; the highlighted country stays if it can. */
+    private void setExploredKind(int kind) {
+        statePrefs.edit().putInt("exploredKind", kind).apply();
+        String keep = exploredIndex < explored.size() ? explored.get(exploredIndex).getKey() : null;
+        explored = stats.countriesBy(exploredYear, 0, exploredRadio());
+        exploredIndex = 0;
+        for (int i = 0; i < explored.size(); i++) if (explored.get(i).getKey().equals(keep)) exploredIndex = i;
+        exploredTitle.setText(I18n.upper("Countries you've tuned in to") + "  ·  " + explored.size());
+        fillExploredRows();
+        fillExploredFilters();
+        globe.setRanking(explored);
+        globeLit = globeGroups();
+        globe.setGroups(globeLit);
+        if (!explored.isEmpty()) globe.selectCode(explored.get(exploredIndex).getKey(), true);
+    }
+
+    private void focusExploredFilters() {
+        View target = selectedChip(exploredFilterRow);
+        (target != null ? target : exploredFilterRow.getChildAt(0)).requestFocus();
+    }
+
+    private void fillExploredRows() {
+        exploredRows.removeAllViews();
+        if (explored.isEmpty()) {
+            TextView none = text(14, MUTED, false);
+            none.setText(I18n.t("Nothing yet"));
+            none.setPadding(dp(10), dp(7), dp(10), dp(7));
+            exploredRows.addView(none);
+            return;
+        }
+        for (int i = 0; i < explored.size(); i++) {
+            Map.Entry<String, Long> e = explored.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(7), dp(10), dp(7));
+            TextView name = marquee(text(14, TEXT, true), false);
+            name.setText((i + 1) + ".  " + place(e.getKey()));
+            row.addView(name, new LinearLayout.LayoutParams(0, WRAP, 1));
+            TextView time = text(12, MUTED, false);
+            time.setText(duration(e.getValue()));
+            time.setPadding(dp(10), 0, 0, 0);
+            row.addView(time);
+            exploredRows.addView(row);
+        }
+        markExploredRow();
+    }
+
+    /** Highlights the country chosen in the list and keeps it in view. */
+    private void markExploredRow() {
+        for (int i = 0; i < exploredRows.getChildCount(); i++) {
+            View row = exploredRows.getChildAt(i);
+            boolean on = i == exploredIndex;
+            row.setBackground(on ? round(ACCENT, 0, dp(8)) : null);
+            ((TextView) ((LinearLayout) row).getChildAt(0)).setSelected(on); // a long name scrolls
+            ((TextView) ((LinearLayout) row).getChildAt(1)).setTextColor(on ? TEXT : MUTED);
+        }
+        exploredRows.post(() -> {
+            View row = exploredRows.getChildAt(exploredIndex);
+            if (row == null) return;
+            int h = exploredScroll.getHeight(), y = exploredScroll.getScrollY();
+            if (row.getTop() < y) exploredScroll.scrollTo(0, row.getTop());
+            else if (row.getBottom() > y + h) exploredScroll.scrollTo(0, row.getBottom() - h);
+        });
+    }
+
+    /** ↑ ↓ in the list: the next country, and the globe turns to it. */
+    private void moveExplored(int delta) {
+        int i = Math.max(0, Math.min(explored.size() - 1, exploredIndex + delta));
+        if (i == exploredIndex) return;
+        exploredIndex = i;
+        markExploredRow();
+        globe.selectCode(explored.get(i).getKey(), true);
+    }
+
+    /** OK on a country you've explored: the channels and stations, stream by stream, you played there. */
+    private void showExploredPlays() {
+        if (exploredIndex >= explored.size()) return;
+        String code = explored.get(exploredIndex).getKey();
+        List<Stats.Play> plays = stats.playsIn(code, exploredYear, exploredRadio());
+        List<Channel> playable = new ArrayList<>();
+        List<String[]> items = new ArrayList<>();
+        for (Stats.Play p : plays) {
+            Channel c = statsChannel(p.entry, p.url);
+            String value = c == null ? "" : String.valueOf(playable.size());
+            if (c != null) playable.add(c);
+            int at = c == null ? -1 : c.groupStream();
+            String stream = p.stream == null ? "" : at < 0 ? p.stream.name : c.streamText(at);
+            String label = (p.entry.radio ? "📻  " : "📺  ") + p.entry.name
+                    + (stream == null || stream.isEmpty() || stream.equals(p.entry.name) ? "" : "  ·  " + stream)
+                    + "  ·  " + duration(p.ms);
+            items.add(new String[]{value, label, p.entry.name});
+        }
+        if (items.isEmpty()) return;
+        showListPicker(place(code), items, items.size(), "\u0000", value -> { // nothing ticked
+            if (value.isEmpty()) return; // no longer in any list
+            int idx = Integer.parseInt(value);
+            chooseStream(playable.get(idx), globe, () -> {
+                globeOverlay.setVisibility(View.GONE);
+                leaveExploredGlobe(false);
+                statsRecap = false;
+                play(playable, idx, true);
+            });
+        }, globe);
     }
 
     /** Clears the Stats highlight from the globe; back to Stats unless a country was opened. */
     private void leaveExploredGlobe(boolean backToStats) {
         globeFromStats = false;
+        explored = Collections.emptyList();
+        exploredRows.removeAllViews();
+        exploredPanel.setVisibility(View.GONE);
+        globeCard.setVisibility(View.VISIBLE);
         globe.setRanking(java.util.Collections.emptyList());
-        globeHeading.setText(I18n.upper("Pick a country"));
         if (backToStats) {
             statsOverlay.setVisibility(View.VISIBLE);
             if (lastStatsRow != null && statsActions.contains(lastStatsRow)) lastStatsRow.requestFocus();
@@ -3203,27 +3340,31 @@ public class MainActivity extends Activity {
         globeName.setPadding(0, dp(3), 0, dp(1));
         globeName.setMaxWidth(dp(240));
         globeMeta = text(12, MUTED, false);
-        TextView keys = text(10, MUTED, false);
-        keys.setPadding(0, dp(9), 0, 0);
-        keys.setLineSpacing(dp(2), 1f);
-        keys.setText(I18n.t("◀ ▲ ▼ ▶  next country") + "\n" + I18n.t("OK  open   ·   BACK  close"));
+        globeKeys = text(10, MUTED, false);
+        globeKeys.setPadding(0, dp(9), 0, 0);
+        globeKeys.setLineSpacing(dp(2), 1f);
+        globeFilterRow = new LinearLayout(this);
+        globeFilterRow.setPadding(0, 0, 0, dp(12));
+        info.addView(globeFilterRow); // at the top, so holding ▲ reaches them
         info.addView(heading);
         info.addView(globeName);
         info.addView(globeMeta);
-        info.addView(keys);
+        info.addView(globeKeys);
         FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.START);
         ilp.setMargins(dp(20), dp(18), dp(20), dp(18));
         globeOverlay.addView(info, ilp);
+        globeCard = info;
+        buildExploredPanel();
         globe.setListener(c -> {
             Group g = c.group;
             globeName.setText(g != null ? g.label : c.name);
-            TvRepository.Data d = tv.data();
-            int n = g == null ? 0 : radioMode || d == null ? countOf(g, radioMode)
-                    : countWith(d, false, g.id, categoryFor(g.id, browseCategory));
-            String count = n > 0 ? I18n.count(n, radioMode) : "";
+            int n = g == null ? 0 : globeCount(g);
+            String count = n > 0 ? I18n.count(n, radioMode) : g != null && !radioMode && !globeFromStats
+                    && globeFiltered() ? I18n.t("No channels match these filters") : "";
             int rank = globe.rank(c.code);
             String time = rank > 0 ? "#" + rank + "  ·  " + duration(globe.timeAt(rank)) : "";
             globeMeta.setText(time.isEmpty() ? count : count.isEmpty() ? time : time + "  ·  " + count);
+            fillGlobeFilters(); // the country chip follows the globe
         });
         root.addView(globeOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
     }
@@ -3267,13 +3408,8 @@ public class MainActivity extends Activity {
 
     private void showGlobeLoaded(String startCode) {
         if (fullscreen) return;
-        Map<String, Group> byCode = new HashMap<>();
-        TvRepository.Data tvData = tv.data();
-        for (Group g : radioMode ? radioCountries : tvData != null ? tvData.countries : new ArrayList<Group>()) {
-            if (g.type != Group.COUNTRY) continue;
-            byCode.put(g.id.equalsIgnoreCase("UK") ? "GB" : g.id.toUpperCase(Locale.ROOT), g);
-        }
-        globe.setGroups(byCode);
+        globeLit = globeGroups();
+        globe.setGroups(globeLit);
         if (!globe.hasAnyCountry()) {
             toast(I18n.t(radioMode ? "The station list is still loading" : "The channel list is still loading"));
             if (globeFromStats) leaveExploredGlobe(true);
@@ -3285,10 +3421,194 @@ public class MainActivity extends Activity {
         String start = startCode != null ? startCode
                 : radioMode && radioBrowse.country() != null ? radioBrowse.country()
                 : !radioMode && browseCountry != null ? browseCountry : deviceCountry();
-        if (start.equalsIgnoreCase("UK")) start = "GB";
+        globeUpDown = false;
+        showGlobeKeys(false);
         globeOverlay.setVisibility(View.VISIBLE);
         globe.requestFocus();
-        globe.selectCode(start.toUpperCase(Locale.ROOT), false);
+        globe.selectCode(globeStart(globeCode(start)), false);
+    }
+
+    private static String globeCode(String id) {
+        return id.equalsIgnoreCase("UK") ? "GB" : id.toUpperCase(Locale.ROOT);
+    }
+
+    /** The countries to light up, by ISO code: on TV only those with channels for the category and language in use. */
+    private Map<String, Group> globeGroups() {
+        globeCounts.clear();
+        Map<String, Group> byCode = new HashMap<>();
+        if (globeFromStats) { // the countries you've tuned in to, TV and radio alike; no filters there
+            for (Map.Entry<String, Long> e : explored) {
+                byCode.put(e.getKey(), new Group(Group.COUNTRY, e.getKey(), place(e.getKey()), 0));
+            }
+            return byCode;
+        }
+        TvRepository.Data d = radioMode ? null : tv.data();
+        if (d != null) {
+            String cat = browseCategory;
+            if (cat != null && !cat.isEmpty() && !d.byCategory.containsKey(cat)) cat = null; // gone since the last download
+            for (Channel c : filterChannels(d.pickerSource(null, cat == null || cat.isEmpty() ? null : cat), false,
+                    broadcastLang(), current())) {
+                if (c.country != null && inCategory(c, cat)) globeCounts.merge(c.country, 1, Integer::sum);
+            }
+        }
+        // If nothing matches the filters, the globe still lights every country (the count says so).
+        boolean filtered = d != null && !globeCounts.isEmpty();
+        for (Group g : radioMode ? radioCountries : d != null ? d.countries : Collections.<Group>emptyList()) {
+            if (g.type != Group.COUNTRY || filtered && !globeCounts.containsKey(g.id)) continue;
+            byCode.put(globeCode(g.id), g);
+        }
+        return byCode;
+    }
+
+    /** The country to turn to: this one if it is lit, else the one with the most channels for the filters. */
+    private String globeStart(String code) {
+        if (globe.selectable(code)) return code;
+        String best = code;
+        int most = 0;
+        for (Map.Entry<String, Group> e : globeLit.entrySet()) {
+            int n = globeCounts.getOrDefault(e.getValue().id, 0);
+            if (n > most && globe.selectable(e.getKey())) {
+                most = n;
+                best = e.getKey();
+            }
+        }
+        return best;
+    }
+
+    /** A country's number on the globe; for radio none with a genre set, which the directory's number knows nothing of. */
+    private int globeCount(Group g) {
+        if (!radioMode) return globeCounts.getOrDefault(g.id, 0);
+        return radioBrowse.genreOf(g.id) == null ? countOf(g, true) : 0;
+    }
+
+    private Group globeCountry() {
+        GlobeView.Country c = globe.selected();
+        return c != null ? c.group : null;
+    }
+
+    /** The category on the globe: TV's from Search & browse; radio keeps one per country, so the highlighted one's. */
+    private String globeCategory() {
+        if (!radioMode) return browseCategory;
+        Group g = globeCountry();
+        return g != null ? radioBrowse.genreOf(g.id) : null;
+    }
+
+    private boolean globeFiltered() {
+        return globeCategory() != null || !broadcastLang().equals("any");
+    }
+
+    private void showGlobeKeys(boolean filters) {
+        globeKeys.setText(filters
+                ? I18n.t("OK  ·  choose") + "\n" + I18n.t("◀ ▶  ·  other filters") + "\n" + I18n.t("▼  back to the globe")
+                : I18n.t("◀ ▲ ▼ ▶  next country") + (globeFromStats ? "" : "\n" + I18n.t("Hold ▲  filters"))
+                        + "\n" + I18n.t("OK  open   ·   BACK  close"));
+    }
+
+    /**
+     * The filters at the top of the globe's card, as in Search & browse: the country follows the globe and
+     * choosing one turns the globe to it; category and language light up only the countries that have some.
+     */
+    private void fillGlobeFilters() {
+        globeFilterRow.setVisibility(globeFromStats ? View.GONE : View.VISIBLE);
+        if (globeFromStats) return;
+        LinearLayout row = globeFilterRow;
+        rebuildChips(row, () -> {
+            Group country = globeCountry();
+            String lang = broadcastLang(), category = globeCategory();
+            View[] chips = new View[3];
+            chips[0] = browseChip(row, "country", (country != null ? country.label : "🌍  " + I18n.t("Country")) + "  ▾",
+                    country != null, () -> showGlobeCountries(chips[0]));
+            chips[1] = browseChip(row, "category", "🏷  " + (category == null ? I18n.t("All categories")
+                    : categoryLabel(category)) + "  ▾", category != null, () -> showGlobeCategories(chips[1]));
+            chips[2] = browseChip(row, "lang", "🗣  " + (lang.equals("any") ? I18n.t("All languages")
+                    : broadcastLangName(lang)) + "  ▾", !lang.equals("any"), () -> showBroadcastLanguages(chips[2], false, false));
+            if (category != null || !lang.equals("any")) {
+                browseChip(row, "clear", "✕  " + I18n.t("Clear filters"), false, this::clearGlobeFilters);
+            }
+        });
+    }
+
+    /** Holding ▲ on the globe: to the filter that is set, else the country. */
+    private void focusGlobeFilters() {
+        if (globeFilterRow.getVisibility() != View.VISIBLE || globeFilterRow.getChildCount() == 0) return;
+        View target = globeFilterRow.getChildAt(0);
+        for (int i = 1; i < globeFilterRow.getChildCount(); i++) {
+            if (globeFilterRow.getChildAt(i).isSelected()) {
+                target = globeFilterRow.getChildAt(i);
+                break;
+            }
+        }
+        target.requestFocus();
+        showGlobeKeys(true);
+    }
+
+    private void focusGlobe() {
+        globe.requestFocus();
+        showGlobeKeys(false);
+    }
+
+    /** The country drop-down: the lit countries; choosing one turns the globe to it. */
+    private void showGlobeCountries(View chip) {
+        List<String[]> items = new ArrayList<>();
+        for (Map.Entry<String, Group> e : globeLit.entrySet()) {
+            if (!globe.selectable(e.getKey())) continue;
+            Group g = e.getValue();
+            int n = globeCount(g);
+            items.add(new String[]{e.getKey(), g.label + (n > 0 ? "  ·  " + n : ""), countryName(g)});
+        }
+        items.sort((a, b) -> I18n.compare(a[2], b[2]));
+        GlobeView.Country now = globe.selected();
+        showListPicker("🌍  " + I18n.t("Country"), items, 0, now != null ? now.code : "",
+                code -> globe.selectCode(code, true), chip);
+    }
+
+    /** The category drop-down: what the highlighted country has (TV), or the genres kept for it (radio). */
+    private void showGlobeCategories(View chip) {
+        Group country = globeCountry();
+        if (radioMode) {
+            if (country == null) return;
+            String now = radioBrowse.genreOf(country.id);
+            showListPicker("🏷  " + I18n.t("All categories"), radioGenreItems(), 1, now == null ? "*" : now, value -> {
+                radioBrowse.genre(country.id, value.equals("*") ? null : value);
+                if (country.id.equals(radioBrowse.country())) reopenCurrentGroup();
+                refreshGlobe();
+            }, chip);
+            return;
+        }
+        TvRepository.Data d = tv.data();
+        if (d == null || country == null) return;
+        BrowseResult found = new BrowseResult();
+        for (Channel c : filterChannels(d.byCountry.getOrDefault(country.id, Collections.emptyList()), false,
+                broadcastLang(), current())) {
+            countCategories(found, c);
+        }
+        showListPicker("🏷  " + I18n.t("Category"), categoryItems(found, browseCategory), 1,
+                browseCategory == null ? "*" : browseCategory, val -> {
+                    browseCategory = val.equals("*") ? null : val;
+                    saveBrowse();
+                    if (currentGroup != null && currentGroup.type == Group.SEARCH) runSearch(searchBox.getText().toString());
+                    refreshGlobe();
+                }, chip);
+    }
+
+    private void clearGlobeFilters() {
+        Group country = globeCountry();
+        if (!radioMode) {
+            browseCategory = null;
+            saveBrowse();
+        } else if (country != null) {
+            radioBrowse.genre(country.id, null);
+        }
+        setBroadcastLanguage("any"); // shows the list again and refreshes the globe
+    }
+
+    /** After a filter changed on the globe: light up the countries that have something, keep the one highlighted. */
+    private void refreshGlobe() {
+        if (!globeShowing()) return;
+        GlobeView.Country sel = globe.selected();
+        globeLit = globeGroups();
+        globe.setGroups(globeLit);
+        globe.selectCode(globeStart(sel != null ? sel.code : globeCode(deviceCountry())), false);
     }
 
     private void hideGlobe() {
@@ -3749,14 +4069,7 @@ public class MainActivity extends Activity {
         for (Channel c : filterChannels(all, false, filterLang(pop), current())) {
             if (!nq.isEmpty() && !c.searchName().contains(nq)) continue;
             if (playing != null && !canAddStream(c, playing)) continue;
-            out.total++;
-            boolean any = false;
-            for (String id : c.categories) {
-                if (id == null || id.isEmpty()) continue;
-                out.categoryCounts.merge(id, 1, Integer::sum);
-                any = true;
-            }
-            if (!any) out.categoryCounts.merge("", 1, Integer::sum);
+            countCategories(out, c);
             if (inCategory(c, category)) out.channels.add(c);
         }
         if (nq.isEmpty()) return out;
@@ -3771,6 +4084,18 @@ public class MainActivity extends Activity {
             }
         }
         return out;
+    }
+
+    /** Counts a channel in the total and under each of its categories ("" for none). */
+    private static void countCategories(BrowseResult out, Channel c) {
+        out.total++;
+        boolean any = false;
+        for (String id : c.categories) {
+            if (id == null || id.isEmpty()) continue;
+            out.categoryCounts.merge(id, 1, Integer::sum);
+            any = true;
+        }
+        if (!any) out.categoryCounts.merge("", 1, Integer::sum);
     }
 
     /** A country or category with as many channels as choosing it would show; left out when that's none. */
@@ -3992,6 +4317,15 @@ public class MainActivity extends Activity {
     /** The category drop-down, with how many of the current results each category has. */
     private void showBrowseCategories(View chip, BrowseResult found, boolean pop) {
         String now = filterCategory(pop);
+        showListPicker("🏷  " + I18n.t("Category"), categoryItems(found, now), 1, now == null ? "*" : now, val -> {
+            String id = val.equals("*") ? null : val;
+            if (pop) choosePickerCategory(id, false);
+            else chooseBrowseCategory(id, false);
+        }, chip);
+    }
+
+    /** {value, label, name}: All categories, then each category with its count. */
+    private List<String[]> categoryItems(BrowseResult found, String now) {
         List<String> ids = new ArrayList<>(found.categoryCounts.keySet());
         if (now != null && !ids.contains(now)) ids.add(now);
         Collections.sort(ids, (a, b) -> a.isEmpty() != b.isEmpty() ? (a.isEmpty() ? 1 : -1)
@@ -4002,11 +4336,7 @@ public class MainActivity extends Activity {
             Integer n = found.categoryCounts.get(id);
             items.add(new String[]{id, categoryLabel(id) + "  ·  " + (n == null ? 0 : n), categoryLabel(id)});
         }
-        showListPicker("🏷  " + I18n.t("Category"), items, 1, now == null ? "*" : now, val -> {
-            String id = val.equals("*") ? null : val;
-            if (pop) choosePickerCategory(id, false);
-            else chooseBrowseCategory(id, false);
-        }, chip);
+        return items;
     }
 
     /** The recent-searches drop-down: OK searches again, Hold OK removes one (after asking). */
@@ -4218,6 +4548,15 @@ public class MainActivity extends Activity {
     }
 
     private void showRadioGenres(View chip, boolean pop) {
+        String now = radioBrowse.genre();
+        showListPicker("🏷  " + I18n.t("All categories"), radioGenreItems(), 1, now == null ? "*" : now, value -> {
+            radioBrowse.genre(value.equals("*") ? null : value);
+            changeRadioFilter(pop);
+        }, chip);
+    }
+
+    /** {value, label, name}: All categories, then the genres A to Z. */
+    private static List<String[]> radioGenreItems() {
         List<String[]> items = new ArrayList<>();
         for (String[] genre : RADIO_GENRES) {
             String label = I18n.t(genre[1]);
@@ -4225,11 +4564,7 @@ public class MainActivity extends Activity {
         }
         items.sort((a, b) -> I18n.compare(a[1], b[1]));
         items.add(0, new String[]{"*", "🏷  " + I18n.t("All categories"), ""});
-        String now = radioBrowse.genre();
-        showListPicker("🏷  " + I18n.t("All categories"), items, 1, now == null ? "*" : now, value -> {
-            radioBrowse.genre(value.equals("*") ? null : value);
-            changeRadioFilter(pop);
-        }, chip);
+        return items;
     }
 
     /** Shows the recent searches again after one was added or removed. */
@@ -4495,6 +4830,7 @@ public class MainActivity extends Activity {
     private void setBroadcastLanguage(String val) {
         prefs.edit().putString("set_broadcastLang", val).apply();
         reopenCurrentGroup();
+        refreshGlobe();
     }
 
     /** {value, label, name}: any, the TV's, the menu's, then every language. */
@@ -5565,9 +5901,9 @@ public class MainActivity extends Activity {
         }
         infoMeta.setText(meta);
         infoMeta.setVisibility(meta.isEmpty() ? View.GONE : View.VISIBLE);
-        infoHint.setText(bigArrows(I18n.t(current.radio ? "↑ ↓  change station" : "↑ ↓  change channel")
+        infoHint.setText(I18n.t(current.radio ? "▲ ▼  change station" : "▲ ▼  change channel")
                 + "      " + I18n.t("Hold OK  options")
-                + "      " + I18n.t("← or BACK  list")));
+                + "      " + I18n.t("◀ or BACK  list"));
     }
 
     // ------------------------------------------------------------------ full-screen quick menu
@@ -5585,7 +5921,7 @@ public class MainActivity extends Activity {
         marquee(quickMenuTitle, true);
         panel.addView(quickMenuTitle);
         TextView sub = text(12, MUTED, false);
-        sub.setText(bigArrows(I18n.t("OK  choose  ·  ← or BACK  go back")));
+        sub.setText(I18n.t("OK  choose  ·  ◀ or BACK  go back"));
         sub.setPadding(0, dp(3), 0, dp(14));
         panel.addView(sub);
 
@@ -6534,7 +6870,7 @@ public class MainActivity extends Activity {
             if (channel == null) return "";
             return I18n.t(channel.radio ? "This station isn't working right now.\nIt may be offline or blocked in your region."
                     : "This channel isn't working right now.\nIt may be offline or blocked in your region.")
-                    + (fullscreen && !multiView() ? "\n\n" + I18n.t("Press ↑ or ↓ for another one.") : "");
+                    + (fullscreen && !multiView() ? "\n\n" + I18n.t("Press ▲ or ▼ for another one.") : "");
         }
 
         /** The message says how to go on, which differs between the guide, full screen and multi-view. */
@@ -6926,10 +7262,10 @@ public class MainActivity extends Activity {
                 new int[]{0xE6000000, 0x00000000}));
         splitHint = text(13, 0xFFD0D7DE, false);
         splitHint.setGravity(Gravity.CENTER);
-        splitHint.setText(bigArrows(I18n.t("◀ ▲ ▼ ▶  pick stream")
+        splitHint.setText(I18n.t("◀ ▲ ▼ ▶  pick stream")
                 + "      " + I18n.t("OK  change stream")
                 + "      " + I18n.t("Hold OK  options")
-                + "      " + I18n.t("BACK  exit multi-view")));
+                + "      " + I18n.t("BACK  exit multi-view"));
         splitBar.addView(splitHint);
         splitBar.setVisibility(View.GONE);
         root.addView(splitBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
@@ -7235,8 +7571,8 @@ public class MainActivity extends Activity {
         panel.addView(titleRow);
 
         TextView sub = text(12, MUTED, false);
-        sub.setText(bigArrows(I18n.t("← →  switch tab  ·  OK  select  ·  BACK  go back")
-                + "      " + I18n.t("Hold ↑  ·  top of the list")));
+        sub.setText(I18n.t("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back")
+                + "      " + I18n.t("Hold ▲  ·  top of the list"));
         sub.setPadding(0, dp(3), 0, dp(12));
         panel.addView(sub);
 
@@ -7631,9 +7967,94 @@ public class MainActivity extends Activity {
             return true;
         }
 
-        if (globeShowing()) {
+        if (globeShowing() && !listPickerShowing() && globeFromStats && exploredFilterRow.hasFocus()) {
+            switch (k) {
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    if (down) {
+                        int i = exploredFilterRow.indexOfChild(getCurrentFocus()) + (k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+                        if (i >= 0 && i < exploredFilterRow.getChildCount()) exploredFilterRow.getChildAt(i).requestFocus();
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    if (down) globe.requestFocus(); // back to the list
+                    return true;
+                case KeyEvent.KEYCODE_BACK:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    if (up) globe.requestFocus();
+                    return true;
+                default:
+                    return super.dispatchKeyEvent(e); // OK chooses
+            }
+        }
+        if (globeShowing() && !listPickerShowing() && globeFromStats) {
             switch (k) {
                 case KeyEvent.KEYCODE_DPAD_UP:
+                    // ↑ from the first country goes up to TV / radio; holding ↑ stops at the first country.
+                    if (down && exploredIndex == 0 && e.getRepeatCount() == 0) focusExploredFilters();
+                    else if (down) moveExplored(-1);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    if (down) moveExplored(1);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    if (up) showExploredPlays();
+                    return true;
+                case KeyEvent.KEYCODE_BACK:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    if (up) hideGlobe();
+                    return true;
+                default:
+                    return super.dispatchKeyEvent(e);
+            }
+        }
+        if (globeShowing() && !listPickerShowing() && globeFilterRow.hasFocus()) {
+            switch (k) {
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    if (down) {
+                        int i = globeFilterRow.indexOfChild(getCurrentFocus()) + (k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+                        if (i >= 0 && i < globeFilterRow.getChildCount()) globeFilterRow.getChildAt(i).requestFocus();
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    if (down) focusGlobe();
+                    return true;
+                case KeyEvent.KEYCODE_BACK:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    if (up) focusGlobe(); // one step back: to the globe, not out of it
+                    return true;
+                default:
+                    return super.dispatchKeyEvent(e); // OK opens the drop-down
+            }
+        }
+        if (globeShowing() && !listPickerShowing()) {
+            switch (k) {
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    // A press moves north when it is let go; holding it goes up to the filters.
+                    if (down) {
+                        if (e.getRepeatCount() == 0) {
+                            globeUpDown = true;
+                            globeUpHeld = false;
+                        } else if (globeUpDown && !globeUpHeld && (e.isLongPress() || e.getRepeatCount() >= 2)) {
+                            globeUpHeld = true;
+                            globeUpDown = false;
+                            focusGlobeFilters();
+                        }
+                    } else if (up) {
+                        if (globeUpDown && !globeUpHeld) globe.move(0);
+                        globeUpDown = false;
+                    }
+                    return true;
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
                 case KeyEvent.KEYCODE_DPAD_DOWN:
                 case KeyEvent.KEYCODE_DPAD_LEFT:
@@ -7649,7 +8070,6 @@ public class MainActivity extends Activity {
                     if (up) {
                         GlobeView.Country c = globe.selected();
                         if (c != null && c.group != null) {
-                            if (globeFromStats) leaveExploredGlobe(false);
                             hideGlobe();
                             openCountry(c.group);
                         }
