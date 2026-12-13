@@ -12,8 +12,8 @@ android {
         targetSdk = 35
         // versionName is what people see: one small step per published release (1.1 -> 1.2).
         // versionCode only ever goes up by 1 per release; Android won't install a lower one over a higher one.
-        versionCode = 23
-        versionName = '1.1.15'
+        versionCode = 24
+        versionName = '1.1.16'
     }
 
     // Release signing key. It is never stored in this repository:
@@ -47,8 +47,19 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled = false
+            // R8 drops the parts of Media3 and its dependencies that WorldTV never calls.
+            // The app uses no reflection; the libraries bring their own keep rules.
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig = hasReleaseKey ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    packaging {
+        resources {
+            // Kotlin metadata from dependencies; nothing reads it at run time.
+            excludes += ['kotlin/**', 'META-INF/*.kotlin_module', 'META-INF/*.version', 'DebugProbesKt.bin']
         }
     }
 

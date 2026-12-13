@@ -502,4 +502,166 @@ public class WorldTVAuditTest {
                 .put("browser_download_url", "https://example.org/WorldTV.apk")));
         assertNull(UpdateRelease.parse(release).apk);
     }
+
+    @Test
+    public void addStreamOnlyOffersPlayableTvChannelsOutsideTheCurrentPanes() {
+        Channel a = Customs.make(false, "First", "https://example.org/1", null);
+        Channel b = Customs.make(false, "Second", "https://example.org/2", null);
+        Set<String> playing = new HashSet<>();
+        playing.add(a.key());
+        assertTrue(MainActivity.canAddStream(b, playing));
+        assertFalse(MainActivity.canAddStream(Customs.make(false, "Renamed", a.sources.get(0).url, null), playing));
+        assertFalse(MainActivity.canAddStream(Customs.make(true, "Radio", "https://example.org/r", null), playing));
+        assertFalse(MainActivity.canAddStream(new Channel(false, "missing", "No sources"), playing));
+        playing.add(b.key());
+        assertFalse(MainActivity.canAddStream(b, playing));
+    }
+
+    @Test
+    public void streamHealthReportsOnlyKnownReadings() {
+        assertEquals("1920×1080 · 50 fps · 4.20 Mbps", StreamHealth.video(1920, 1080, 50f, 4_200_000));
+        assertEquals("1280×720", StreamHealth.video(1280, 720, -1f, -1));
+        assertEquals("", StreamHealth.video(-1, -1, -1f, -1));
+        assertEquals("mp4a.40.2 · 48 kHz · 2 ch · 128 kbps", StreamHealth.audio("mp4a.40.2", 48000, 2, 128_000));
+        assertEquals("44.1 kHz", StreamHealth.audio(null, 44100, -1, -1));
+        assertEquals("avc", StreamHealth.codec(null, "video/avc"));
+        assertEquals("avc1.64001f", StreamHealth.codec("avc1.64001f", "video/avc"));
+        assertEquals("", StreamHealth.codec("", null));
+    }
+
+    @Test
+    public void streamHealthStateFollowsThePlayer() {
+        int idle = androidx.media3.common.Player.STATE_IDLE, buffering = androidx.media3.common.Player.STATE_BUFFERING,
+                ready = androidx.media3.common.Player.STATE_READY, ended = androidx.media3.common.Player.STATE_ENDED;
+        assertEquals(StreamHealth.State.ERROR, StreamHealth.state(true, ready, true, true, false));
+        assertEquals(StreamHealth.State.ENDED, StreamHealth.state(false, ended, true, false, false));
+        assertEquals(StreamHealth.State.PAUSED, StreamHealth.state(false, idle, true, false, true));
+        assertEquals(StreamHealth.State.PAUSED, StreamHealth.state(false, ready, false, false, false));
+        assertEquals(StreamHealth.State.BUFFERING, StreamHealth.state(false, buffering, true, false, false));
+        assertEquals(StreamHealth.State.PLAYING, StreamHealth.state(false, ready, true, true, false));
+        assertEquals(StreamHealth.State.LOADING, StreamHealth.state(false, idle, true, false, false));
+    }
+
+    @Test
+    public void bufferingTimeSkipsGapsWhileHidden() {
+        StreamHealth h = new StreamHealth();
+        assertEquals(0, h.track(StreamHealth.State.BUFFERING, 1000));
+        assertEquals(1000, h.track(StreamHealth.State.BUFFERING, 2000));
+        assertEquals(2000, h.track(StreamHealth.State.PLAYING, 3000));
+        assertEquals(2000, h.track(StreamHealth.State.PLAYING, 4000));
+        h.track(StreamHealth.State.BUFFERING, 5000);
+        h.suspend(); // hidden: the time until it shows again isn't counted
+        assertEquals(2000, h.track(StreamHealth.State.BUFFERING, 60_000));
+        assertEquals(2000, h.track(StreamHealth.State.BUFFERING, 70_000)); // too far apart to count
+        assertEquals(3000, h.track(StreamHealth.State.PLAYING, 71_000));
+    }
+
+    @Test
+    public void streamHealthCornersCycleAndFallBack() {
+        assertEquals(StreamHealth.DEFAULT_CORNER, StreamHealth.corner("middle"));
+        assertEquals("bottom-left", StreamHealth.nextCorner("top-right"));
+        assertEquals("top-left", StreamHealth.nextCorner("bottom-right"));
+        assertEquals(android.view.Gravity.BOTTOM | android.view.Gravity.START, StreamHealth.gravity("bottom-left"));
+    }
+
+    @Test
+    public void streamOptionsResetOnlyForADifferentStream() {
+        StreamOptions o = new StreamOptions();
+        assertTrue(o.tune("a"));
+        o.toggleCaptions(false);
+        o.height = 720;
+        assertFalse(o.tune("a"));
+        assertTrue(o.captions(false));
+        assertEquals(720, o.height);
+        assertTrue(o.tune("b"));
+        assertFalse(o.captions(false));
+        assertEquals(0, o.height);
+        assertTrue(o.limitAuto(3));
+        assertFalse(o.limitAuto(2));
+    }
+
+    @Test
+    public void pagesMergeIntoTheSortedListInOrder() {
+        List<Integer> sorted = new java.util.ArrayList<>(java.util.Arrays.asList(1, 4, 7, 10));
+        MainActivity.mergeSorted(sorted, java.util.Arrays.asList(0, 4, 5, 11), Integer::compare);
+        assertEquals(java.util.Arrays.asList(0, 1, 4, 4, 5, 7, 10, 11), sorted);
+        List<Integer> empty = new java.util.ArrayList<>();
+        MainActivity.mergeSorted(empty, java.util.Arrays.asList(2, 3), Integer::compare);
+        assertEquals(java.util.Arrays.asList(2, 3), empty);
+    }
+
+    @Test
+    public void recentSearchesKeepTheNewestWithoutDuplicates() {
+        List<String> list = MainActivity.addRecentSearch(new java.util.ArrayList<>(), " news ", 3);
+        list = MainActivity.addRecentSearch(list, "sport", 3);
+        list = MainActivity.addRecentSearch(list, "NEWS", 3);
+        assertEquals(java.util.Arrays.asList("NEWS", "sport"), list);
+        list = MainActivity.addRecentSearch(list, "a", 3);
+        list = MainActivity.addRecentSearch(list, "b", 3);
+        assertEquals(java.util.Arrays.asList("b", "a", "NEWS"), list);
+        assertEquals(list, MainActivity.addRecentSearch(list, "  ", 3));
+    }
+
+    @Test
+    public void countryAliasesMatchInBothSearches() {
+        for (String q : new String[]{"us", "usa", "u.s.a.", "u.s.", "america", "united states"}) {
+            assertTrue(q, I18n.countryMatches("US", "United States", Channel.norm(q)));
+        }
+        for (String q : new String[]{"uk", "gb", "gbr", "britain", "england"}) {
+            assertTrue(q, I18n.countryMatches("UK", "United Kingdom", Channel.norm(q)));
+        }
+        assertTrue(I18n.countryMatches("DE", "Germany", Channel.norm("deutschland")));
+        assertTrue(I18n.countryMatches("JP", "Japan", Channel.norm("jpn")));
+        assertFalse(I18n.countryMatches("US", "United States", Channel.norm("germany")));
+        assertFalse(I18n.countryMatches("US", "United States", ""));
+    }
+
+    @Test
+    public void multiViewRandomKeepsPickerFiltersAndFillsTheRestFromSettings() {
+        assertArrayEquals(new String[]{"JP", "sports"}, MainActivity.randomScope("JP", null, "US", "sports"));
+        assertArrayEquals(new String[]{"US", "news"}, MainActivity.randomScope(null, "news", "US", "sports"));
+        assertArrayEquals(new String[]{"JP", "news"}, MainActivity.randomScope("JP", "news", "US", "sports"));
+        assertArrayEquals(new String[]{null, null}, MainActivity.randomScope(null, null, null, null));
+    }
+
+    /** Checks once a second, as the app does, until the watch acts; returns when and what. */
+    private static long[] tickUntilAction(StallWatch w, long from, long to, boolean growing, long capMs) {
+        for (long t = from; t <= to; t += 1_000) {
+            StallWatch.Step step = w.check(t, growing ? t : 0, capMs);
+            if (step != StallWatch.Step.WAIT) return new long[]{t, step.ordinal()};
+        }
+        return new long[]{-1, StallWatch.Step.WAIT.ordinal()};
+    }
+
+    @Test
+    public void stalledStreamsGiveUpEarlyAndReloadOnceAfterPlaying() {
+        int fail = StallWatch.Step.FAIL.ordinal(), reload = StallWatch.Step.RELOAD.ordinal();
+        StallWatch w = new StallWatch();
+        // Nothing arrives: gives up after 12.5 s, not the full 25 s.
+        w.start(0);
+        assertArrayEquals(new long[]{13_000, fail}, tickUntilAction(w, 1_000, 60_000, false, 25_000));
+        // Data keeps arriving: waits up to the chosen limit.
+        w.start(0);
+        assertArrayEquals(new long[]{25_000, fail}, tickUntilAction(w, 1_000, 60_000, true, 25_000));
+        // A short limit wins over the quiet check.
+        w.start(0);
+        assertArrayEquals(new long[]{10_000, fail}, tickUntilAction(w, 1_000, 60_000, false, 10_000));
+
+        // A stream that played and then stalls is reloaded once, then given up.
+        w.start(0);
+        w.ready();
+        w.buffering(100_000);
+        assertArrayEquals(new long[]{113_000, reload}, tickUntilAction(w, 101_000, 200_000, false, 25_000));
+        w.buffering(113_500);
+        assertArrayEquals(new long[]{126_000, fail}, tickUntilAction(w, 114_000, 200_000, false, 25_000));
+
+        // Left buffering when the player stopped: buffering again later starts a fresh wait.
+        w.start(0);
+        w.check(1_000, 0, 25_000);
+        w.buffering(500_000);
+        assertArrayEquals(new long[]{513_000, fail}, tickUntilAction(w, 501_000, 600_000, false, 25_000));
+        // Not buffering: nothing to do.
+        w.ready();
+        assertArrayEquals(new long[]{-1, StallWatch.Step.WAIT.ordinal()}, tickUntilAction(w, 601_000, 700_000, false, 10_000));
+    }
 }

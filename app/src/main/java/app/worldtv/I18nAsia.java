@@ -218,6 +218,47 @@ final class I18nAsia {
         a("BACK  guide", "返回  节目指南", "戻る  番組表", "뒤로  가이드", "BACK  गाइड", "QUAY LẠI  hướng dẫn", "BACK  ผังรายการ", "KEMBALI  panduan");
         a("region-locked", "有地区限制", "地域制限あり", "지역 제한", "क्षेत्र-प्रतिबंधित", "giới hạn khu vực", "จำกัดภูมิภาค", "terkunci wilayah");
 
+        // ---- Multi-view options and stream health
+        a("Audio", "音频", "音声", "오디오", "ऑडियो", "Âm thanh", "เสียง", "Audio");
+        a("Automatic", "自动", "自動", "자동", "स्वचालित", "Tự động", "อัตโนมัติ", "Otomatis");
+        a("Bottom left", "左下", "左下", "왼쪽 아래", "नीचे बाएँ", "Dưới cùng bên trái", "ซ้ายล่าง", "Kiri bawah");
+        a("Bottom right", "右下", "右下", "오른쪽 아래", "नीचे दाएँ", "Dưới cùng bên phải", "ขวาล่าง", "Kanan bawah");
+        a("Buffer", "缓冲", "バッファ", "버퍼", "बफ़र", "Bộ đệm", "บัฟเฟอร์", "Buffer");
+        a("Buffering", "缓冲中", "バッファ中", "버퍼링 중", "बफ़र हो रहा है", "Đang tải đệm", "กำลังบัฟเฟอร์", "Memuat buffer");
+        a("Codec", "编解码器", "コーデック", "코덱", "कोडेक", "Codec", "โคเดก", "Kodek");
+        a("Dropped frames", "丢帧", "ドロップフレーム", "누락된 프레임", "छूटे फ़्रेम", "Khung hình bị mất", "เฟรมที่ตก", "Frame terlewat");
+        a("Hidden", "已隐藏", "非表示", "숨김", "छिपा हुआ", "Đã ẩn", "ซ่อนอยู่", "Tersembunyi");
+        a("Live delay", "直播延迟", "ライブ遅延", "실시간 지연", "लाइव देरी", "Độ trễ trực tiếp", "ความล่าช้าของไลฟ์", "Jeda siaran");
+        a("Paused", "已暂停", "一時停止中", "일시정지됨", "रुका हुआ", "Đã tạm dừng", "หยุดชั่วคราวอยู่", "Dijeda");
+        a("Playback details in a corner of each stream", "在每路直播的角落显示播放详情", "各ストリームの隅に再生の詳細を表示", "각 스트림 모서리에 재생 정보 표시", "हर स्ट्रीम के कोने में प्लेबैक विवरण", "Chi tiết phát ở góc mỗi luồng", "รายละเอียดการเล่นที่มุมของแต่ละสตรีม", "Detail pemutaran di sudut setiap siaran");
+        a("Playback error", "播放错误", "再生エラー", "재생 오류", "प्लेबैक त्रुटि", "Lỗi phát", "ข้อผิดพลาดในการเล่น", "Kesalahan pemutaran");
+        a("Playing", "播放中", "再生中", "재생 중", "चल रहा है", "Đang phát", "กำลังเล่น", "Diputar");
+        a("Quality", "画质", "画質", "화질", "गुणवत्ता", "Chất lượng", "คุณภาพ", "Kualitas");
+        a("Shown", "已显示", "表示", "표시", "दिख रहा", "Đang hiện", "แสดงอยู่", "Ditampilkan");
+        a("Stream health", "播放状态", "配信の状態", "스트림 상태", "स्ट्रीम की स्थिति", "Tình trạng luồng", "สถานะสตรีม", "Kondisi siaran");
+        a("Stream health position", "直播状态的位置", "ストリームの状態の位置", "스트림 상태 위치", "स्ट्रीम की स्थिति का स्थान", "Vị trí tình trạng luồng", "ตำแหน่งสถานะสตรีม", "Posisi kondisi siaran");
+        a("The corner where they appear", "显示的位置", "表示する隅", "표시되는 모서리", "वह कोना जहाँ ये दिखते हैं", "Góc hiển thị", "มุมที่แสดง", "Sudut tempat ditampilkan");
+        a("The stream has ended.", "直播已结束。", "配信は終了しました。", "방송이 종료되었습니다.", "स्ट्रीम समाप्त हो गई है।", "Buổi phát đã kết thúc.", "สตรีมจบแล้ว", "Siaran telah berakhir.");
+        a("Time buffering", "缓冲时间", "バッファ時間", "버퍼링 시간", "बफ़र समय", "Thời gian tải đệm", "เวลาบัฟเฟอร์", "Waktu buffering");
+        a("Top left", "左上", "左上", "왼쪽 위", "ऊपर बाएँ", "Trên cùng bên trái", "ซ้ายบน", "Kiri atas");
+        a("Top right", "右上", "右上", "오른쪽 위", "ऊपर दाएँ", "Trên cùng bên phải", "ขวาบน", "Kanan atas");
+        a("Video", "视频", "動画", "동영상", "वीडियो", "Video", "วิดีโอ", "Video");
+        a("Watch this one full screen", "全屏观看这个", "これを全画面で見る", "이 방송을 전체 화면으로 보기", "इसे फ़ुल स्क्रीन देखें", "Xem luồng này toàn màn hình", "ดูอันนี้แบบเต็มจอ", "Tonton yang ini layar penuh");
+
+        // ---- Search & browse and Settings sections
+        a("Radio only", "仅广播", "ラジオのみ", "라디오만", "केवल रेडियो", "Chỉ radio", "วิทยุเท่านั้น", "Hanya radio");
+        a("TV only", "仅电视", "テレビのみ", "TV만", "केवल टीवी", "Chỉ TV", "ทีวีเท่านั้น", "Hanya TV");
+        a("Choose a country", "选择国家", "国を選ぶ", "국가 선택", "देश चुनें", "Chọn quốc gia", "เลือกประเทศ", "Pilih negara");
+        a("Search & browse", "搜索和浏览", "検索と閲覧", "검색 및 둘러보기", "खोजें और ब्राउज़ करें", "Tìm kiếm & duyệt", "ค้นหาและเลือกดู", "Cari & jelajahi");
+        a("Recent searches", "最近搜索", "最近の検索", "최근 검색", "हाल की खोजें", "Tìm kiếm gần đây", "การค้นหาล่าสุด", "Pencarian terbaru");
+        a("About & updates", "关于和更新", "情報とアップデート", "정보 및 업데이트", "परिचय और अपडेट", "Giới thiệu & cập nhật", "เกี่ยวกับและอัปเดต", "Tentang & pembaruan");
+        a("Backup & data", "备份和数据", "バックアップとデータ", "백업 및 데이터", "बैकअप और डेटा", "Sao lưu & dữ liệu", "สำรองและข้อมูล", "Cadangan & data");
+        a("Hold OK  ·  remove", "长按 OK  ·  移除", "OK 長押し  ·  削除", "OK 길게  ·  삭제", "OK दबाए रखें  ·  हटाएँ", "Giữ OK  ·  xóa", "กด OK ค้าง  ·  ลบ", "Tahan OK  ·  hapus");
+        a("OK  ·  narrow the results", "OK  ·  缩小结果范围", "OK  ·  結果を絞り込む", "OK  ·  결과 좁히기", "OK  ·  नतीजे सीमित करें", "OK  ·  thu hẹp kết quả", "OK  ·  กรองผลลัพธ์", "OK  ·  persempit hasil");
+        a("OK  ·  search again", "OK  ·  再次搜索", "OK  ·  もう一度検索", "OK  ·  다시 검색", "OK  ·  फिर से खोजें", "OK  ·  tìm lại", "OK  ·  ค้นหาอีกครั้ง", "OK  ·  cari lagi");
+        a("← →  ·  pick a country", "← →  ·  选择国家", "← →  ·  国を選ぶ", "← →  ·  국가 선택", "← →  ·  देश चुनें", "← →  ·  chọn quốc gia", "← →  ·  เลือกประเทศ", "← →  ·  pilih negara");
+        a("OK or ← → to change  ·  BACK to go back", "按 OK 或 ← → 更改  ·  按返回后退", "OK か ← → で変更  ·  戻るで戻る", "OK 또는 ← →로 변경  ·  뒤로로 돌아가기", "बदलने के लिए OK या ← →  ·  वापस जाने के लिए BACK", "OK hoặc ← → để đổi  ·  QUAY LẠI để trở về", "OK หรือ ← → เพื่อเปลี่ยน  ·  ย้อนกลับเพื่อกลับ", "OK atau ← → untuk mengubah  ·  KEMBALI untuk kembali");
+
         // ---- Globe
         a("Pick a country", "选择国家/地区", "国を選んでください", "국가를 선택하세요", "कोई देश चुनें", "Chọn một quốc gia", "เลือกประเทศ", "Pilih negara");
         a("◀ ▲ ▼ ▶  next country", "◀ ▲ ▼ ▶  下一个国家/地区", "◀ ▲ ▼ ▶  次の国", "◀ ▲ ▼ ▶  다음 국가", "◀ ▲ ▼ ▶  अगला देश", "◀ ▲ ▼ ▶  quốc gia kế tiếp", "◀ ▲ ▼ ▶  ประเทศถัดไป", "◀ ▲ ▼ ▶  negara berikutnya");

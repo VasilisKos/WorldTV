@@ -10,3 +10,7 @@ keystore.properties
 *.p12
 *.jks
 *.keystore
+
+# Local agent instructions and working notes
+/AGENTS.md
+/HANDOFF.md

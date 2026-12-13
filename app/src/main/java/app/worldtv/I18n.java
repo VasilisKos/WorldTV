@@ -30,6 +30,7 @@ final class I18n {
         locale = col < 0 ? Locale.ENGLISH : lang.equals("zh") ? Locale.SIMPLIFIED_CHINESE : new Locale(lang);
         collator = Collator.getInstance(locale);
         collator.setStrength(Collator.PRIMARY); // ignore case and accents when sorting
+        SORT_KEYS.clear();
     }
 
     static Locale locale() {
@@ -74,9 +75,17 @@ final class I18n {
     }
 
     /** Well-known former or informal names, so searching "turkey" finds Türkiye, "holland" the Netherlands, etc. */
+    private static final Map<String, String> ISO3 = new HashMap<>();
     private static final Map<String, String> ALIASES = new HashMap<>();
 
     static {
+        for (String code : Locale.getISOCountries()) {
+            try {
+                ISO3.put(code, new Locale("", code).getISO3Country().toLowerCase(Locale.ROOT));
+            } catch (java.util.MissingResourceException ignored) {
+                // Some older TVs ship partial locale tables.
+            }
+        }
         ALIASES.put("TR", "turkey turkiye");
         ALIASES.put("CZ", "czech republic czechia");
         ALIASES.put("SZ", "swaziland");
@@ -86,9 +95,26 @@ final class I18n {
         ALIASES.put("CV", "cape verde");
         ALIASES.put("TL", "east timor");
         ALIASES.put("NL", "holland");
-        ALIASES.put("GB", "uk britain great britain england scotland wales");
-        ALIASES.put("UK", "uk britain great britain england scotland wales");
-        ALIASES.put("US", "usa america united states of america");
+        ALIASES.put("GB", "uk britain great britain england scotland wales northern ireland");
+
+        ALIASES.put("US", "usa america united states of america the states estados unidos eeuu");
+        ALIASES.put("DE", "deutschland alemania allemagne");
+        ALIASES.put("ES", "espana");
+        ALIASES.put("BR", "brasil");
+        ALIASES.put("IT", "italia");
+        ALIASES.put("JP", "nihon nippon");
+        ALIASES.put("IN", "bharat");
+        ALIASES.put("CN", "prc people's republic of china");
+        ALIASES.put("CH", "schweiz suisse svizzera");
+        ALIASES.put("NZ", "aotearoa");
+        ALIASES.put("GR", "hellas ellada");
+        ALIASES.put("SA", "ksa");
+        ALIASES.put("PH", "pilipinas");
+        ALIASES.put("IE", "eire");
+        ALIASES.put("AT", "osterreich");
+        ALIASES.put("TH", "siam");
+        ALIASES.put("LK", "ceylon");
+        ALIASES.put("KH", "kampuchea");
         ALIASES.put("KR", "korea south korea");
         ALIASES.put("KP", "north korea");
         ALIASES.put("RU", "russia russian federation");
@@ -106,18 +132,40 @@ final class I18n {
         ALIASES.put("VN", "vietnam viet nam");
     }
 
-    static String aliases(String code) {
-        String a = code == null ? null : ALIASES.get(code.toUpperCase(Locale.ROOT));
-        return a == null ? "" : a;
+    /** Query is already accent-folded by Channel.norm. ISO codes match whole queries. */
+    static boolean countryMatches(String code, String name, String query) {
+        if (query.isEmpty()) return false;
+        String iso = code.equalsIgnoreCase("UK") ? "GB" : code.toUpperCase(Locale.ROOT);
+        String abbr = query.replace(".", "").trim();
+        if (abbr.isEmpty()) return false;
+        if (iso.equalsIgnoreCase(abbr) || abbr.equals(ISO3.get(iso))) return true;
+        String aliases = ALIASES.get(iso);
+        if (aliases != null && aliases.contains(abbr)) return true;
+        return Channel.norm(name).contains(query) || Channel.norm(countryEnglish(iso)).contains(query);
     }
 
-    /** Sorts channels by name in the menu language, using precomputed keys (fast for 10,000+ stations). */
+    /** Leading symbols ("_DEEJAY", "- DJ", ".977") don't count, so names file under their first letter or digit. */
+    private static final java.util.regex.Pattern LEADING_SYMBOLS = java.util.regex.Pattern.compile("^[^\\p{L}\\p{N}]+");
+    /** Sort keys stay valid until the menu language changes; channels that are no longer listed drop out. */
+    private static final Map<Channel, java.text.CollationKey> SORT_KEYS = new java.util.WeakHashMap<>();
+
+    private static java.text.CollationKey sortKey(Channel c) {
+        java.text.CollationKey k = SORT_KEYS.get(c);
+        if (k == null) SORT_KEYS.put(c, k = collator.getCollationKey(LEADING_SYMBOLS.matcher(c.name).replaceFirst("")));
+        return k;
+    }
+
+    /** Sorts channels by name in the menu language, using cached keys (fast for 10,000+ stations). */
     static synchronized void sortByName(java.util.List<Channel> list) {
         java.util.List<Object[]> keyed = new java.util.ArrayList<>(list.size());
-        // Leading symbols ("_DEEJAY", "- DJ", ".977") don't count, so names file under their first letter or digit.
-        for (Channel c : list) keyed.add(new Object[]{collator.getCollationKey(c.name.replaceFirst("^[^\\p{L}\\p{N}]+", "")), c});
+        for (Channel c : list) keyed.add(new Object[]{sortKey(c), c});
         java.util.Collections.sort(keyed, (x, y) -> ((java.text.CollationKey) x[0]).compareTo((java.text.CollationKey) y[0]));
         for (int i = 0; i < list.size(); i++) list.set(i, (Channel) keyed.get(i)[1]);
+    }
+
+    /** The same order as {@link #sortByName}, one pair at a time (merging a new page into a sorted list). */
+    static synchronized int compareNames(Channel a, Channel b) {
+        return sortKey(a).compareTo(sortKey(b));
     }
 
     static synchronized int compare(String a, String b) {
@@ -357,6 +405,47 @@ final class I18n {
         m("Hold OK  favorite", "Mantén OK  favorito", "OK maintenu  favori", "OK halten  Favorit", "Segure OK  favorito", "Tieni OK  preferito");
         m("BACK  guide", "ATRÁS  guía", "RETOUR  guide", "ZURÜCK  Übersicht", "VOLTAR  guia", "INDIETRO  guida");
         m("region-locked", "bloqueado por región", "bloqué par région", "regional gesperrt", "bloqueado por região", "bloccato per zona");
+
+        // ---- Multi-view options and stream health
+        m("Audio", "Audio", "Audio", "Audio", "Áudio", "Audio");
+        m("Automatic", "Automática", "Automatique", "Automatisch", "Automática", "Automatica");
+        m("Bottom left", "Abajo a la izquierda", "En bas à gauche", "Unten links", "Inferior esquerdo", "In basso a sinistra");
+        m("Bottom right", "Abajo a la derecha", "En bas à droite", "Unten rechts", "Inferior direito", "In basso a destra");
+        m("Buffer", "Búfer", "Tampon", "Puffer", "Buffer", "Buffer");
+        m("Buffering", "Cargando búfer", "Mise en mémoire tampon", "Puffern", "Carregando", "Buffering");
+        m("Codec", "Códec", "Codec", "Codec", "Codec", "Codec");
+        m("Dropped frames", "Fotogramas perdidos", "Images perdues", "Verworfene Frames", "Quadros descartados", "Fotogrammi persi");
+        m("Hidden", "Oculto", "Masqué", "Ausgeblendet", "Oculto", "Nascosto");
+        m("Live delay", "Retraso en directo", "Retard du direct", "Live-Verzögerung", "Atraso ao vivo", "Ritardo diretta");
+        m("Paused", "En pausa", "En pause", "Pausiert", "Em pausa", "In pausa");
+        m("Playback details in a corner of each stream", "Datos de reproducción en una esquina de cada transmisión", "Détails de lecture dans un coin de chaque flux", "Wiedergabedetails in einer Ecke jedes Streams", "Detalhes da reprodução em um canto de cada transmissão", "Dettagli di riproduzione in un angolo di ogni stream");
+        m("Playback error", "Error de reproducción", "Erreur de lecture", "Wiedergabefehler", "Erro de reprodução", "Errore di riproduzione");
+        m("Playing", "Reproduciendo", "Lecture", "Wiedergabe", "Reproduzindo", "In riproduzione");
+        m("Quality", "Calidad", "Qualité", "Qualität", "Qualidade", "Qualità");
+        m("Shown", "Visible", "Affiché", "Angezeigt", "Visível", "Visibile");
+        m("Stream health", "Estado de la transmisión", "État du flux", "Streamstatus", "Saúde da transmissão", "Stato dello stream");
+        m("Stream health position", "Posición del estado de la transmisión", "Position de l'état du flux", "Position des Stream-Zustands", "Posição da saúde da transmissão", "Posizione dello stato dello stream");
+        m("The corner where they appear", "La esquina donde aparecen", "Le coin où ils apparaissent", "Die Ecke, in der sie erscheinen", "O canto onde aparecem", "L'angolo in cui appaiono");
+        m("The stream has ended.", "La transmisión ha terminado.", "Le stream est terminé.", "Der Stream ist beendet.", "A transmissão terminou.", "La diretta è terminata.");
+        m("Time buffering", "Tiempo de búfer", "Temps de mise en mémoire tampon", "Pufferzeit", "Tempo de buffer", "Tempo di buffering");
+        m("Top left", "Arriba a la izquierda", "En haut à gauche", "Oben links", "Superior esquerdo", "In alto a sinistra");
+        m("Top right", "Arriba a la derecha", "En haut à droite", "Oben rechts", "Superior direito", "In alto a destra");
+        m("Video", "Vídeo", "Vidéo", "Video", "Vídeo", "Video");
+        m("Watch this one full screen", "Ver este directo a pantalla completa", "Regarder ce direct en plein écran", "Diesen im Vollbild ansehen", "Assistir esta em tela cheia", "Guarda questa a schermo intero");
+
+        // ---- Search & browse and Settings sections
+        m("Radio only", "Solo radio", "Radio uniquement", "Nur Radio", "Só rádio", "Solo radio");
+        m("TV only", "Solo TV", "TV uniquement", "Nur TV", "Só TV", "Solo TV");
+        m("Choose a country", "Elige un país", "Choisissez un pays", "Land wählen", "Escolha um país", "Scegli un paese");
+        m("Search & browse", "Buscar y explorar", "Rechercher et parcourir", "Suchen & entdecken", "Pesquisar e explorar", "Cerca ed esplora");
+        m("Recent searches", "Búsquedas recientes", "Recherches récentes", "Letzte Suchen", "Pesquisas recentes", "Ricerche recenti");
+        m("About & updates", "Información y actualizaciones", "À propos et mises à jour", "Info & Updates", "Sobre e atualizações", "Info e aggiornamenti");
+        m("Backup & data", "Copia y datos", "Sauvegarde et données", "Sicherung & Daten", "Backup e dados", "Backup e dati");
+        m("Hold OK  ·  remove", "Mantén OK  ·  quitar", "Maintenir OK  ·  retirer", "OK halten  ·  entfernen", "Segure OK  ·  remover", "Tieni premuto OK  ·  rimuovi");
+        m("OK  ·  narrow the results", "OK  ·  acotar los resultados", "OK  ·  affiner les résultats", "OK  ·  Ergebnisse eingrenzen", "OK  ·  filtrar os resultados", "OK  ·  restringi i risultati");
+        m("OK  ·  search again", "OK  ·  buscar de nuevo", "OK  ·  relancer la recherche", "OK  ·  erneut suchen", "OK  ·  pesquisar de novo", "OK  ·  cerca di nuovo");
+        m("← →  ·  pick a country", "← →  ·  elegir país", "← →  ·  choisir un pays", "← →  ·  Land wählen", "← →  ·  escolher país", "← →  ·  scegli un paese");
+        m("OK or ← → to change  ·  BACK to go back", "OK o ← → para cambiar  ·  ATRÁS para volver", "OK ou ← → pour modifier  ·  RETOUR pour revenir", "OK oder ← → zum Ändern  ·  ZURÜCK zum Zurückgehen", "OK ou ← → para mudar  ·  VOLTAR para voltar", "OK o ← → per cambiare  ·  INDIETRO per tornare");
 
         // ---- Globe
         m("Pick a country", "Elige un país", "Choisissez un pays", "Wähle ein Land", "Escolha um país", "Scegli un paese");
