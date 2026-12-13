@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * Recently played TV channels and radio stations, newest first. Up to {@link #MAX} of each are stored;
  * the "Recently played" setting only limits how many are shown, so lowering it and raising it again
- * loses nothing. Stored whole, like favorites, so they work before the channel lists load.
+ * loses nothing. Stored whole, like groups, so they work before the channel lists load.
  */
 final class Recents {
     /** The largest choice in Settings. */
@@ -38,7 +38,7 @@ final class Recents {
     void add(Channel c) {
         String key = c.key();
         for (int i = list.size() - 1; i >= 0; i--) if (list.get(i).key().equals(key)) list.remove(i);
-        list.add(0, c);
+        list.add(0, c.withStream(null));
         int tv = 0, radio = 0;
         for (int i = 0; i < list.size(); i++) {
             int n = list.get(i).radio ? ++radio : ++tv;

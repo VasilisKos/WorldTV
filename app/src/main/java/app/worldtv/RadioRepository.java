@@ -29,7 +29,6 @@ final class RadioRepository {
     // Station lists are kept for the countries, genres and languages used most recently, not all of them:
     // one country can hold thousands of stations, and the cache otherwise lives for a day.
     private final Map<String, List<Channel>> byCountry = recent(12);
-    private final Map<String, List<Channel>> byGenre = recent(16);
     private final Map<String, List<Channel>> byLanguage = recent(8);
 
     /** A map that keeps only the {@code max} entries used most recently. */
@@ -66,7 +65,6 @@ final class RadioRepository {
         countries = null;
         popular = null;
         byCountry.clear();
-        byGenre.clear();
         byLanguage.clear();
         cachedSince = System.currentTimeMillis();
     }
@@ -128,25 +126,6 @@ final class RadioRepository {
         l = stations("/json/stations/search?" + FILTER + "&limit=300");
         popular = l;
         return l;
-    }
-
-    /** Popular stations worldwide matching a radio genre's tags. Cached by genre key. */
-    List<Channel> byGenre(String key, String[] tags) throws IOException {
-        expire();
-        List<Channel> cached = byGenre.get(key);
-        if (cached != null) return cached;
-        List<Channel> out = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        for (String tag : tags) {
-            List<Channel> found = stations("/json/stations/search?tag=" + URLEncoder.encode(tag, "UTF-8")
-                    + "&" + FILTER + "&limit=200");
-            for (Channel c : found) {
-                if (seen.add(c.sources.get(0).url)) out.add(c);
-            }
-            if (out.size() >= 60) break;
-        }
-        byGenre.put(key, out);
-        return out;
     }
 
     /** Popular stations worldwide in a broadcast language (ISO 639-1 code). Cached by language code. */
@@ -221,7 +200,7 @@ final class RadioRepository {
         for (String t : rawTags.split(",")) {
             t = t.trim();
             if (t.isEmpty()) continue;
-            if (tags.length() > 0) tags.append(", ");
+            if (tags.length() > 0) tags.append(Channel.BETWEEN);
             tags.append(t);
             if (++n == 2) break;
         }

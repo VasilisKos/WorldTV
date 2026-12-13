@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.Locale;
@@ -28,6 +29,14 @@ final class UpdateRelease {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /** The same details from the address of a release's page (…/releases/tag/v1.2.3), without its notes. */
+    static JSONObject fromPage(String url) throws JSONException {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(https://github\\.com/[^/]+/[^/]+/releases)/tag/([\\w.-]+)").matcher(url);
+        if (!m.matches()) throw new JSONException("Not a release");
+        return new JSONObject().put("tag_name", m.group(2)).put("assets", new JSONArray().put(new JSONObject()
+                .put("name", "WorldTV.apk").put("browser_download_url", m.group(1) + "/download/" + m.group(2) + "/WorldTV.apk")));
     }
 
     static UpdateRelease parse(JSONObject release) {

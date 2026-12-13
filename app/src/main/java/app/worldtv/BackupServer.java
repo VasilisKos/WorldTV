@@ -16,43 +16,101 @@ import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.util.Enumeration;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Lightweight local Wi-Fi HTTP server used only while Settings → Backup & restore is open.
- * Lets a phone or computer download/upload a JSON backup, or another TV sync directly over LAN.
- * Protected by a per-session 6-digit PIN and same-origin checks to block unauthorized LAN access and CSRF.
+ * Lightweight HTTP server for the home network, running while WorldTV is on screen.
+ *
+ * Another TV can find this one and ask to send or receive a setup (see TvSync): nothing is sent or replaced
+ * until someone chooses Allow on this TV. The companion website (settings, own channels, backup and
+ * diagnostics) answers only devices on the home network.
  */
 final class BackupServer {
     static final int DEFAULT_PORT = 8765;
     private static final int MAX_LINE_BYTES = 8192;
     private static final int MAX_HEADERS = 64;
-    private static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
-    private static final SecureRandom RNG = new SecureRandom();
+    static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
+    /** The companion website's address; its requests are below it. */
+    static final String PAGE = "/worldtv";
 
     private final SharedPreferences prefs;
     private final Runnable onRestored;
     private volatile ServerSocket server;
     private volatile ExecutorService workers;
     private volatile boolean running;
-    private volatile String pin = "";
     private int port = DEFAULT_PORT;
 
     private final BackupRestore restore;
+    private final SyncHost host;
+    private final AtomicBoolean asking = new AtomicBoolean();
 
-    BackupServer(SharedPreferences prefs, BackupRestore restore, Runnable onRestored) {
+    /** The screen of this TV, as another TV sees it. Called on the server's threads. */
+    interface SyncHost {
+        String name();
+
+        String model();
+
+        String version();
+
+        /** Shows the question; whoever answers calls settle(). */
+        void ask(TvSync.Question q);
+
+        /** The question went away without an answer. */
+        void dismiss(TvSync.Question q);
+    }
+
+    BackupServer(SharedPreferences prefs, BackupRestore restore, SyncHost host, Runnable onRestored) {
+        this.host = host;
         this.restore = restore;
         this.prefs = prefs;
         this.onRestored = onRestored;
+    }
+
+    /** Settings and own channels, for the companion website; null while not set. Called on the server's threads. */
+    volatile Site site;
+
+    interface Site {
+        /** Changes whenever the website should ask again. */
+        long revision();
+
+        String settings() throws IOException;
+        String stats() throws IOException;
+        String library() throws IOException;
+
+        boolean set(String id, String value) throws IOException;
+
+        boolean run(String id) throws IOException;
+
+        String channels() throws IOException;
+
+        int add(boolean radio, java.util.List<Channel> found) throws IOException;
+
+        boolean remove(String key) throws IOException;
+    }
+
+    /** Opens the app's own icon, for the page; null while not set. */
+    volatile java.util.function.Supplier<InputStream> icon;
+
+    private byte[] iconBytes() {
+        java.util.function.Supplier<InputStream> source = icon;
+        if (source == null) return null;
+        try (InputStream in = source.get()) {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
+            return b.toByteArray();
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     int start() throws IOException {
@@ -68,7 +126,6 @@ final class BackupServer {
         server = bound;
         workers = pool;
         port = bound.getLocalPort();
-        pin = String.format(Locale.ROOT, "%06d", RNG.nextInt(1_000_000));
         running = true;
         Thread t = new Thread(() -> {
             while (running) {
@@ -92,6 +149,10 @@ final class BackupServer {
         return port;
     }
 
+    boolean running() {
+        return running;
+    }
+
     void stop() {
         running = false;
         ServerSocket ss = server;
@@ -111,18 +172,15 @@ final class BackupServer {
         return port;
     }
 
-    String pin() {
-        return pin;
-    }
-
-    private boolean isAuthorized(String queryPin, String headerPin) {
-        String expected = pin;
-        if (expected == null || expected.isEmpty()) return false;
-        String provided = (headerPin != null && !headerPin.isEmpty()) ? headerPin : queryPin;
-        if (provided == null || provided.isEmpty()) return false;
-        return MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.UTF_8),
-                provided.trim().getBytes(StandardCharsets.UTF_8));
+    /**
+     * The TV's address has to be used as a number: a site elsewhere could otherwise point its own name at
+     * this TV and read the answers.
+     */
+    private static boolean isTvAddress(String host) {
+        if (host == null) return false;
+        int colon = host.indexOf(':');
+        String name = (colon < 0 ? host : host.substring(0, colon)).trim();
+        return name.equalsIgnoreCase("localhost") || TvSync.isIpv4(name);
     }
 
     private static boolean isSameOrigin(String origin, String host) {
@@ -136,17 +194,6 @@ final class BackupServer {
         } catch (Exception e) {
             return false;
         }
-    }
-
-    private static String queryParam(String query, String key) {
-        if (query == null || query.isEmpty()) return null;
-        for (String pair : query.split("&")) {
-            int eq = pair.indexOf('=');
-            if (eq > 0 && pair.substring(0, eq).equals(key)) {
-                return pair.substring(eq + 1);
-            }
-        }
-        return null;
     }
 
     private void handle(Socket sock) {
@@ -165,12 +212,12 @@ final class BackupServer {
             String rawTarget = parts[1];
             int qIdx = rawTarget.indexOf('?');
             String path = qIdx >= 0 ? rawTarget.substring(0, qIdx) : rawTarget;
-            String query = qIdx >= 0 ? rawTarget.substring(qIdx + 1) : "";
             int contentLength = 0;
-            String headerPin = null;
+            boolean fromPage = false;
             String origin = null;
-            String host = null;
+            String hostHeader = null;
             String contentType = null;
+            boolean fromTv = false;
             String line;
             int headerCount = 0;
             while ((line = readLine(in)) != null && !line.isEmpty()) {
@@ -189,55 +236,101 @@ final class BackupServer {
                         } catch (NumberFormatException ignored) {
                             contentLength = -1;
                         }
-                    } else if (name.equalsIgnoreCase("X-WorldTV-Pin")) {
-                        headerPin = val;
+                    } else if (name.equalsIgnoreCase("X-WorldTV-Page")) {
+                        fromPage = true;
+                    } else if (name.equalsIgnoreCase(TvSync.HEADER)) {
+                        fromTv = true;
                     } else if (name.equalsIgnoreCase("Origin")) {
                         origin = val;
                     } else if (name.equalsIgnoreCase("Host")) {
-                        host = val;
+                        hostHeader = val;
                     } else if (name.equalsIgnoreCase("Content-Type")) {
                         contentType = val;
                     }
                 }
             }
-            String queryPin = queryParam(query, "pin");
-            if ("GET".equals(method) && "/backup.json".equals(path)) {
-                if (!isAuthorized(queryPin, headerPin)) {
-                    writeResponse(out, "403 Forbidden", "application/json", "",
-                            "{\"ok\":false,\"error\":\"Invalid PIN\"}".getBytes(StandardCharsets.UTF_8));
-                    return;
+            if (TvSync.HELLO.equals(path) || TvSync.OFFER.equals(path) || TvSync.REQUEST.equals(path)) {
+                // Browsers send Origin with every POST, and can't add the header to a request of their own.
+                if (host == null || !fromTv || origin != null || !TvSync.isHomeNetwork(s.getInetAddress(), localIp())) {
+                    writeJson(out, "403 Forbidden", "{\"ok\":false}");
+                } else {
+                    handleSync(s, in, out, method, path, contentType, contentLength);
                 }
-                byte[] body = exportBackup(prefs).getBytes(StandardCharsets.UTF_8);
+                return;
+            }
+            boolean get = "GET".equals(method), post = "POST".equals(method);
+            if (!TvSync.isHomeNetwork(s.getInetAddress(), localIp()) || !isTvAddress(hostHeader)
+                    || !isSameOrigin(origin, hostHeader)) {
+                writeJson(out, "403 Forbidden", "{\"ok\":false}");
+                return;
+            }
+            if (get && "/".equals(path)) {
+                writeResponse(out, "302 Found", "text/plain", "Location: " + PAGE + "\r\n", new byte[0]);
+                return;
+            }
+            if (get && (PAGE.equals(path) || (PAGE + "/").equals(path))) {
+                // Like Rewind's, it works whenever the app is on screen, for devices on the home network.
+                writeResponse(out, "200 OK", "text/html; charset=utf-8", "X-Frame-Options: DENY\r\n",
+                        CompanionPage.HTML.getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            if (get && ((PAGE + "/icon.png").equals(path) || "/favicon.ico".equals(path))) {
+                byte[] png = iconBytes();
+                if (png != null) writeResponse(out, "200 OK", "image/png", "", png);
+                else writeResponse(out, "404 Not Found", "text/plain", "", new byte[0]);
+                return;
+            }
+            if (get && (PAGE + "/status").equals(path)) { // the page asks every few seconds whether the TV is still there
+                Site now = site;
+                writeResponse(out, "200 OK", "text/plain", "",
+                        (now == null ? "" : String.valueOf(now.revision())).getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            String route = path.startsWith(PAGE + "/") ? path.substring(PAGE.length()) : "";
+            boolean backup = get && "/backup.json".equals(route), restoring = post && "/restore".equals(route);
+            boolean report = get && "/diagnostics.txt".equals(route), summary = get && "/diagnostics.json".equals(route);
+            boolean clear = post && "/diagnostics/clear".equals(route);
+            Site web = site;
+            boolean data = web != null && (get ? route.equals("/stats.json") || route.equals("/library.json")
+                    || route.equals("/settings.json") || route.equals("/channels.json")
+                    : post && (route.equals("/settings/set") || route.equals("/settings/run")
+                            || route.equals("/channels/add") || route.equals("/channels/remove")));
+            if (!backup && !restoring && !report && !summary && !clear && !data) {
+                writeResponse(out, "404 Not Found", "text/plain", "", "Not found".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            // Another site can't add this header to a request without asking first, which is never allowed.
+            if (!fromPage) {
+                writeJson(out, "403 Forbidden", "{\"ok\":false}");
+                return;
+            }
+            if (data) {
+                String body = null;
+                if (post && (body = readJson(in, out, contentType, contentLength)) == null) return;
+                handleSite(web, out, route, body);
+            } else if (backup) {
                 writeResponse(out, "200 OK", "application/json; charset=utf-8",
-                        "Content-Disposition: attachment; filename=\"worldtv-backup.json\"\r\n", body);
-            } else if ("POST".equals(method) && "/restore".equals(path)) {
-                if (!isSameOrigin(origin, host)) {
-                    writeResponse(out, "403 Forbidden", "application/json", "",
-                            "{\"ok\":false,\"error\":\"Cross-origin request rejected\"}".getBytes(StandardCharsets.UTF_8));
+                        "Content-Disposition: attachment; filename=\"worldtv-backup.json\"\r\n",
+                        exportBackup(prefs).getBytes(StandardCharsets.UTF_8));
+            } else if (report) {
+                writeResponse(out, "200 OK", "text/plain; charset=utf-8",
+                        "Content-Disposition: attachment; filename=\"worldtv-diagnostics.txt\"\r\n",
+                        Diagnostics.report().getBytes(StandardCharsets.UTF_8));
+            } else if (summary) {
+                String json;
+                try {
+                    json = Diagnostics.summary().toString();
+                } catch (JSONException e) {
+                    writeJson(out, "500 Internal Server Error", "{\"ok\":false}");
                     return;
                 }
-                if (contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith("application/json")) {
-                    writeResponse(out, "415 Unsupported Media Type", "application/json", "",
-                            "{\"ok\":false,\"error\":\"JSON content type required\"}".getBytes(StandardCharsets.UTF_8));
-                    return;
-                }
-                if (!isAuthorized(queryPin, headerPin)) {
-                    writeResponse(out, "403 Forbidden", "application/json", "",
-                            "{\"ok\":false,\"error\":\"Invalid PIN\"}".getBytes(StandardCharsets.UTF_8));
-                    return;
-                }
-                if (contentLength <= 0 || contentLength > MAX_BODY_BYTES) {
-                    writeResponse(out, "400 Bad Request", "application/json", "",
-                            "{\"ok\":false,\"error\":\"Invalid size\"}".getBytes(StandardCharsets.UTF_8));
-                    return;
-                }
-                byte[] buf = readExact(in, contentLength);
-                if (buf.length != contentLength) {
-                    writeResponse(out, "400 Bad Request", "application/json", "",
-                            "{\"ok\":false,\"error\":\"Incomplete upload\"}".getBytes(StandardCharsets.UTF_8));
-                    return;
-                }
-                String json = new String(buf, StandardCharsets.UTF_8);
+                writeJson(out, "200 OK", json);
+            } else if (clear) {
+                Diagnostics.clear();
+                writeJson(out, "200 OK", "{\"ok\":true}");
+            } else {
+                String json = readJson(in, out, contentType, contentLength);
+                if (json == null) return;
                 try {
                     restore.apply(json);
                 } catch (IOException e) {
@@ -254,13 +347,188 @@ final class BackupServer {
                 } finally {
                     if (onRestored != null) onRestored.run();
                 }
-            } else if ("GET".equals(method) && "/".equals(path)) {
-                byte[] body = HTML_PAGE.getBytes(StandardCharsets.UTF_8);
-                writeResponse(out, "200 OK", "text/html; charset=utf-8", "", body);
-            } else {
-                writeResponse(out, "404 Not Found", "text/plain", "", "Not found".getBytes(StandardCharsets.UTF_8));
             }
         } catch (IOException ignored) {
+        }
+    }
+
+    /** The JSON sent with a request, or null after answering that it's no good. */
+    private static String readJson(InputStream in, OutputStream out, String contentType, int contentLength) throws IOException {
+        if (contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith("application/json")) {
+            writeJson(out, "415 Unsupported Media Type", "{\"ok\":false,\"error\":\"JSON content type required\"}");
+            return null;
+        }
+        if (contentLength <= 0 || contentLength > MAX_BODY_BYTES) {
+            writeJson(out, "400 Bad Request", "{\"ok\":false,\"error\":\"Invalid size\"}");
+            return null;
+        }
+        byte[] buf = readExact(in, contentLength);
+        if (buf.length != contentLength) {
+            writeJson(out, "400 Bad Request", "{\"ok\":false,\"error\":\"Incomplete upload\"}");
+            return null;
+        }
+        return new String(buf, StandardCharsets.UTF_8);
+    }
+
+    /** Settings and own channels. */
+    private static void handleSite(Site web, OutputStream out, String route, String body) throws IOException {
+        String answer;
+        try {
+            JSONObject o = body == null ? null : new JSONObject(body);
+            switch (route) {
+                case "/stats.json":
+                    answer = web.stats();
+                    break;
+                case "/library.json":
+                    answer = web.library();
+                    break;
+                case "/settings.json":
+                    answer = web.settings();
+                    break;
+                case "/channels.json":
+                    answer = web.channels();
+                    break;
+                case "/settings/set":
+                    answer = ok(web.set(o.getString("id"), o.getString("value")));
+                    break;
+                case "/settings/run":
+                    answer = ok(web.run(o.getString("id")));
+                    break;
+                case "/channels/remove":
+                    answer = ok(web.remove(o.getString("key")));
+                    break;
+                default:
+                    answer = addChannels(web, o);
+                    break;
+            }
+        } catch (JSONException e) {
+            writeJson(out, "400 Bad Request", "{\"ok\":false}");
+            return;
+        } catch (IOException e) { // the screen didn't answer in time
+            writeJson(out, "500 Internal Server Error", "{\"ok\":false}");
+            return;
+        }
+        writeJson(out, "200 OK", answer);
+    }
+
+    private static String ok(boolean done) {
+        return "{\"ok\":" + done + "}";
+    }
+
+    /** From a link, or from the text of a playlist file. */
+    private static String addChannels(Site web, JSONObject o) throws JSONException, IOException {
+        boolean radio = o.optBoolean("radio");
+        String name = o.optString("name").trim(), link = o.optString("link").trim();
+        if (name.length() > 120) name = name.substring(0, 120);
+        java.util.List<Channel> found = null;
+        if (o.has("playlist")) {
+            String text = o.getString("playlist");
+            // A stream's own list of pieces has no channels in it.
+            if (!text.contains("#EXT-X-")) found = Customs.parsePlaylist(radio, name, "", text);
+        } else {
+            if (!Customs.isLink(link)) return "{\"ok\":false,\"error\":\"link\"}";
+            try {
+                found = Customs.resolve(radio, name, link);
+            } catch (IOException | RuntimeException e) {
+                found = null;
+            }
+        }
+        if (found == null || found.isEmpty()) return "{\"ok\":false,\"error\":\"" + (o.has("playlist") ? "file" : "read") + "\"}";
+        return new JSONObject().put("ok", true).put("added", web.add(radio, found)).put("name", found.get(0).name).toString();
+    }
+
+    private static void writeJson(OutputStream out, String status, String json) throws IOException {
+        writeResponse(out, status, "application/json; charset=utf-8", "", json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Another TV: says who this TV is, or asks on screen and then takes or hands over the setup. */
+    private void handleSync(Socket s, InputStream in, OutputStream out, String method, String path,
+                            String contentType, int contentLength) throws IOException {
+        if ("GET".equals(method) && TvSync.HELLO.equals(path)) {
+            try {
+                writeJson(out, "200 OK", new JSONObject()
+                        .put("app", "WorldTV")
+                        .put("id", TvSync.SELF_ID)
+                        .put("name", host.name())
+                        .put("model", host.model())
+                        .put("version", host.version())
+                        .put("groups", safeArray(prefs.getString("groups", "[]")).length())
+                        .toString());
+            } catch (JSONException e) {
+                writeJson(out, "500 Internal Server Error", "{\"ok\":false}");
+            }
+            return;
+        }
+        boolean offer = TvSync.OFFER.equals(path);
+        if (!"POST".equals(method) || (!offer && !TvSync.REQUEST.equals(path))) {
+            writeJson(out, "404 Not Found", "{\"ok\":false}");
+            return;
+        }
+        if (contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith("application/json")) {
+            writeJson(out, "415 Unsupported Media Type", "{\"ok\":false}");
+            return;
+        }
+        if (contentLength <= 0 || contentLength > (offer ? MAX_BODY_BYTES : MAX_LINE_BYTES)) {
+            writeJson(out, "400 Bad Request", "{\"ok\":false}");
+            return;
+        }
+        if (!asking.compareAndSet(false, true)) { // one question at a time
+            writeJson(out, "409 Conflict", "{\"ok\":false}");
+            return;
+        }
+        try {
+            String backup = null;
+            TvSync.Question q;
+            try {
+                byte[] body = readExact(in, contentLength);
+                if (body.length != contentLength) throw new JSONException("Incomplete");
+                JSONObject o = new JSONObject(new String(body, StandardCharsets.UTF_8));
+                if (offer) {
+                    JSONObject b = o.getJSONObject("backup");
+                    if (!"WorldTV".equals(b.optString("app"))) throw new JSONException("Not a WorldTV backup");
+                    backup = b.toString();
+                }
+                q = new TvSync.Question(offer, TvSync.cleanName(o.optString("from"), s.getInetAddress().getHostAddress()));
+            } catch (JSONException e) {
+                writeJson(out, "400 Bad Request", "{\"ok\":false}");
+                return;
+            }
+            host.ask(q);
+            boolean gone = false;
+            long until = System.nanoTime() + TvSync.ANSWER_SECONDS * 1_000_000_000L;
+            s.setSoTimeout(300);
+            while (running && !gone && !q.settled() && System.nanoTime() < until) {
+                try {
+                    gone = in.read() == -1; // cancelled on the other TV
+                } catch (SocketTimeoutException stillWaiting) {
+                    // the other TV is waiting for the answer
+                } catch (IOException e) {
+                    gone = true;
+                }
+            }
+            Boolean answer = q.close();
+            if (answer == null) {
+                host.dismiss(q);
+                if (!gone) writeJson(out, "200 OK", "{\"result\":\"timeout\"}");
+            } else if (!answer) {
+                writeJson(out, "200 OK", "{\"result\":\"declined\"}");
+            } else if (offer) {
+                try {
+                    restore.apply(backup);
+                } catch (IOException | JSONException e) {
+                    writeJson(out, "500 Internal Server Error", "{\"ok\":false}");
+                    return;
+                }
+                try {
+                    writeJson(out, "200 OK", "{\"result\":\"done\"}");
+                } finally {
+                    if (onRestored != null) onRestored.run();
+                }
+            } else {
+                writeJson(out, "200 OK", "{\"result\":\"done\",\"backup\":" + exportBackup(prefs) + "}");
+            }
+        } finally {
+            asking.set(false);
         }
     }
 
@@ -311,7 +579,7 @@ final class BackupServer {
         }
     }
 
-    /** Exports settings, favorites, custom channels/stations, recents and stats as JSON. */
+    /** Exports settings, groups, custom channels/stations, recents and stats as JSON. */
     static String exportBackup(SharedPreferences prefs) {
         JSONObject root = new JSONObject();
         try {
@@ -325,7 +593,8 @@ final class BackupServer {
                 }
             }
             root.put("settings", settings);
-            root.put("favorites", safeArray(prefs.getString("favorites", "[]")));
+            if (prefs.contains("groups")) root.put("groups", safeArray(prefs.getString("groups", "[]")));
+            else root.put("favorites", safeArray(prefs.getString("favorites", "[]"))); // of older versions
             root.put("custom", safeArray(prefs.getString("custom", "[]")));
             root.put("recents", safeArray(prefs.getString("recents", "[]")));
             String st = prefs.getString("stats", null);
@@ -339,46 +608,6 @@ final class BackupServer {
         } catch (JSONException e) {
             return root.toString();
         }
-    }
-
-    /**
-     * Builds the backup download URL from another TV's address/PIN input, e.g.:
-     * "192.168.1.216 123456", "192.168.1.216?pin=123456", "192.168.1.216:8765/?pin=123456",
-     * or a full "http://..." URL.
-     */
-    static String buildTvBackupUrl(String address) throws IOException {
-        String a = address == null ? "" : address.trim();
-        if (a.isEmpty()) throw new IOException("Empty address");
-        String pinPart = "";
-        // Support "192.168.1.216 123456" (IP + space + PIN) for easy TV remote entry.
-        String[] ws = a.split("\\s+");
-        if (ws.length == 2 && ws[1].matches("\\d{6}")) {
-            a = ws[0];
-            pinPart = "?pin=" + ws[1];
-        }
-        if (a.startsWith("http://") || a.startsWith("https://")) {
-            int q = a.indexOf('?');
-            String base = q >= 0 ? a.substring(0, q) : a;
-            String existingQuery = q >= 0 ? a.substring(q) : pinPart;
-            if (!base.endsWith(".json")) {
-                base = base.endsWith("/") ? base + "backup.json" : base + "/backup.json";
-            }
-            return base + existingQuery;
-        }
-        int q = a.indexOf('?');
-        String hostPart = q >= 0 ? a.substring(0, q) : a;
-        String queryPart = q >= 0 ? a.substring(q) : pinPart;
-        while (hostPart.endsWith("/")) hostPart = hostPart.substring(0, hostPart.length() - 1);
-        if (hostPart.isEmpty()) throw new IOException("Empty host");
-        if (hostPart.contains(":")) {
-            return "http://" + hostPart + "/backup.json" + queryPart;
-        }
-        return "http://" + hostPart + ":" + DEFAULT_PORT + "/backup.json" + queryPart;
-    }
-
-    /** Downloads a backup JSON from another TV's IP/address (with PIN). */
-    static String fetchFromTv(String address) throws IOException {
-        return Http.getString(buildTvBackupUrl(address));
     }
 
     /** Returns this TV's local IPv4 address (e.g. 192.168.1.216), or null if offline. */
@@ -404,38 +633,4 @@ final class BackupServer {
             return null;
         }
     }
-
-    private static final String HTML_PAGE = "<!doctype html><html><head><meta charset='utf-8'>"
-            + "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            + "<title>WorldTV Backup &amp; Restore</title>"
-            + "<style>body{font-family:system-ui,sans-serif;background:#0D1117;color:#E6EDF3;margin:0;padding:24px;}"
-            + ".card{max-width:480px;margin:0 auto;background:#161B22;border:1px solid #30363D;border-radius:12px;padding:24px;}"
-            + "h1{margin:0 0 8px;font-size:22px;}p{color:#8B949E;font-size:14px;line-height:1.5;}"
-            + "a.btn,button{display:inline-block;background:#3B82F6;color:#fff;border:0;border-radius:8px;padding:12px 18px;"
-            + "font-size:15px;font-weight:600;text-decoration:none;cursor:pointer;margin-top:8px;}"
-            + "hr{border:0;border-top:1px solid #30363D;margin:22px 0;}input[type=file]{color:#E6EDF3;margin:8px 0;display:block;}"
-            + "input[type=text]{background:#0D1117;color:#E6EDF3;border:1px solid #30363D;border-radius:6px;padding:8px 12px;font-size:16px;width:140px;letter-spacing:2px;}"
-            + "#msg{margin-top:12px;font-size:14px;color:#58A6FF;}</style></head><body><div class='card'>"
-            + "<h1>WorldTV Backup &amp; Restore</h1>"
-            + "<p>Back up or restore your Settings, Favorites, My channels / stations, Recent and Stats.</p>"
-            + "<p><label>PIN shown on TV: <input id='pin' type='text' inputmode='numeric' maxlength='6' placeholder='000000'></label></p>"
-            + "<button onclick='dl()'>Download backup (.json)</button>"
-            + "<hr><h2 style='margin:0 0 6px;font-size:17px'>Restore from file</h2>"
-            + "<input id='f' type='file' accept='.json,application/json'>"
-            + "<button onclick='send()'>Upload &amp; restore</button><div id='msg'></div></div>"
-            + "<script>"
-            + "const pinEl=document.getElementById('pin');"
-            + "const qPin=new URLSearchParams(location.search).get('pin');if(qPin)pinEl.value=qPin;"
-            + "function getPin(){return pinEl.value.trim();}"
-            + "function dl(){const p=getPin();const m=document.getElementById('msg');"
-            + "if(!p){m.textContent='Enter the 6-digit PIN shown on your TV.';return;}"
-            + "location.href='/backup.json?pin='+encodeURIComponent(p);}"
-            + "async function send(){const f=document.getElementById('f').files[0];const p=getPin();"
-            + "const m=document.getElementById('msg');if(!p){m.textContent='Enter the 6-digit PIN shown on your TV.';return;}"
-            + "if(!f){m.textContent='Choose a .json backup file first.';return;}"
-            + "if(f.size>" + MAX_BODY_BYTES + "){m.textContent='Backup exceeds the 4 MiB upload limit.';return;}"
-            + "m.textContent='Uploading…';const t=await f.text();"
-            + "const r=await fetch('/restore',{method:'POST',headers:{'Content-Type':'application/json','X-WorldTV-Pin':p},body:t});"
-            + "m.textContent=r.ok?'Restored! WorldTV is reloading on your TV.':(r.status===403?'Wrong PIN.':'Could not restore that file.');}"
-            + "</script></body></html>";
 }

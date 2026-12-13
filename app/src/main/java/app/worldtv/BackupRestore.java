@@ -37,14 +37,17 @@ final class BackupRestore {
                 changes.put(key, settings.getString(key));
             }
         }
-        for (String key : new String[]{"favorites", "custom", "recents"}) {
+        for (String key : new String[]{"groups", "favorites", "custom", "recents"}) {
             if (!root.has(key)) continue;
             org.json.JSONArray list = root.getJSONArray(key);
             for (int i = 0; i < list.length(); i++) list.getJSONObject(i);
             changes.put(key, list.toString());
         }
+        // Backups from older versions have favorites: they become a group when WorldTV reloads.
+        if (root.has("groups")) changes.put("favorites", null);
+        else if (root.has("favorites")) changes.put("groups", null);
         if (root.has("stats")) changes.put("stats", root.getJSONObject("stats").toString());
-        else if (root.has("settings") && root.has("favorites") && root.has("custom") && root.has("recents")) {
+        else if (root.has("settings") && (root.has("groups") || root.has("favorites")) && root.has("custom") && root.has("recents")) {
             changes.put("stats", null);
         }
 

@@ -49,18 +49,6 @@ final class StallWatch {
         lastSeen = now;
     }
 
-    /** Carries another watch's state over, when its player moves to a different place on screen. */
-    void takeOver(StallWatch other) {
-        buffering = other.buffering;
-        played = other.played;
-        since = other.since;
-        lastProgressAt = other.lastProgressAt;
-        lastBuffered = other.lastBuffered;
-        lastSeen = other.lastSeen;
-        reloads.clear();
-        reloads.addAll(other.reloads);
-    }
-
     void ready() {
         buffering = false;
         played = true;

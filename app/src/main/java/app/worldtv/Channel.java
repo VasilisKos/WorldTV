@@ -8,6 +8,7 @@ import java.text.Normalizer;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /** A TV channel (from iptv-org) or a radio station (from radio-browser), with one or more stream URLs. */
@@ -46,6 +47,7 @@ public class Channel {
     public final boolean radio;
     public final String id;
     public final String name;
+    private final String key;
     public String country = "";      // ISO code
     public String countryName = "";
     public String tags = "";         // category names (TV) or genre tags (radio), shortened for display
@@ -54,11 +56,59 @@ public class Channel {
     public String[] categories = new String[0];
     public String[] languages = new String[0]; // canonical ISO 639-1 codes (e.g. "en", "es", "ja")
     public final List<Source> sources = new ArrayList<>();
+    /** In a group: the address of the stream that was added, when there are several. */
+    private String groupStream;
+
+    /** The same channel, tied to one of its streams or (with null) to none. */
+    Channel withStream(String url) {
+        if (java.util.Objects.equals(url, groupStream)) return this;
+        Channel c = new Channel(radio, id, name);
+        c.country = country;
+        c.countryName = countryName;
+        c.tags = tags;
+        c.genreMask = genreMask;
+        c.logo = logo;
+        c.categories = categories;
+        c.languages = languages;
+        c.sources.addAll(sources);
+        c.groupStream = url;
+        return c;
+    }
+
+    /** Which of its streams a group's channel is tied to, or -1. */
+    int groupStream() {
+        for (int i = 0; groupStream != null && sources.size() > 1 && i < sources.size(); i++) {
+            if (groupStream.equals(sources.get(i).url)) return i;
+        }
+        return -1;
+    }
+
+    String groupStreamUrl() {
+        return groupStream;
+    }
+
+    /** A stream's name and quality; with its site when another one has the same. */
+    String streamText(int stream) {
+        String text = nameAndQuality(stream);
+        for (int i = 0; i < sources.size(); i++) {
+            if (i == stream || !nameAndQuality(i).equals(text)) continue;
+            String url = sources.get(stream).url, site = Customs.hostName(url);
+            return site.equals(url) ? text : text + "  ·  " + site;
+        }
+        return text;
+    }
+
+    private String nameAndQuality(int stream) {
+        Source s = sources.get(stream);
+        String text = s.label == null || s.label.isEmpty() ? name : s.label;
+        return s.quality == null || s.quality.isEmpty() ? text : text + "  ·  " + s.quality;
+    }
 
     public Channel(boolean radio, String id, String name) {
         this.radio = radio;
         this.id = id;
         this.name = name;
+        this.key = (radio ? "radio:" : "tv:") + id;
     }
 
     private static final Pattern MARKS = Pattern.compile("\\p{M}+");
@@ -78,7 +128,7 @@ public class Channel {
     }
 
     public String key() {
-        return (radio ? "radio:" : "tv:") + id;
+        return key;
     }
 
     public boolean allGeoBlocked() {
@@ -93,13 +143,69 @@ public class Channel {
         return false;
     }
 
+    /** The line under the name in lists: what the channel has to offer. */
     public String meta() {
+        if (groupStream() >= 0) return meta(groupStream());
+        StringBuilder sb = about();
+        if (sources.size() > 1) sep(sb).append(I18n.f("%d streams", sources.size()));
+        String qualities = qualities();
+        if (!qualities.isEmpty()) sep(sb).append(qualities);
+        return locked(sb, allGeoBlocked());
+    }
+
+    /** The line under the name while it plays: only what is true of the stream on screen. */
+    String meta(int stream) {
+        if (stream < 0 || stream >= sources.size()) return locked(about(), allGeoBlocked());
+        Source s = sources.get(stream);
+        StringBuilder sb = about();
+        if (sources.size() > 1) {
+            sep(sb).append(I18n.f("Stream %d of %d", stream + 1, sources.size()));
+            return locked(sep(sb).append(streamText(stream)), s.geoBlocked);
+        }
+        if (s.label != null && !s.label.isEmpty() && !s.label.equals(name)) sep(sb).append(s.label);
+        if (s.quality != null && !s.quality.isEmpty()) sep(sb).append(s.quality);
+        return locked(sb, s.geoBlocked);
+    }
+
+    /** The playback overlay already shows quality, source number and region restrictions in badges. */
+    String playbackDescription(int stream) {
+        StringBuilder sb = about();
+        if (stream >= 0 && stream < sources.size()) {
+            String label = sources.get(stream).label;
+            if (label != null && !label.isEmpty() && !label.equals(name)) sep(sb).append(label);
+        }
+        return sb.toString();
+    }
+
+    private StringBuilder about() {
         StringBuilder sb = new StringBuilder();
         if (!countryName.isEmpty()) sb.append(Util.flag(country)).append(' ').append(I18n.country(country, countryName));
-        if (!tags.isEmpty()) sep(sb).append(tags);
-        if (!sources.isEmpty() && sources.get(0).quality != null) sep(sb).append(sources.get(0).quality);
-        if (allGeoBlocked()) sep(sb).append("🔒 ").append(I18n.t("region-locked"));
+        // Channels saved by older versions have commas between their categories.
+        if (!tags.isEmpty()) sep(sb).append(tags.replace(", ", BETWEEN));
+        return sb;
+    }
+
+    private static String locked(StringBuilder sb, boolean locked) {
+        if (locked) sep(sb).append("🔒 ").append(I18n.t("region-locked"));
         return sb.toString();
+    }
+
+    /** Between several values of one kind, such as categories. */
+    static final String BETWEEN = " / ";
+
+    /** Every quality its streams come in, best first: "1080p / 720p". */
+    String qualities() {
+        List<String> all = new ArrayList<>();
+        for (Source s : sources) if (s.quality != null && !s.quality.isEmpty() && !all.contains(s.quality)) all.add(s.quality);
+        if (all.size() > 1) Collections.sort(all, (a, b) -> Integer.compare(lines(b), lines(a)));
+        return String.join(BETWEEN, all);
+    }
+
+    /** "1080i" → 1080. */
+    private static int lines(String quality) {
+        int n = 0;
+        for (int i = 0; i < quality.length() && Character.isDigit(quality.charAt(i)); i++) n = n * 10 + quality.charAt(i) - '0';
+        return n;
     }
 
     private static StringBuilder sep(StringBuilder sb) {

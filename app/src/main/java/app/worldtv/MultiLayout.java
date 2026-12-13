@@ -7,6 +7,7 @@ final class MultiLayout {
     private int splitLastTop;
 
     boolean focus() { return main >= 0; }
+    int largeSlot() { return main; }
     boolean isSide(int slot) { return focus() && slot != main; }
 
     void select(int largeSlot) {
@@ -60,6 +61,13 @@ final class MultiLayout {
             };
         }
         return rects;
+    }
+
+    /** The video height worth decoding for a pane: a little over its size, less when three or four play at once. */
+    static int videoHeight(int[] rect, int rootWidth, int splitCount) {
+        int h = Math.round(Math.min(rect[2] * 9 / 16f, rect[3]) * 1.35f);
+        if (splitCount >= 3 && rect[2] < rootWidth * 0.6f) h = Math.min(h, 576);
+        return Math.max(StreamOptions.MIN_HEIGHT, h);
     }
 
     int move(int splitCount, int cur, int dir) {

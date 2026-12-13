@@ -160,26 +160,26 @@ public class WorldTVAuditTest {
     }
 
     @Test
-    public void backupServerEnforcesPinAndBlocksCsrf() throws Exception {
+    public void companionWebsiteWorksOnlyWhileOpenAndBlocksOtherSites() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
         prefs.edit().putString("set_lang", "es").putString("favorites", "[]").commit();
         AtomicBoolean restored = new AtomicBoolean(false);
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), () -> restored.set(true));
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, () -> restored.set(true));
         int port = srv.start();
+        String host = "Host: 127.0.0.1:" + port + "\r\n", page = host + "X-WorldTV-Page: 1\r\n";
         try {
-            String pin = srv.pin();
-            assertEquals(6, pin.length());
+            // 1. The page opens, also from the bare address
+            assertTrue(sendRawHttp(port, "GET /worldtv HTTP/1.1\r\n" + host + "\r\n").startsWith("HTTP/1.1 200 OK"));
+            assertTrue(sendRawHttp(port, "GET / HTTP/1.1\r\n" + host + "\r\n").contains("Location: /worldtv"));
+            assertTrue(sendRawHttp(port, "GET /worldtv/status HTTP/1.1\r\n" + host + "\r\n").startsWith("HTTP/1.1 200 OK"));
 
-            // 1. Missing PIN -> 403
-            String r1 = sendRawHttp(port, "GET /backup.json HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n\r\n");
-            assertTrue(r1.startsWith("HTTP/1.1 403 Forbidden"));
+            // 2. Without the page's header, or through a name that could be another site's -> 403
+            assertTrue(sendRawHttp(port, "GET /worldtv/backup.json HTTP/1.1\r\n" + host + "\r\n").startsWith("HTTP/1.1 403"));
+            assertTrue(sendRawHttp(port, "GET /worldtv/backup.json HTTP/1.1\r\nHost: evil.example:" + port
+                    + "\r\nX-WorldTV-Page: 1\r\n\r\n").startsWith("HTTP/1.1 403"));
 
-            // 2. Wrong PIN -> 403
-            String r2 = sendRawHttp(port, "GET /backup.json?pin=000000 HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n\r\n");
-            if (!"000000".equals(pin)) assertTrue(r2.startsWith("HTTP/1.1 403 Forbidden"));
-
-            // 3. Valid PIN -> 200 with exported backup
-            String r3 = sendRawHttp(port, "GET /backup.json?pin=" + pin + " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n\r\n");
+            // 3. From the page -> 200 with exported backup
+            String r3 = sendRawHttp(port, "GET /worldtv/backup.json HTTP/1.1\r\n" + page + "\r\n");
             assertTrue(r3.startsWith("HTTP/1.1 200 OK"));
             assertTrue(r3.contains("\"set_lang\": \"es\""));
 
@@ -187,22 +187,22 @@ public class WorldTVAuditTest {
             byte[] payloadBytes = payload.getBytes(StandardCharsets.UTF_8);
 
             // 4. Cross-origin POST -> 403
-            String r4 = sendRawHttp(port, "POST /restore HTTP/1.1\r\nHost: 127.0.0.1:" + port
-                    + "\r\nOrigin: https://evil.example\r\nContent-Type: application/json\r\nX-WorldTV-Pin: " + pin
+            String r4 = sendRawHttp(port, "POST /worldtv/restore HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                    + "\r\nOrigin: https://evil.example\r\nContent-Type: application/json\r\nX-WorldTV-Page: 1"
                     + "\r\nContent-Length: " + payloadBytes.length + "\r\n\r\n" + payload);
             assertTrue(r4.startsWith("HTTP/1.1 403 Forbidden"));
             assertFalse(restored.get());
 
             // 5. Simple-CORS text/plain POST -> 415
-            String r5 = sendRawHttp(port, "POST /restore HTTP/1.1\r\nHost: 127.0.0.1:" + port
-                    + "\r\nContent-Type: text/plain\r\nX-WorldTV-Pin: " + pin
+            String r5 = sendRawHttp(port, "POST /worldtv/restore HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                    + "\r\nContent-Type: text/plain\r\nX-WorldTV-Page: 1"
                     + "\r\nContent-Length: " + payloadBytes.length + "\r\n\r\n" + payload);
             assertTrue(r5.startsWith("HTTP/1.1 415 Unsupported Media Type"));
             assertFalse(restored.get());
 
-            // 6. Valid same-origin POST with PIN -> 200 and updates only set_* keys
-            String r6 = sendRawHttp(port, "POST /restore HTTP/1.1\r\nHost: 127.0.0.1:" + port
-                    + "\r\nOrigin: http://127.0.0.1:" + port + "\r\nContent-Type: application/json\r\nX-WorldTV-Pin: " + pin
+            // 6. Valid same-origin POST -> 200 and updates only set_* keys
+            String r6 = sendRawHttp(port, "POST /worldtv/restore HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                    + "\r\nOrigin: http://127.0.0.1:" + port + "\r\nContent-Type: application/json\r\nX-WorldTV-Page: 1"
                     + "\r\nContent-Length: " + payloadBytes.length + "\r\n\r\n" + payload);
             assertTrue(r6.startsWith("HTTP/1.1 200 OK"));
             assertTrue(restored.get());
@@ -221,13 +221,485 @@ public class WorldTVAuditTest {
     }
 
     @Test
-    public void backupUrlBuilderSupportsIpPinShortcuts() throws IOException {
-        assertEquals("http://192.168.1.50:8765/backup.json?pin=123456",
-                BackupServer.buildTvBackupUrl("192.168.1.50 123456"));
-        assertEquals("http://192.168.1.50:9000/backup.json?pin=654321",
-                BackupServer.buildTvBackupUrl("192.168.1.50:9000/?pin=654321"));
-        assertEquals("http://192.168.1.50:8765/backup.json?pin=111222",
-                BackupServer.buildTvBackupUrl("http://192.168.1.50:8765/?pin=111222"));
+    public void diagnosticsNameChannelsButHideAddresses() throws Exception {
+        assertEquals("Failed: (address) and Unable to resolve host \"(server)\" via (ip)",
+                Diagnostics.redact("Failed: https://user:key@cdn.example/live?token=abc and Unable to resolve host \"cdn.example\" via 10.0.0.7:443"));
+        assertEquals("java.net.ConnectException: Failed to connect to (server)",
+                Diagnostics.redact("java.net.ConnectException: Failed to connect to cdn.example/203.0.113.9:8080"));
+
+        File dir = java.nio.file.Files.createTempDirectory("wtv").toFile();
+        Diagnostics.open(dir);
+        Diagnostics.log("Loading https://cdn.example/secret.m3u8", "Example Channel");
+        for (int i = 0; i < 12; i++) Diagnostics.saveCrash("main", new IllegalStateException("http://cdn.example/key" + i));
+        assertTrue(Diagnostics.crashes().length <= Diagnostics.KEEP_CRASHES);
+        for (int i = 0; i < 100 && sessionFiles(dir).length == 0; i++) Thread.sleep(20);
+
+        MemoryPrefs prefs = new MemoryPrefs();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        int port = srv.start();
+        try {
+            String page = " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nX-WorldTV-Page: 1\r\n";
+            String plain = sendRawHttp(port, "GET /worldtv/diagnostics.txt" + page + "\r\n");
+            assertTrue(plain.startsWith("HTTP/1.1 200"));
+            assertTrue(plain.contains("Loading (address)"));
+            assertTrue(plain.contains("IllegalStateException: (address)"));
+            assertFalse(plain.contains("cdn.example"));
+            assertTrue(plain.contains("[Example Channel]"));
+            String named = sendRawHttp(port, "GET /worldtv/diagnostics.json" + page + "\r\n");
+            assertTrue(named.contains("Example Channel"));
+            assertFalse(named.contains("cdn.example"));
+
+            assertTrue(sendRawHttp(port, "POST /worldtv/diagnostics/clear" + page
+                    + "Origin: https://evil.example\r\n\r\n").startsWith("HTTP/1.1 403"));
+            assertTrue(Diagnostics.crashes().length > 0);
+            assertTrue(sendRawHttp(port, "POST /worldtv/diagnostics/clear" + page + "\r\n").startsWith("HTTP/1.1 200"));
+            assertEquals(0, Diagnostics.crashes().length);
+            assertEquals(0, sessionFiles(dir).length);
+        } finally {
+            srv.stop();
+        }
+    }
+
+    private static File[] sessionFiles(File dir) {
+        File[] f = dir.listFiles((d, n) -> n.startsWith("session-"));
+        return f == null ? new File[0] : f;
+    }
+
+    @Test
+    public void diagnosticsAreGroupedBySessionAndStaySmall() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("wtv").toFile();
+        for (int i = 0; i < Diagnostics.KEEP_SESSIONS + 5; i++) {
+            Diagnostics.open(dir); // a new session, as when WorldTV starts
+            Diagnostics.log("Session number " + i);
+        }
+        Diagnostics.saveCrash("main", new IllegalStateException("last one"));
+        String last = "Session number " + (Diagnostics.KEEP_SESSIONS + 4);
+        JSONObject d = Diagnostics.summary();
+        for (int i = 0; i < 200 && !d.getJSONArray("sessions").toString().contains(last); i++) {
+            Thread.sleep(20);
+            d = Diagnostics.summary();
+        }
+        assertEquals(Diagnostics.KEEP_SESSIONS, d.getJSONArray("sessions").length());
+        JSONObject newest = d.getJSONArray("sessions").getJSONObject(0);
+        assertTrue(newest.getString("events").contains(last));
+        assertEquals(1, newest.getJSONArray("crashes").length());
+        assertEquals(0, d.getJSONArray("sessions").getJSONObject(1).getJSONArray("crashes").length());
+
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 40; i++) text.append("a long event ");
+        for (int i = 0; i < 400; i++) Diagnostics.log(i + " " + text);
+        for (int i = 0; i < 300 && !Diagnostics.summary().toString().contains("399 a long"); i++) Thread.sleep(20);
+        assertTrue(Diagnostics.summary().toString().contains("399 a long"));
+        for (File f : sessionFiles(dir)) assertTrue(f.length() < Diagnostics.MAX_SESSION_BYTES + 2048);
+    }
+
+    @Test
+    public void mergedCatalogComesBackTheSame() throws Exception {
+        File file = new File(java.nio.file.Files.createTempDirectory("wtv").toFile(), "catalog.bin");
+        TvRepository.Catalog c = new TvRepository.Catalog();
+        c.countries.put("FR", new String[]{"France", null});
+        c.categoryNames.put("news", "News");
+        Channel a = new Channel(false, "a.fr", "Côte TV");
+        a.country = "FR";
+        a.countryName = "France";
+        a.categories = new String[]{"news"};
+        a.languages = new String[]{"fr"};
+        a.sources.add(new Channel.Source("https://one.example/a", null, "UA", "720p", "Nice", false));
+        a.sources.add(new Channel.Source("https://two.example/a", "https://ref.example", null, null, null, true));
+        c.all.add(a);
+        TvRepository.write(c, file, "v1");
+
+        TvRepository.Data d = TvRepository.arrange(TvRepository.read(file, "v1"));
+        Channel b = d.all.get(0);
+        assertEquals("tv:a.fr", b.key());
+        assertEquals("cote tv", b.searchName());
+        assertEquals("News", b.tags);
+        assertEquals(a.toJson().put("tags", "News").toString(), b.toJson().toString());
+        assertTrue(b.hasLanguage("fr"));
+        assertEquals(1, d.byCountry.get("FR").size());
+        assertEquals(1, d.byCategory.get("news").size());
+
+        // Other downloads, or a file cut short, mean it has to be made again.
+        for (String signature : new String[]{"v2", "v1"}) {
+            if (signature.equals("v1")) {
+                byte[] all = java.nio.file.Files.readAllBytes(file.toPath());
+                java.nio.file.Files.write(file.toPath(), java.util.Arrays.copyOf(all, all.length - 6));
+            }
+            try {
+                TvRepository.read(file, signature);
+                fail("accepted " + signature);
+            } catch (IOException expected) {
+            }
+        }
+    }
+
+    @Test
+    public void favoritesBecomeAGroupAndGroupsAreKept() throws Exception {
+        Channel tv = new Channel(false, "a", "A"), fm = new Channel(true, "b", "B");
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("favorites", new JSONArray().put(tv.toJson()).put(fm.toJson()).toString()).apply();
+        ChannelGroups g = new ChannelGroups(prefs, "Favorites");
+        assertEquals(1, g.list("Favorites", false).size());
+        assertEquals(1, g.list("Favorites", true).size());
+        assertFalse(prefs.contains("favorites"));
+
+        assertTrue(g.add(" News "));
+        assertFalse(g.add("news")); // the same name
+        assertTrue(g.toggle("News", tv, -1));
+        assertFalse(g.toggle("Favorites", tv, -1));
+        assertTrue(g.contains(tv.key()));
+        assertEquals(java.util.Arrays.asList("News"), g.namesWith(tv.key()));
+        assertEquals(java.util.Arrays.asList("News"), g.names(false));
+        assertEquals(java.util.Arrays.asList("Favorites"), g.names(true));
+        assertFalse(g.rename("News", "favorites"));
+        assertTrue(g.rename("News", "NEWS"));
+
+        // Through a backup, and from one made by an older version
+        MemoryPrefs other = new MemoryPrefs();
+        new BackupRestore(other, new Stats(other)).apply(BackupServer.exportBackup(prefs));
+        ChannelGroups copy = new ChannelGroups(other, "Favorites");
+        assertEquals(java.util.Arrays.asList("Favorites", "NEWS"), copy.names());
+        assertEquals(tv.key(), copy.list("NEWS", false).get(0).key());
+        new BackupRestore(other, new Stats(other)).apply(new JSONObject().put("app", "WorldTV")
+                .put("favorites", new JSONArray().put(tv.toJson())).toString());
+        assertEquals(java.util.Arrays.asList("Starred"), new ChannelGroups(other, "Starred").names());
+
+        g.delete("NEWS");
+        assertFalse(g.contains(tv.key()));
+        g.clear();
+        assertEquals(0, new ChannelGroups(prefs, "Favorites").size());
+    }
+
+    @Test
+    public void websiteSettingsFollowTheAppsModel() throws Exception {
+        SettingsModel m = new SettingsModel();
+        String[] now = {"off"};
+        int[] runs = {0, 0};
+        m.section("🔎", "Browsing");
+        m.heading("Lists");
+        m.row("hideGeo", "Hide", () -> "About").choices(() -> java.util.Arrays.asList(new String[]{"on", "On"},
+                new String[]{"off", "Off"}), () -> now[0], v -> now[0] = v);
+        m.action("Clear", "Clear", () -> "", () -> "Clear  ›", () -> runs[0]++).clears(() -> now[0].equals("on"), () -> runs[1]++);
+        JSONArray rows = m.json().getJSONObject(0).getJSONArray("rows");
+        assertEquals("heading", rows.getJSONObject(0).getString("type"));
+        assertEquals("off", rows.getJSONObject(1).getString("now"));
+        assertEquals("Clear", rows.getJSONObject(2).getString("value"));
+        assertFalse(m.run("Clear")); // nothing to clear
+        assertFalse(m.set("hideGeo", "maybe"));
+        assertFalse(m.set("other", "on"));
+        assertFalse(m.run("hideGeo"));
+        assertTrue(m.set("hideGeo", "on"));
+        assertEquals("on", now[0]);
+        assertTrue(m.run("Clear"));
+        assertEquals(0, runs[0]); // the website asks by itself instead of wanting a second press
+        assertEquals(1, runs[1]);
+    }
+
+    @Test
+    public void websiteAddsChannelsOnlyForThePage() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        List<Channel> added = new java.util.ArrayList<>();
+        srv.site = new BackupServer.Site() {
+            public long revision() { return 7; }
+            public String settings() { return "{}"; }
+            public String stats() { return "{}"; }
+            public String library() { return "[]"; }
+            public boolean set(String id, String value) { return id.equals("a") && value.equals("b"); }
+            public boolean run(String id) { return false; }
+            public String channels() { return "{}"; }
+            public int add(boolean radio, List<Channel> found) { added.addAll(found); return found.size(); }
+            public boolean remove(String key) { return false; }
+        };
+        int port = srv.start();
+        String base = "http://127.0.0.1:" + port + "/worldtv";
+        try {
+            for (String route : new String[]{"stats", "library"}) {
+                String request = "GET /worldtv/" + route + ".json HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nX-WorldTV-Page: 1\r\n\r\n";
+                assertTrue(sendRawHttp(port, request).startsWith("HTTP/1.1 200 OK"));
+            }
+            assertEquals(403, post(base + "/channels/add", "{\"link\":\"https://a.example/x.m3u8\"}", false));
+            assertEquals(0, added.size());
+            assertEquals(200, post(base + "/channels/add", "{\"link\":\"https://a.example/x.m3u8\",\"name\":\"Mine\"}", true));
+            assertEquals("Mine", added.get(0).name);
+            assertEquals(200, post(base + "/channels/add", "{\"link\":\"file:///etc/hosts\"}", true));
+            assertEquals(1, added.size());
+            assertEquals(200, post(base + "/channels/add", new JSONObject().put("radio", true)
+                    .put("playlist", "#EXTM3U\n#EXTINF:-1 group-title=\"News;Talk\",One\nhttps://a.example/1\nhttps://a.example/2").toString(), true));
+            assertEquals(3, added.size());
+            assertTrue(added.get(1).radio);
+            assertEquals("News / Talk", added.get(1).tags);
+            assertEquals(400, post(base + "/settings/set", "{}", true));
+            assertEquals(200, post(base + "/settings/set", "{\"id\":\"a\",\"value\":\"b\"}", true));
+        } finally {
+            srv.stop();
+        }
+    }
+
+    private static int post(String url, String json, boolean fromPage) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        if (fromPage) c.setRequestProperty("X-WorldTV-Page", "1");
+        c.getOutputStream().write(json.getBytes("UTF-8"));
+        try {
+            return c.getResponseCode();
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    @Test
+    public void onlyTheStreamThatFailedIsListed() {
+        MemoryPrefs prefs = new MemoryPrefs();
+        Channel c = new Channel(false, "a", "A");
+        c.sources.add(new Channel.Source("https://x.example/1", null, null, "720p", "East", false));
+        c.sources.add(new Channel.Source("https://x.example/2", null, null, "480p", "West", false));
+        Stats st = new Stats(prefs);
+        st.tried(c);
+        st.streamFailed(c, 0, "East");
+        st.worked(c, 1);
+        assertFalse(st.recentlyFailed(c.key())); // the channel still plays
+        assertTrue(st.streamFailing(c, 0));
+        assertFalse(st.streamFailing(c, 1));
+        st.save();
+        st = new Stats(prefs);
+        assertTrue(st.streamFailing(c, 0));
+        assertEquals(1, st.failing(5).size());
+        assertEquals("East", st.failing(5).get(0).stream.name);
+        st.worked(c, 0);
+        assertFalse(st.streamFailing(c, 0));
+        assertEquals(2, st.failing(5).get(0).tries);
+
+        // All of them: that is the channel, and not its streams as well
+        st = new Stats(new MemoryPrefs());
+        st.tried(c);
+        st.streamFailed(c, 0, "East");
+        st.streamFailed(c, 1, "West");
+        st.failed(c);
+        assertTrue(st.recentlyFailed(c.key()));
+        assertFalse(st.streamFailing(c, 0));
+        assertEquals(1, st.failing(5).size());
+        assertTrue(st.failing(5).get(0).stream == null);
+        st.worked(c, 1);
+        assertFalse(st.recentlyFailed(c.key()));
+    }
+
+    @Test
+    public void updateCheckWorksFromTheReleasePage() throws Exception {
+        UpdateRelease r = UpdateRelease.parse(UpdateRelease.fromPage("https://github.com/hcallen/WorldTV/releases/tag/v1.1.17"));
+        assertEquals("1.1.17", r.version);
+        assertEquals("https://github.com/hcallen/WorldTV/releases/download/v1.1.17/WorldTV.apk", r.apk);
+        assertEquals("", r.notes);
+        try {
+            UpdateRelease.fromPage("https://github.com/hcallen/WorldTV/releases");
+            org.junit.Assert.fail();
+        } catch (org.json.JSONException expected) {
+        }
+    }
+
+    @Test
+    public void groupsRememberWhichStreamWasAdded() throws Exception {
+        Channel c = new Channel(false, "a", "A");
+        c.sources.add(new Channel.Source("https://x.example/1", null, null, "720p", "East", false));
+        c.sources.add(new Channel.Source("https://x.example/2", null, null, "480p", null, false));
+        MemoryPrefs prefs = new MemoryPrefs();
+        ChannelGroups g = new ChannelGroups(prefs, "Favorites");
+        g.add("News");
+        g.add("Any");
+        g.toggle("News", c, 1);
+        g.toggle("Any", c, -1);
+        g = new ChannelGroups(prefs, "Favorites");
+        assertEquals(1, g.get("News", c.key()).groupStream());
+        assertEquals("Stream 2 of 2  ·  A  ·  480p", g.list("News", false).get(0).meta()); // named like in the stream list
+        assertEquals(-1, g.get("Any", c.key()).groupStream());
+        assertEquals(-1, c.groupStream());
+        assertEquals(-1, g.everything(false).get(0).groupStream());
+        g.setStreams(key -> "https://gone.example/"); // not one of its streams
+        assertEquals(-1, g.get("Any", c.key()).groupStream());
+        g.setStreams(key -> "https://x.example/1"); // only where it isn't known yet
+        assertEquals(0, new ChannelGroups(prefs, "Favorites").get("Any", c.key()).groupStream());
+        assertEquals(1, g.get("News", c.key()).groupStream());
+        Recents recents = new Recents(new MemoryPrefs());
+        recents.add(g.get("News", c.key()));
+        assertEquals("2 streams  ·  720p / 480p", recents.list(false, 5).get(0).meta());
+    }
+
+    @Test
+    public void infoLineListsEveryQuality() {
+        Channel c = new Channel(false, "x", "X");
+        c.tags = "News, Business"; // as saved by older versions
+        for (String q : new String[]{"480p", "1080p", null, "720p", "1080p"}) {
+            c.sources.add(new Channel.Source("https://x.example/" + c.sources.size(), null, null, q, null, false));
+        }
+        assertEquals("1080p / 720p / 480p", c.qualities());
+        assertEquals("News / Business  ·  5 streams  ·  1080p / 720p / 480p", c.meta());
+        c.sources.add(new Channel.Source("https://x.example/y", null, null, "576p", "X West", false));
+        assertEquals("News / Business  ·  X West", c.playbackDescription(5));
+        assertEquals("News / Business  ·  Stream 1 of 6  ·  X  ·  480p", c.meta(0)); // while it plays: only that stream
+        assertEquals("News / Business  ·  Stream 6 of 6  ·  X West  ·  576p", c.meta(5));
+    }
+
+    @Test
+    public void companionSummarySeparatesStreamsAndOmitsAddresses() throws Exception {
+        Stats stats = new Stats(new MemoryPrefs());
+        Channel c = new Channel(false, "demo", "Demo");
+        c.country = "US";
+        stats.add(c, "https://x.example/east", "East", 4 * Stats.MINUTE);
+        stats.add(c, "https://x.example/west", "West", 6 * Stats.MINUTE);
+        stats.add(new Channel(true, "fm", "FM"), null, null, Stats.MINUTE);
+        JSONObject data = stats.summary(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR));
+        assertFalse(data.toString().contains("example"));
+        assertEquals(2, data.getJSONObject("tv").getJSONArray("yearTop").length());
+        assertEquals("Demo · West", data.getJSONObject("tv").getJSONArray("top").getJSONArray(0).getString(0));
+        assertEquals(10 * Stats.MINUTE, data.getJSONArray("days").getJSONArray(13).getLong(0));
+        assertEquals(Stats.MINUTE, data.getJSONObject("radio").getLong("week"));
+        assertEquals(12, data.getJSONArray("months").length());
+        assertEquals(1, data.getJSONArray("countries").length());
+    }
+
+    @Test
+    public void statsRememberWhichStreamWasWatched() {
+        MemoryPrefs prefs = new MemoryPrefs();
+        Stats stats = new Stats(prefs);
+        Channel c = new Channel(false, "bbc", "BBC One");
+        stats.add(c, "https://x.example/east", "East", 5 * Stats.MINUTE);
+        stats.add(c, "https://x.example/west", "West", 9 * Stats.MINUTE);
+        stats.add(c, "https://x.example/east", "East", 6 * Stats.MINUTE);
+        stats.add(c, "https://x.example/north", "North", 1000); // flicked past
+        stats.save();
+        for (int year : new int[]{0, java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)}) {
+            List<Stats.Play> plays = new Stats(prefs).plays(false, year, 5);
+            assertEquals(2, plays.size()); // a row for each stream
+            assertEquals("East", plays.get(0).stream.name);
+            assertEquals("https://x.example/east", plays.get(0).url);
+            assertEquals(11 * Stats.MINUTE, plays.get(0).ms);
+            assertEquals("West", plays.get(1).stream.name);
+        }
+        stats = new Stats(prefs);
+        stats.add(c, null, null, 4 * Stats.MINUTE); // from before streams were told apart
+        assertEquals(3, stats.plays(false, 0, 5).size());
+        assertTrue(stats.plays(false, 0, 5).get(2).stream == null);
+        assertEquals(4 * Stats.MINUTE, stats.plays(false, 0, 5).get(2).ms);
+        assertEquals(1, stats.count(false)); // still one channel
+    }
+
+    @Test
+    public void mostPlayedChannelsComeFirst() {
+        Stats stats = new Stats(new MemoryPrefs());
+        java.util.List<Channel> list = new java.util.ArrayList<>();
+        for (String id : new String[]{"a", "b", "c", "d"}) list.add(new Channel(false, id, id));
+        stats.add(list.get(1), null, null, 1000);
+        stats.add(list.get(3), null, null, 5000);
+        stats.mostPlayedFirst(list);
+        StringBuilder order = new StringBuilder();
+        for (Channel c : list) order.append(c.id);
+        assertEquals("dbac", order.toString());
+    }
+
+    /** A TV that answers every question the same way; null leaves it unanswered. */
+    private static BackupServer.SyncHost tv(String name, Boolean answer, AtomicBoolean dismissed) {
+        return new BackupServer.SyncHost() {
+            @Override public String name() { return name; }
+            @Override public String model() { return "Model"; }
+            @Override public String version() { return "1.0"; }
+            @Override public void ask(TvSync.Question q) { if (answer != null) q.settle(answer); }
+            @Override public void dismiss(TvSync.Question q) { if (dismissed != null) dismissed.set(true); }
+        };
+    }
+
+    private static TvSync.Peer peer(int port) {
+        TvSync.Peer p = new TvSync.Peer();
+        p.name = "Other";
+        p.ip = "127.0.0.1";
+        p.port = port;
+        return p;
+    }
+
+    @Test
+    public void syncNeedsAnAnswerOnTheOtherTv() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("set_lang", "es").putString("favorites", "[{\"id\":\"a\"}]").commit();
+        AtomicBoolean restored = new AtomicBoolean(false);
+        JSONObject mine = new JSONObject("{\"app\":\"WorldTV\",\"settings\":{\"set_lang\":\"fr\"},\"favorites\":[]}");
+
+        BackupServer no = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", false, null),
+                () -> restored.set(true));
+        TvSync.Peer p = peer(no.start());
+        try {
+            assertEquals(TvSync.Result.DECLINED, new TvSync.Call().send(p, "Me", mine));
+            TvSync.Call copy = new TvSync.Call();
+            assertEquals(TvSync.Result.DECLINED, copy.send(p, "Me", null));
+            assertNull(copy.backup);
+            assertEquals("es", prefs.getString("set_lang", ""));
+            assertFalse(restored.get());
+            assertNull("finds itself", TvSync.probe("127.0.0.1", p.port));
+        } finally {
+            no.stop();
+        }
+
+        BackupServer yes = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", true, null),
+                () -> restored.set(true));
+        p = peer(yes.start());
+        try {
+            TvSync.Call copy = new TvSync.Call();
+            assertEquals(TvSync.Result.DONE, copy.send(p, "Me", null));
+            assertEquals("es", new JSONObject(copy.backup).getJSONObject("settings").getString("set_lang"));
+            assertFalse(restored.get());
+            assertEquals(TvSync.Result.FAILED, new TvSync.Call().send(p, "Me", new JSONObject("{\"app\":\"Else\"}")));
+            assertEquals("es", prefs.getString("set_lang", ""));
+            assertEquals(TvSync.Result.DONE, new TvSync.Call().send(p, "Me", mine));
+            assertEquals("fr", prefs.getString("set_lang", ""));
+            for (int i = 0; i < 50 && !restored.get(); i++) Thread.sleep(20);
+            assertTrue(restored.get());
+        } finally {
+            yes.stop();
+        }
+    }
+
+    @Test
+    public void syncAsksOneQuestionAtATimeAndEndsWhenCancelled() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        AtomicBoolean dismissed = new AtomicBoolean(false);
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", null, dismissed), null);
+        TvSync.Peer p = peer(srv.start());
+        try {
+            TvSync.Call first = new TvSync.Call();
+            Thread t = new Thread(() -> first.send(p, "Me", null));
+            t.start();
+            Thread.sleep(700);
+            assertEquals(TvSync.Result.BUSY, new TvSync.Call().send(p, "Me", null));
+            assertFalse(dismissed.get());
+            first.cancel();
+            for (int i = 0; i < 100 && !dismissed.get(); i++) Thread.sleep(30);
+            assertTrue(dismissed.get());
+        } finally {
+            srv.stop();
+        }
+    }
+
+    @Test
+    public void syncRejectsWebPages() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", true, null), null);
+        int port = srv.start();
+        try {
+            String host = "Host: 127.0.0.1:" + port + "\r\n";
+            assertTrue(sendRawHttp(port, "GET /worldtv/hello HTTP/1.1\r\n" + host + "\r\n").startsWith("HTTP/1.1 403"));
+            String hello = sendRawHttp(port, "GET /worldtv/hello HTTP/1.1\r\n" + host + "X-WorldTV-Sync: 1\r\n\r\n");
+            assertTrue(hello.startsWith("HTTP/1.1 200") && hello.contains("\"name\":\"Den\""));
+            String post = "POST /worldtv/request HTTP/1.1\r\n" + host + "X-WorldTV-Sync: 1\r\nContent-Length: 2\r\n";
+            assertTrue(sendRawHttp(port, post + "Content-Type: application/json\r\nOrigin: http://127.0.0.1:" + port
+                    + "\r\n\r\n{}").startsWith("HTTP/1.1 403"));
+            assertTrue(sendRawHttp(port, post + "Content-Type: text/plain\r\n\r\n{}").startsWith("HTTP/1.1 415"));
+        } finally {
+            srv.stop();
+        }
+        assertEquals("Den 2", TvSync.cleanName(" Den\n\t2 ", "x"));
+        assertEquals("x", TvSync.cleanName("\u0000", "x"));
+        assertTrue(TvSync.isIpv4("192.168.1.20"));
+        assertFalse(TvSync.isIpv4("192.168.1.256"));
+        assertFalse(TvSync.isHomeNetwork(java.net.InetAddress.getByName("8.8.8.8"), "192.168.1.2"));
     }
 
     @Test
@@ -296,7 +768,7 @@ public class WorldTVAuditTest {
                 .putString("stats", "{\"ch\":[\"bad\",{\"k\":\"tv:ok1\",\"n\":\"Good TV\",\"c\":\"US\",\"r\":false,\"ms\":120000}],\"days\":{\"bad\":\"oops\",\"2026-12-10\":[60000,0]}}")
                 .commit();
 
-        assertEquals(1, new Favorites(prefs).size());
+        assertEquals(1, new ChannelGroups(prefs, "Favorites").list("Favorites", false).size());
         assertEquals(1, new Recents(prefs).list(false, 10).size());
         assertEquals(1, new Customs(prefs).list(false).size());
         Stats st = new Stats(prefs);
@@ -371,7 +843,7 @@ public class WorldTVAuditTest {
         assertEquals("on", target.getString("set_multiFocus", ""));
         assertEquals("keep", target.getString("other", ""));
         assertEquals(2001, new Customs(target).list(false).size());
-        assertEquals(2001, new Favorites(target).size());
+        assertEquals(2001, new ChannelGroups(target, "Favorites").list("Favorites", false).size());
     }
 
     @Test
@@ -408,7 +880,7 @@ public class WorldTVAuditTest {
         Customs customs = new Customs(prefs);
         customs.addAll(Collections.singletonList(second));
         assertEquals(2, customs.list(false).size());
-        assertTrue(new Favorites(prefs).contains(first.key()));
+        assertTrue(new ChannelGroups(prefs, "Favorites").contains(first.key()));
         assertEquals(first.key(), new Recents(prefs).list(false, 1).get(0).key());
         assertEquals(123, new Stats(prefs).msFor(first.key()));
     }
@@ -466,12 +938,21 @@ public class WorldTVAuditTest {
         assertEquals("tele cote", a.searchName());
         assertSame(a.searchName(), a.searchName());
         assertSame(countries.get("FR"), data.pickerSource("FR", null));
+        assertSame(countries.get("FR"), data.pickerSource("FR", "sports"));
         assertSame(categories.get("news"), data.pickerSource(null, "news"));
-        assertEquals(2, data.filterOptions(true, null).get(1).count);
-        assertEquals(1, data.filterOptions(true, "FR").get(1).count);
-        assertEquals(2, data.filterOptions(true, "US").size());
-        assertEquals("FR", data.filterOptions(false, "news").get(1).id);
-        assertEquals(2, data.filterOptions(false, "news").size());
+    }
+
+    @Test
+    public void cursorFollowsTheRowAcrossFoldersReorderingAndRemoval() {
+        Channel a = new Channel(false, "one", "One"), b = new Channel(false, "two", "Two");
+        List<Group> folders = Collections.singletonList(new Group(Group.COUNTRY, "FR", "France", 2));
+        List<Channel> channels = java.util.Arrays.asList(a, b);
+        ListCursor cursor = new ListCursor(folders, channels, 2);
+        assertEquals(0, cursor.resolve(Collections.emptyList(), java.util.Arrays.asList(b, a)));
+        assertEquals(1, cursor.resolve(folders, Collections.singletonList(a)));
+        assertEquals(-1, cursor.resolve(Collections.emptyList(), Collections.emptyList()));
+        ListCursor folder = new ListCursor(folders, channels, 0);
+        assertEquals(1, folder.resolve(java.util.Arrays.asList(new Group(Group.CATEGORY, "FR", "Other", 1), folders.get(0)), channels));
     }
 
     @Test
@@ -576,8 +1057,36 @@ public class WorldTVAuditTest {
         assertTrue(o.tune("b"));
         assertFalse(o.captions(false));
         assertEquals(0, o.height);
-        assertTrue(o.limitAuto(3));
-        assertFalse(o.limitAuto(2));
+    }
+
+    private static java.util.Set<Integer> heights(Integer... h) {
+        return new java.util.HashSet<>(java.util.Arrays.asList(h));
+    }
+
+    @Test
+    public void multiViewLowersQualityWithinTheStream() {
+        StreamOptions o = new StreamOptions();
+        assertEquals(0, o.cap(0, heights(1080, 576)));              // one stream: no limit
+        assertEquals(576, o.cap(576, heights()));                   // not loaded yet
+        assertEquals(576, o.cap(576, heights(1080, 720, 480)));
+        assertEquals(720, o.cap(576, heights(1080, 720, 240)));     // 240p is too low
+        assertEquals(576, o.cap(576, heights(240)));                // but it's all there is
+        assertTrue(StreamOptions.tallerThan(576, heights(1080, 480)));
+        assertFalse(StreamOptions.tallerThan(576, heights(480, 360)));
+        assertFalse(StreamOptions.tallerThan(576, heights(1080)));  // nothing else to fall back to
+        o.uncapped = true;                                          // the lower level failed
+        assertEquals(0, o.cap(576, heights(1080, 480)));
+        o.tune("next");
+        assertEquals(576, o.cap(576, heights(1080, 480)));
+        o.height = 1080;                                            // chosen by hand
+        assertEquals(0, o.cap(576, heights(1080, 480)));
+
+        MultiLayout grid = new MultiLayout();
+        assertEquals(729, MultiLayout.videoHeight(grid.rects(1920, 1080, 2)[1], 1920, 2));
+        assertEquals(576, MultiLayout.videoHeight(grid.rects(1920, 1080, 4)[3], 1920, 4));
+        grid.select(0);
+        assertEquals(1050, MultiLayout.videoHeight(grid.rects(1920, 1080, 3)[0], 1920, 3), 5);
+        assertEquals(408, MultiLayout.videoHeight(grid.rects(1920, 1080, 3)[1], 1920, 3), 5);
     }
 
     @Test
@@ -614,14 +1123,6 @@ public class WorldTVAuditTest {
         assertTrue(I18n.countryMatches("JP", "Japan", Channel.norm("jpn")));
         assertFalse(I18n.countryMatches("US", "United States", Channel.norm("germany")));
         assertFalse(I18n.countryMatches("US", "United States", ""));
-    }
-
-    @Test
-    public void multiViewRandomKeepsPickerFiltersAndFillsTheRestFromSettings() {
-        assertArrayEquals(new String[]{"JP", "sports"}, MainActivity.randomScope("JP", null, "US", "sports"));
-        assertArrayEquals(new String[]{"US", "news"}, MainActivity.randomScope(null, "news", "US", "sports"));
-        assertArrayEquals(new String[]{"JP", "news"}, MainActivity.randomScope("JP", "news", "US", "sports"));
-        assertArrayEquals(new String[]{null, null}, MainActivity.randomScope(null, null, null, null));
     }
 
     /** Checks once a second, as the app does, until the watch acts; returns when and what. */
@@ -759,5 +1260,16 @@ public class WorldTVAuditTest {
         assertEquals(3, m.size());
         assertTrue(m.containsKey("us"));
         assertFalse(m.containsKey("fr"));
+    }
+
+    @Test
+    public void broadcastLanguageCanFollowTheDeviceOrTheMenus() {
+        assertEquals("any", MainActivity.resolveBroadcastLang("any", "fr", "de"));
+        assertEquals("fr", MainActivity.resolveBroadcastLang("device", "fr", "de"));
+        assertEquals("de", MainActivity.resolveBroadcastLang("menu", "fr", "de"));
+        assertEquals("he", MainActivity.resolveBroadcastLang("device", "iw", "en"));
+        assertEquals("id", MainActivity.resolveBroadcastLang("menu", "en", "in"));
+        assertEquals("ja", MainActivity.resolveBroadcastLang("ja", "en", "en"));
+        assertEquals("any", MainActivity.resolveBroadcastLang("device", "", "en"));
     }
 }

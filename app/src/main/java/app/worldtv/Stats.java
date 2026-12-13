@@ -25,6 +25,49 @@ import java.util.TreeSet;
  * and how often each stream was tried and failed.
  */
 final class Stats {
+    /** One of a channel's streams. */
+    static final class Stream {
+        String name;
+        long ms;
+        int works, fails;   // how often it played and how often it didn't, while other streams did
+        boolean failing;    // it didn't play the last time
+        long lastFail;
+        final Map<Integer, Long> years = new HashMap<>(); // year → ms
+    }
+
+    /** Time on a channel, or on one of its streams when it has several. */
+    static final class Play {
+        final Entry entry;
+        final Stream stream; // null when it isn't known which (or there is only one)
+        final String url;    // the stream's address, or null
+        final long ms;
+
+        Play(Entry entry, String url, Stream stream, long ms) {
+            this.entry = entry;
+            this.url = url;
+            this.stream = stream;
+            this.ms = ms;
+        }
+    }
+
+    /** A channel that didn't play, or one stream of a channel whose other streams do. */
+    static final class Failing {
+        final Entry entry;
+        final Stream stream; // null for the whole channel
+        final String url;    // the stream's address, or null
+        final int fails, tries;
+        final long last;
+
+        Failing(Entry e, String url, Stream s) {
+            this.url = url;
+            entry = e;
+            stream = s;
+            fails = s == null ? e.fails : s.fails;
+            tries = s == null ? Math.max(e.tries, e.fails) : s.fails + s.works;
+            last = s == null ? e.lastFail : s.lastFail;
+        }
+    }
+
     static final class Entry {
         final String key, name, country;
         final boolean radio;
@@ -42,6 +85,9 @@ final class Stats {
             this.ms = ms;
         }
 
+        /** For channels with several streams: address → time. */
+        final Map<String, Stream> streams = new HashMap<>();
+
         long yearMs(int year) {
             Long v = years.get(year);
             return v == null ? 0 : v;
@@ -54,6 +100,7 @@ final class Stats {
     static final long HIDE_FAILED_FOR = 7L * 24 * 3600 * 1000;
 
     private static final int MAX_ENTRIES = 300;
+    private static final int MAX_STREAMS = 10; // kept per channel, besides as many that failed
     private static final int KEEP_DAYS = 400; // a full year for the recap, plus a little
 
     private final SharedPreferences prefs;
@@ -82,15 +129,20 @@ final class Stats {
                         Entry en = new Entry(key, e.optString("n"), e.optString("c"),
                                 e.optBoolean("r"), e.optLong("ms"));
                         en.json = e.optString("j", null);
-                        JSONObject y = e.optJSONObject("y");
-                        if (y != null) {
-                            for (Iterator<String> it = y.keys(); it.hasNext(); ) {
-                                String yr = it.next();
-                                try {
-                                    en.years.put(Integer.parseInt(yr), y.optLong(yr));
-                                } catch (NumberFormatException ignored) {
-                                }
-                            }
+                        readYears(e.optJSONObject("y"), en.years);
+                        JSONArray streams = e.optJSONArray("s");
+                        for (int k = 0; streams != null && k < streams.length(); k++) {
+                            JSONObject x = streams.getJSONObject(k);
+                            Stream st = new Stream();
+                            st.name = x.optString("n");
+                            st.ms = x.optLong("ms");
+                            readYears(x.optJSONObject("y"), st.years);
+                            if (st.years.isEmpty() && st.ms > 0) st.years.put(thisYear(), st.ms);
+                            st.works = x.optInt("o");
+                            st.fails = x.optInt("f");
+                            st.failing = x.optBoolean("x");
+                            st.lastFail = x.optLong("lf");
+                            en.streams.put(x.getString("u"), st);
                         }
                         en.tries = e.optInt("t");
                         en.fails = e.optInt("f");
@@ -114,6 +166,26 @@ final class Stats {
             }
         } catch (JSONException ignored) {
         }
+    }
+
+    private static void readYears(JSONObject y, Map<Integer, Long> into) {
+        if (y == null) return;
+        for (Iterator<String> it = y.keys(); it.hasNext(); ) {
+            String yr = it.next();
+            try {
+                into.put(Integer.parseInt(yr), y.optLong(yr));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+    }
+
+    /** This year and last. */
+    private static void writeYears(Map<Integer, Long> years, JSONObject into) throws JSONException {
+        JSONObject yrs = new JSONObject();
+        for (Map.Entry<Integer, Long> x : years.entrySet()) {
+            if (x.getKey() >= thisYear() - 1) yrs.put(String.valueOf(x.getKey()), x.getValue());
+        }
+        if (yrs.length() > 0) into.put("y", yrs);
     }
 
     private static final ThreadLocal<SimpleDateFormat> DAY_FMT = new ThreadLocal<SimpleDateFormat>() {
@@ -146,11 +218,19 @@ final class Stats {
         return e;
     }
 
-    void add(Channel c, long ms) {
+    /** @param stream the address of the stream played and how it's shown, or null when the channel has only one */
+    void add(Channel c, String stream, String streamName, long ms) {
         if (c == null || ms <= 0) return;
         Entry e = entry(c);
         e.ms += ms;
         int y = thisYear();
+        if (stream != null) {
+            Stream s = e.streams.get(stream);
+            if (s == null) e.streams.put(stream, s = new Stream());
+            s.name = streamName;
+            s.ms += ms;
+            s.years.merge(y, ms, Long::sum);
+        }
         e.years.put(y, e.yearMs(y) + ms);
         String today = day(new Date());
         long[] t = days.get(today);
@@ -166,24 +246,57 @@ final class Stats {
         dirty = true;
     }
 
-    /** The stream started playing: it's working again. */
-    void worked(Channel c) {
-        if (c == null) return;
-        Entry e = entries.get(c.key());
-        if (e != null && e.failStreak > 0) {
+    /** The stream started playing: it's working again, and so is the channel. */
+    void worked(Channel c, int stream) {
+        Entry e = c == null ? null : entries.get(c.key());
+        if (e == null) return;
+        if (e.failStreak > 0) {
             e.failStreak = 0;
             dirty = true;
         }
+        Stream s = stream < 0 || stream >= c.sources.size() ? null : e.streams.get(c.sources.get(stream).url);
+        if (s == null) return;
+        s.works++;
+        s.failing = false;
+        dirty = true;
     }
 
-    /** Every stream for the channel failed. */
+    /** Only this stream failed so far; nothing is noted for a channel without others. */
+    void streamFailed(Channel c, int stream, String name) {
+        if (c == null || c.sources.size() < 2 || stream < 0 || stream >= c.sources.size()) return;
+        Entry e = entry(c);
+        String url = c.sources.get(stream).url;
+        Stream s = e.streams.get(url);
+        if (s == null) e.streams.put(url, s = new Stream());
+        s.name = name;
+        s.fails++;
+        s.failing = true;
+        s.lastFail = System.currentTimeMillis();
+        dirty = true;
+    }
+
+    /** Every stream for the channel failed: that counts for the channel, not for each stream. */
     void failed(Channel c) {
         if (c == null) return;
         Entry e = entry(c);
+        for (Channel.Source source : c.sources) {
+            Stream s = e.streams.get(source.url);
+            if (s == null || !s.failing) continue;
+            s.fails = Math.max(0, s.fails - 1);
+            s.failing = false;
+        }
+        e.streams.values().removeIf(s -> s.ms == 0 && s.fails == 0 && s.works == 0);
         e.fails++;
         e.failStreak++;
         e.lastFail = System.currentTimeMillis();
         dirty = true;
+    }
+
+    /** The stream failed the last time it was tried, within the last week, while the channel has others. */
+    boolean streamFailing(Channel c, int stream) {
+        Entry e = entries.get(c.key());
+        Stream s = e == null ? null : e.streams.get(c.sources.get(stream).url);
+        return s != null && s.failing && System.currentTimeMillis() - s.lastFail < HIDE_FAILED_FOR;
     }
 
     /** Failed the last time it was tried, within the last week. */
@@ -205,6 +318,17 @@ final class Stats {
     long msFor(String key) {
         Entry e = entries.get(key);
         return e == null ? 0 : e.ms;
+    }
+
+    /** Moves what has been played to the front, longest first; everything else keeps its order. */
+    void mostPlayedFirst(List<Channel> list) {
+        List<Channel> played = new ArrayList<>(), rest = new ArrayList<>(list.size());
+        for (Channel c : list) (msFor(c.key()) > 0 ? played : rest).add(c);
+        if (played.isEmpty()) return;
+        Collections.sort(played, (a, b) -> Long.compare(msFor(b.key()), msFor(a.key())));
+        list.clear();
+        list.addAll(played);
+        list.addAll(rest);
     }
 
     boolean isEmpty() {
@@ -317,17 +441,25 @@ final class Stats {
         return n;
     }
 
-    List<Entry> top(boolean radio, int n) {
-        List<Entry> out = new ArrayList<>();
-        for (Entry e : entries.values()) if (e.radio == radio && e.ms >= MINUTE) out.add(e);
+    /**
+     * What was played longest, in one year or (with 0) ever. Streams can show different things, so each one counts by
+     * itself; time from before streams were told apart is listed for the channel.
+     */
+    List<Play> plays(boolean radio, int year, int n) {
+        List<Play> out = new ArrayList<>();
+        for (Entry e : entries.values()) {
+            if (e.radio != radio) continue;
+            long rest = year > 0 ? e.yearMs(year) : e.ms;
+            for (Map.Entry<String, Stream> x : e.streams.entrySet()) {
+                Stream s = x.getValue();
+                Long inYear = year > 0 ? s.years.get(year) : Long.valueOf(s.ms);
+                long ms = inYear == null ? 0 : inYear;
+                rest -= ms;
+                if (ms >= MINUTE) out.add(new Play(e, x.getKey(), s, ms));
+            }
+            if (rest >= MINUTE) out.add(new Play(e, null, null, rest));
+        }
         Collections.sort(out, (a, b) -> Long.compare(b.ms, a.ms));
-        return out.size() > n ? out.subList(0, n) : out;
-    }
-
-    List<Entry> topForYear(boolean radio, int year, int n) {
-        List<Entry> out = new ArrayList<>();
-        for (Entry e : entries.values()) if (e.radio == radio && e.yearMs(year) >= MINUTE) out.add(e);
-        Collections.sort(out, (a, b) -> Long.compare(b.yearMs(year), a.yearMs(year)));
         return out.size() > n ? out.subList(0, n) : out;
     }
 
@@ -340,7 +472,7 @@ final class Stats {
     List<Map.Entry<String, Long>> countriesBy(int year, int n) {
         Map<String, Long> m = new HashMap<>();
         for (Entry e : entries.values()) {
-            if (e.country == null || e.country.length() != 2) continue;
+            if (e.country == null || e.country.length() != 2 || e.country.equals(TvRepository.UNSORTED)) continue;
             long v = year > 0 ? e.yearMs(year) : e.ms;
             Long sum = m.get(e.country);
             m.put(e.country, (sum == null ? 0 : sum) + v);
@@ -351,13 +483,51 @@ final class Stats {
         return n > 0 && out.size() > n ? out.subList(0, n) : out;
     }
 
-    /** Streams that failed at least once, most failures first. */
-    List<Entry> failing(int n) {
-        List<Entry> out = new ArrayList<>();
-        for (Entry e : entries.values()) if (e.fails > 0) out.add(e);
-        Collections.sort(out, (a, b) -> a.fails != b.fails ? Integer.compare(b.fails, a.fails)
-                : Long.compare(b.lastFail, a.lastFail));
+    /** What failed at least once, most failures first. */
+    List<Failing> failing(int n) {
+        List<Failing> out = new ArrayList<>();
+        for (Entry e : entries.values()) {
+            if (e.fails > 0) out.add(new Failing(e, null, null));
+            for (Map.Entry<String, Stream> s : e.streams.entrySet()) {
+                if (s.getValue().fails > 0) out.add(new Failing(e, s.getKey(), s.getValue()));
+            }
+        }
+        Collections.sort(out, (a, b) -> a.fails != b.fails ? Integer.compare(b.fails, a.fails) : Long.compare(b.last, a.last));
         return out.size() > n ? out.subList(0, n) : out;
+    }
+
+    /** Companion data is requested only when Stats is opened. Never serialize channel snapshots or keys. */
+    JSONObject summary(int year) throws JSONException {
+        JSONObject result = new JSONObject().put("year", year).put("streak", currentStreak())
+                .put("best", longestStreak(0)).put("average", averagePerActiveDay(30))
+                .put("days", new JSONArray(dailySeries(14))).put("months", new JSONArray(monthlySeries(year)))
+                .put("active", activeDays(year)).put("yearBest", longestStreak(year));
+        String busiest = busiestDay(year);
+        if (busiest != null) result.put("busiest", busiest).put("peak", dayTotal(busiest));
+        for (boolean radio : new boolean[]{false, true}) {
+            result.put(radio ? "radio" : "tv", new JSONObject().put("total", total(radio))
+                    .put("week", lastDays(7, radio)).put("count", count(radio)).put("year", yearTotal(year, radio))
+                    .put("top", topRows(radio, 0)).put("yearTop", topRows(radio, year)));
+        }
+        JSONArray countries = new JSONArray(), failures = new JSONArray();
+        for (Map.Entry<String, Long> e : countriesBy(0, 0)) {
+            countries.put(new JSONArray().put(e.getKey()).put(e.getValue()));
+        }
+        for (Failing f : failing(5)) {
+            failures.put(new JSONArray().put(displayName(f.entry, f.stream)).put(f.fails).put(f.tries));
+        }
+        return result.put("countries", countries).put("failures", failures);
+    }
+
+    private JSONArray topRows(boolean radio, int year) {
+        JSONArray rows = new JSONArray();
+        for (Play p : plays(radio, year, 5)) rows.put(new JSONArray().put(displayName(p.entry, p.stream)).put(p.ms));
+        return rows;
+    }
+
+    private static String displayName(Entry e, Stream s) {
+        return s == null || s.name == null || s.name.isEmpty() || s.name.equals(e.name)
+                ? e.name : e.name + " · " + s.name;
     }
 
     // ---- the year ----
@@ -415,7 +585,9 @@ final class Stats {
     }
 
     private static long keepScore(Entry e) {
-        return e.ms + (e.failStreak > 0 ? 1 : 0);
+        boolean failing = e.failStreak > 0;
+        for (Stream s : e.streams.values()) failing |= s.failing;
+        return e.ms + (failing ? 1 : 0);
     }
 
     void clear() {
@@ -449,7 +621,6 @@ final class Stats {
         cutoff.add(Calendar.DAY_OF_YEAR, -KEEP_DAYS);
         String oldest = day(cutoff.getTime());
         days.keySet().removeIf(d -> d.compareTo(oldest) < 0);
-        int y = thisYear();
         try {
             JSONObject o = new JSONObject();
             JSONArray a = new JSONArray();
@@ -457,11 +628,25 @@ final class Stats {
                 JSONObject j = new JSONObject().put("k", e.key).put("n", e.name).put("c", e.country)
                         .put("r", e.radio).put("ms", e.ms);
                 if (e.json != null) j.put("j", e.json);
-                JSONObject yrs = new JSONObject();
-                for (Map.Entry<Integer, Long> x : e.years.entrySet()) {
-                    if (x.getKey() >= y - 1) yrs.put(String.valueOf(x.getKey()), x.getValue()); // this year and last
+                writeYears(e.years, j);
+                if (!e.streams.isEmpty()) {
+                    List<Map.Entry<String, Stream>> most = new ArrayList<>(e.streams.entrySet());
+                    Collections.sort(most, (p, q) -> Long.compare(q.getValue().ms, p.getValue().ms));
+                    JSONArray s = new JSONArray();
+                    int kept = 0, keptFailed = 0;
+                    for (Map.Entry<String, Stream> x : most) {
+                        Stream v = x.getValue();
+                        if (v.ms > 0 && kept < MAX_STREAMS) kept++;
+                        else if (v.fails > 0 && keptFailed < MAX_STREAMS) keptFailed++;
+                        else continue;
+                        JSONObject w = new JSONObject().put("u", x.getKey()).put("n", v.name).put("ms", v.ms);
+                        writeYears(v.years, w);
+                        if (v.works > 0) w.put("o", v.works);
+                        if (v.fails > 0) w.put("f", v.fails).put("x", v.failing).put("lf", v.lastFail);
+                        s.put(w);
+                    }
+                    j.put("s", s);
                 }
-                if (yrs.length() > 0) j.put("y", yrs);
                 if (e.tries > 0) j.put("t", e.tries);
                 if (e.fails > 0) j.put("f", e.fails).put("fs", e.failStreak).put("lf", e.lastFail);
                 a.put(j);

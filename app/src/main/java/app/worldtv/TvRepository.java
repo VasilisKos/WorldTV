@@ -4,14 +4,17 @@ import android.util.JsonReader;
 import android.util.JsonToken;
 
 import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -22,7 +25,8 @@ import java.util.Set;
 
 /**
  * Live TV channels from the iptv-org community database (https://github.com/iptv-org/api),
- * the same source Famelack uses. Files are cached on the device and refreshed once a day.
+ * the same source Famelack uses. Files are cached on the device and refreshed as often
+ * as Settings says.
  */
 final class TvRepository {
     static final String API = "https://iptv-org.github.io/api/";
@@ -50,37 +54,16 @@ final class TvRepository {
             this.categories = categories;
         }
 
-        // Category lists are already in catalog order. The caller checks the country
-        // on each candidate when both filters apply.
+        // Intersect from the smaller index. Callers check both filters in catalog order.
         List<Channel> pickerSource(String country, String category) {
-            if (category != null) return byCategory.getOrDefault(category, Collections.emptyList());
+            if (category != null) {
+                List<Channel> categoryRows = byCategory.getOrDefault(category, Collections.emptyList());
+                if (country == null) return categoryRows;
+                List<Channel> countryRows = byCountry.getOrDefault(country, Collections.emptyList());
+                return countryRows.size() < categoryRows.size() ? countryRows : categoryRows;
+            }
             if (country != null) return byCountry.getOrDefault(country, Collections.emptyList());
             return all;
-        }
-
-        List<Group> filterOptions(boolean showCategories, String otherFilter) {
-            List<Group> groups = showCategories ? categories : countries;
-            List<Channel> subset = showCategories ? pickerSource(otherFilter, null) : pickerSource(null, otherFilter);
-            List<Group> options = new ArrayList<>();
-            options.add(new Group(showCategories ? Group.CATEGORY : Group.COUNTRY, "",
-                    I18n.t(showCategories ? "All categories" : "All countries"), subset.size()));
-            if (otherFilter == null) {
-                options.addAll(groups);
-                return options;
-            }
-            Map<String, Integer> counts = new HashMap<>();
-            for (Channel c : subset) {
-                if (showCategories) {
-                    for (String cat : c.categories) counts.merge(cat, 1, Integer::sum);
-                } else {
-                    counts.merge(c.country, 1, Integer::sum);
-                }
-            }
-            for (Group g : groups) {
-                Integer count = counts.get(g.id);
-                if (count != null) options.add(new Group(g.type, g.id, g.label, count));
-            }
-            return options;
         }
     }
 
@@ -100,7 +83,65 @@ final class TvRepository {
         return data;
     }
 
+    private static final String[] FILES = {"countries.json", "categories.json", "channels.json", "logos.json", "streams.json", "feeds.json"};
+    private static final String CATALOG = "catalog.bin";
+    /** Raise when the layout or what is merged into the catalog changes. */
+    private static final int CATALOG_FORMAT = 1;
+
+    /** Everything taken from the downloaded files, before anything that depends on the menu language. */
+    static final class Catalog {
+        final Map<String, String[]> countries = new HashMap<>(); // code → name, flag
+        final Map<String, String> categoryNames = new HashMap<>();
+        List<Channel> all = new ArrayList<>(); // A–Z
+    }
+
+    /**
+     * Reads the merged catalog kept from an earlier start, which takes a fraction of the time the downloaded
+     * files do. Lists due for a refresh are still shown at once; see {@link #refresh}.
+     */
     synchronized void load(File dir, boolean force, Progress p) throws IOException {
+        File merged = new File(dir, CATALOG);
+        if (!force) {
+            try {
+                data = arrange(read(merged, signature(dir)));
+                return;
+            } catch (IOException missingOrOutdated) {
+                // made again below
+            }
+        }
+        data = arrange(update(dir, force, p));
+    }
+
+    /** Some list is older than the Refresh lists setting. */
+    static boolean due(File dir) {
+        for (String name : FILES) if (!fresh(new File(dir, name))) return true;
+        return false;
+    }
+
+    /** Downloads the lists that are due and merges them for the next start; what is on screen stays as it is. */
+    synchronized void refresh(File dir) throws IOException {
+        String before = signature(dir);
+        for (String name : FILES) {
+            try {
+                fetch(name, dir, false, m -> { });
+            } catch (IOException e) {
+                if (!name.equals("feeds.json")) throw e; // the only one the lists can do without
+            }
+        }
+        if (!signature(dir).equals(before)) update(dir, false, m -> { });
+    }
+
+    /** Which downloads a merged catalog was made from. */
+    private static String signature(File dir) {
+        StringBuilder b = new StringBuilder();
+        for (String name : FILES) {
+            File f = new File(dir, name);
+            b.append(f.length()).append('@').append(f.lastModified()).append(' ');
+        }
+        return b.toString();
+    }
+
+    private static Catalog update(File dir, boolean force, Progress p) throws IOException {
         File fCountries = fetch("countries.json", dir, force, p);
         File fCategories = fetch("categories.json", dir, force, p);
         File fChannels = fetch("channels.json", dir, force, p);
@@ -113,8 +154,19 @@ final class TvRepository {
             // Feeds are optional: broadcast language filtering degrades gracefully if offline.
         }
         p.update(I18n.t("Sorting channels…"));
+        Catalog c = merge(fCountries, fCategories, fChannels, fLogos, fStreams, fFeeds);
+        try {
+            write(c, new File(dir, CATALOG), signature(dir));
+        } catch (IOException e) {
+            Diagnostics.log("The merged channel list couldn't be kept: " + e); // the next start merges again
+        }
+        return c;
+    }
 
-        final Map<String, String[]> countries = new HashMap<>();
+    private static Catalog merge(File fCountries, File fCategories, File fChannels, File fLogos, File fStreams, File fFeeds)
+            throws IOException {
+        final Catalog out = new Catalog();
+        final Map<String, String[]> countries = out.countries;
         forEachObject(fCountries, r -> {
             String code = null, name = null, flag = null;
             while (r.hasNext()) {
@@ -128,7 +180,7 @@ final class TvRepository {
             if (code != null) countries.put(code, new String[]{name != null ? name : code, flag});
         });
 
-        final Map<String, String> categoryNames = new HashMap<>();
+        final Map<String, String> categoryNames = out.categoryNames;
         forEachObject(fCategories, r -> {
             String id = null, name = null;
             while (r.hasNext()) {
@@ -142,7 +194,10 @@ final class TvRepository {
         });
 
         final Map<String, Info> infos = new HashMap<>(60000);
-        forEachObject(fChannels, r -> {
+        // Three large files that don't depend on each other: read side by side.
+        java.util.concurrent.ExecutorService readers = java.util.concurrent.Executors.newFixedThreadPool(3);
+        List<java.util.concurrent.Future<?>> reading = new ArrayList<>();
+        reading.add(readers.submit(parse(fChannels, r -> {
             String id = null;
             Info info = new Info();
             while (r.hasNext()) {
@@ -157,12 +212,12 @@ final class TvRepository {
                 }
             }
             if (id != null) infos.put(id, info);
-        });
+        })));
 
         // Prefer a channel-level (not feed-specific) logo in a format Android can decode.
         final Map<String, String> logos = new HashMap<>(60000);
         final Map<String, Boolean> logoIsFeed = new HashMap<>(60000);
-        forEachObject(fLogos, r -> {
+        reading.add(readers.submit(parse(fLogos, r -> {
             String channel = null, feed = null, format = null, url = null;
             while (r.hasNext()) {
                 switch (r.nextName()) {
@@ -182,11 +237,11 @@ final class TvRepository {
                 logos.put(channel, url);
                 logoIsFeed.put(channel, isFeed);
             }
-        });
+        })));
 
         final Map<String, Set<String>> channelLangs = new HashMap<>(30000);
         if (fFeeds != null) {
-            forEachObject(fFeeds, r -> {
+            reading.add(readers.submit(parse(fFeeds, r -> {
                 String ch = null;
                 String[] langs = null;
                 while (r.hasNext()) {
@@ -205,7 +260,16 @@ final class TvRepository {
                         set.add(iso2);
                     }
                 }
-            });
+            })));
+        }
+        readers.shutdown();
+        try {
+            for (java.util.concurrent.Future<?> f : reading) f.get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw e.getCause() instanceof IOException ? (IOException) e.getCause() : new IOException(e.getCause());
+        } catch (InterruptedException e) {
+            readers.shutdownNow();
+            throw new java.io.InterruptedIOException();
         }
 
         final Map<String, Channel> channels = new LinkedHashMap<>();
@@ -240,13 +304,6 @@ final class TvRepository {
                     String[] cn = countries.get(code);
                     c.countryName = cn != null ? cn[0] : code;
                     c.categories = info.categories != null ? info.categories : new String[0];
-                    StringBuilder tags = new StringBuilder();
-                    for (String cat : c.categories) {
-                        if (tags.length() > 0) tags.append(", ");
-                        String n = categoryNames.get(cat);
-                        tags.append(I18n.t(n != null ? n : cat));
-                    }
-                    c.tags = tags.toString();
                     c.logo = logos.get(ch);
                     Set<String> ls = channelLangs.get(ch);
                     if (ls != null && !ls.isEmpty()) c.languages = ls.toArray(new String[0]);
@@ -263,7 +320,9 @@ final class TvRepository {
                     channels.put(key, c);
                 }
             }
-            String label = feed != null ? feed : null;
+            // The title names the edition ("BBC One East"); without one the feed's name has to do.
+            String label = title != null && !title.equalsIgnoreCase(c.name) ? title
+                    : feed != null && !PLAIN_FEED.matcher(feed).matches() ? feed : null; // "SD" says nothing, and is often wrong
             Channel.Source s = new Channel.Source(url, ref, ua, quality, label, geo);
             if (geo) c.sources.add(s);
             else { // non-geo-blocked sources first
@@ -273,9 +332,26 @@ final class TvRepository {
             }
         });
 
-        Comparator<Channel> byName = (a, b) -> a.name.compareToIgnoreCase(b.name);
-        List<Channel> all = new ArrayList<>(channels.values());
-        Collections.sort(all, byName);
+        out.all = new ArrayList<>(channels.values());
+        Collections.sort(out.all, (a, b) -> a.name.compareToIgnoreCase(b.name));
+        return out;
+    }
+
+    /** The lists by country and category, named in the menu language. */
+    static Data arrange(Catalog catalog) {
+        Map<String, String[]> countries = catalog.countries;
+        Map<String, String> categoryNames = catalog.categoryNames;
+        List<Channel> all = catalog.all;
+        for (Channel c : all) {
+            StringBuilder tags = new StringBuilder();
+            for (String cat : c.categories) {
+                if (tags.length() > 0) tags.append(Channel.BETWEEN);
+                String n = categoryNames.get(cat);
+                tags.append(I18n.t(n != null ? n : cat));
+            }
+            c.tags = tags.toString();
+            c.searchName(); // worked out here, not during the first search
+        }
 
         Map<String, List<Channel>> byCountry = new HashMap<>();
         Map<String, List<Channel>> byCategory = new HashMap<>();
@@ -307,8 +383,115 @@ final class TvRepository {
         }
         Collections.sort(categoryGroups, (a, b) -> I18n.compare(a.label, b.label));
 
-        data = new Data(all, byCountry, byCategory, countryGroups, categoryGroups);
+        return new Data(all, byCountry, byCategory, countryGroups, categoryGroups);
     }
+
+    // ------------------------------------------------------------------ the merged catalog on disk
+
+    static void write(Catalog c, File file, String signature) throws IOException {
+        File tmp = new File(file.getPath() + ".part");
+        boolean ok = false;
+        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 65536))) {
+            out.writeInt(CATALOG_FORMAT);
+            out.writeUTF(signature);
+            out.writeInt(c.countries.size());
+            for (Map.Entry<String, String[]> e : c.countries.entrySet()) {
+                put(out, e.getKey());
+                put(out, e.getValue()[0]);
+                put(out, e.getValue()[1]);
+            }
+            out.writeInt(c.categoryNames.size());
+            for (Map.Entry<String, String> e : c.categoryNames.entrySet()) {
+                put(out, e.getKey());
+                put(out, e.getValue());
+            }
+            out.writeInt(c.all.size());
+            for (Channel ch : c.all) {
+                put(out, ch.id);
+                put(out, ch.name);
+                put(out, ch.country);
+                put(out, ch.countryName);
+                put(out, ch.logo);
+                put(out, ch.categories);
+                put(out, ch.languages);
+                out.writeShort(ch.sources.size());
+                for (Channel.Source src : ch.sources) {
+                    put(out, src.url);
+                    put(out, src.referrer);
+                    put(out, src.userAgent);
+                    put(out, src.quality);
+                    put(out, src.label);
+                    out.writeBoolean(src.geoBlocked);
+                }
+            }
+            out.writeInt(CATALOG_FORMAT); // complete
+            ok = true;
+        } finally {
+            if (!ok) //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+        }
+        if (!tmp.renameTo(file)) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            throw new IOException("Can't save " + file.getName());
+        }
+    }
+
+    /** @throws IOException when there is none, or it was made from other downloads */
+    static Catalog read(File file, String signature) throws IOException {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file), 65536))) {
+            if (in.readInt() != CATALOG_FORMAT || !in.readUTF().equals(signature)) throw new IOException("Outdated");
+            Map<String, String> same = new HashMap<>(); // one copy of values that repeat
+            Catalog c = new Catalog();
+            for (int n = in.readInt(); n > 0; n--) c.countries.put(get(in, same), new String[]{get(in, null), get(in, null)});
+            for (int n = in.readInt(); n > 0; n--) c.categoryNames.put(get(in, same), get(in, null));
+            for (int n = in.readInt(); n > 0; n--) {
+                Channel ch = new Channel(false, get(in, null), get(in, null));
+                ch.country = get(in, same);
+                ch.countryName = get(in, same);
+                ch.logo = get(in, null);
+                ch.categories = getAll(in, same);
+                ch.languages = getAll(in, same);
+                for (int i = in.readShort(); i > 0; i--) {
+                    ch.sources.add(new Channel.Source(get(in, null), get(in, same), get(in, same), get(in, same),
+                            get(in, same), in.readBoolean()));
+                }
+                c.all.add(ch);
+            }
+            if (in.readInt() != CATALOG_FORMAT) throw new IOException("Damaged");
+            return c;
+        } catch (RuntimeException e) {
+            throw new IOException("Damaged", e);
+        }
+    }
+
+    private static void put(DataOutputStream out, String s) throws IOException {
+        out.writeBoolean(s != null);
+        if (s != null) out.writeUTF(s);
+    }
+
+    private static void put(DataOutputStream out, String[] list) throws IOException {
+        out.writeShort(list.length);
+        for (String s : list) put(out, s);
+    }
+
+    private static String get(DataInputStream in, Map<String, String> same) throws IOException {
+        if (!in.readBoolean()) return null;
+        String s = in.readUTF();
+        if (same == null) return s;
+        String first = same.get(s);
+        if (first != null) return first;
+        same.put(s, s);
+        return s;
+    }
+
+    private static String[] getAll(DataInputStream in, Map<String, String> same) throws IOException {
+        String[] list = new String[in.readShort()];
+        for (int i = 0; i < list.length; i++) list[i] = get(in, same);
+        return list;
+    }
+
+    private static final java.util.regex.Pattern PLAIN_FEED = java.util.regex.Pattern.compile("[SFUH]?H?D|4K");
 
     private static String stripFlag(String label) {
         int i = label.indexOf("  ");
@@ -324,10 +507,13 @@ final class TvRepository {
         return l;
     }
 
+    private static boolean fresh(File f) {
+        return f.exists() && System.currentTimeMillis() - f.lastModified() < maxAgeMs;
+    }
+
     private static File fetch(String name, File dir, boolean force, Progress p) throws IOException {
         File f = new File(dir, name);
-        boolean fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < maxAgeMs;
-        if (fresh && !force) return f;
+        if (!force && fresh(f)) return f;
         p.update(I18n.f("Downloading the channel list (%s)…", name));
         try {
             Http.download(API + name, f);
@@ -336,6 +522,13 @@ final class TvRepository {
             throw e;
         }
         return f;
+    }
+
+    private static java.util.concurrent.Callable<Void> parse(File f, ObjectHandler h) {
+        return () -> {
+            forEachObject(f, h);
+            return null;
+        };
     }
 
     private static void forEachObject(File f, ObjectHandler h) throws IOException {

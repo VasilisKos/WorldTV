@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 
 /**
  * The viewer's own TV channels and radio stations ("My channels" / "My stations"), added from a stream
- * link or imported from an .m3u / .pls playlist. Stored whole on the device, like favorites.
+ * link or imported from an .m3u / .pls playlist. Stored whole on the device, like groups.
  */
 final class Customs {
     private static final int MAX_IMPORT = 2000;
@@ -70,6 +70,10 @@ final class Customs {
         } catch (JSONException ignored) {
         }
         prefs.edit().putString("custom", a.toString()).apply();
+    }
+
+    static boolean isLink(String link) {
+        return link.matches("(?i)https?://\\S+");
     }
 
     static String streamId(String url) {
@@ -144,7 +148,7 @@ final class Customs {
                 Matcher lm = LOGO.matcher(line);
                 logo = lm.find() && !lm.group(1).isEmpty() ? lm.group(1) : null;
                 Matcher gm = GROUP.matcher(line);
-                group = gm.find() && !gm.group(1).isEmpty() ? gm.group(1).replace(';', ',') : null;
+                group = gm.find() && !gm.group(1).isEmpty() ? gm.group(1).trim().replaceAll("\\s*;\\s*", Channel.BETWEEN) : null;
                 int q = line.lastIndexOf('"');
                 int comma = line.indexOf(',', Math.max(q, 0));
                 title = comma >= 0 ? line.substring(comma + 1).trim() : null;
