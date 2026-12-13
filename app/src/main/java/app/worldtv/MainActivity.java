@@ -93,7 +93,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
-import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -137,11 +136,8 @@ public class MainActivity extends Activity {
     private boolean focusChannelsWhenLoaded;
     private Group currentGroup;
     private String resultsTitle = "";
-    // Category filter for a country's list: countryAll is the whole list, shown the filtered view.
-    private List<Channel> countryAll;
-    private String filterKey; // null = all categories
-    private HorizontalScrollView chipScroll;
-    private LinearLayout chipRow;
+    private RadioBrowse radioBrowse;
+    private List<Group> radioCountries = Collections.emptyList();
     private boolean loadingMore, globeLoading;
     private volatile int loadToken;
 
@@ -194,14 +190,13 @@ public class MainActivity extends Activity {
     private int splitPickerMenuRow = -1; // the options row the picker was opened from, or -1
     /** 0 = Search & browse (radio: the current list and search), 1 = Groups, 2 = Recent, 3 = By country (radio). */
     private int splitPickerTab;
-    private Group splitPickerCountry; // the country folder open in tab 3
     private final List<Channel> splitPickerChannels = new ArrayList<>();
     private final List<Group> splitPickerCountries = new ArrayList<>();
     private BaseAdapter splitPickerAdapter;
     private LinearLayout splitPickerFilterRow;
     /** The picker's own copy of Search & browse's filters, which it starts with (null = all). */
     private String pickCountry, pickCategory;
-    /** Like Settings → Broadcast language: a code, "any", "device" or "menu". */
+    /** Broadcast language: a code, "any", "device" or "menu". */
     private String pickLang = "any";
     /** The picker lists radio stations (Change station): no country, category or language filter. */
     private boolean splitPickerRadio;
@@ -247,6 +242,7 @@ public class MainActivity extends Activity {
         statePrefs = getSharedPreferences("worldtv_state", MODE_PRIVATE);
         I18n.set(setting("lang", "auto"));
         loadBrowse();
+        radioBrowse = new RadioBrowse(statePrefs);
         tv = new TvRepository();
         radio = new RadioRepository();
         applyRefreshInterval();
@@ -490,19 +486,6 @@ public class MainActivity extends Activity {
         titleRow.addView(middleCount, new LinearLayout.LayoutParams(WRAP, WRAP));
         mid.addView(titleRow);
         browseTabs = tabRow(mid, this::openBrowseTab);
-        browseTabs.getChildAt(TAB_COUNTRIES).setVisibility(View.GONE); // the menu has them
-
-        chipScroll = new HorizontalScrollView(this);
-        chipScroll.setHorizontalScrollBarEnabled(false);
-        chipScroll.setClipToPadding(false);
-        chipScroll.setPadding(dp(2), dp(2), dp(2), dp(2));
-        chipRow = new LinearLayout(this);
-        chipScroll.addView(chipRow);
-        chipScroll.setVisibility(View.GONE);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        clp.bottomMargin = dp(8);
-        mid.addView(chipScroll, clp);
-
         searchBox = new EditText(this);
         searchBox.setSingleLine(true);
         searchBox.setHint(I18n.t("Type a name…"));
@@ -628,8 +611,6 @@ public class MainActivity extends Activity {
                 channelList.requestFocus();
             } else if (g.type == Group.GROUPS) {
                 browseFilterTarget().requestFocus(); // New group
-            } else if (radioMode && (g.type == Group.COUNTRY || g.type == Group.POPULAR)) {
-                focusChannelsWhenLoaded = true; // radio lists arrive a moment later
             }
         });
 
@@ -741,19 +722,15 @@ public class MainActivity extends Activity {
             h.add("↓  ·  results");
         } else if (f != null && (f.getParent() == recentSearchRow || f.getParent() == browseCountryRow)) {
             h.add("OK  ·  choose");
-            if (f.getParent() == browseCountryRow) h.add("← →  ·  other filters");
+            h.add("← →  ·  other filters");
             h.add("↓  ·  results");
-        } else if (f != null && f.getParent() == chipRow) {
-            h.add("← →  ·  pick a category");
-            h.add("OK  ·  show only this category");
-            h.add("↓  ·  back to the list");
         } else {
             // The channel / station list (also the default before anything has focus).
             boolean custom = currentGroup != null && currentGroup.type == Group.CUSTOM;
             h.add("OK  ·  play, then full screen");
             if (current() != null) h.add("→  ·  full screen");
             h.add(custom ? "Hold OK  ·  remove from this list" : "Hold OK  ·  add to a group");
-            if (chipScroll.getVisibility() == View.VISIBLE || browseBar.getVisibility() == View.VISIBLE) {
+            if (browseBar.getVisibility() == View.VISIBLE) {
                 h.add(currentGroup != null && currentGroup.type == Group.GROUPS ? "↑ at the top  ·  choose a group" : "↑ at the top  ·  category filters");
             }
             h.add("Hold ↑  ·  top of the list");
@@ -915,8 +892,14 @@ public class MainActivity extends Activity {
         radio.setMaxAge(ms);
     }
 
+    private static final int DEFAULT_RECENT = 5;
+
+    private int recentLimit() {
+        return settingInt("recentCount", DEFAULT_RECENT);
+    }
+
     private int recentShown() {
-        return recents.count(settingInt("recentCount", 10));
+        return recents.count(recentLimit());
     }
 
     private static String secs(int n) {
@@ -1019,7 +1002,7 @@ public class MainActivity extends Activity {
                     }
                 });
         choice("recentCount", "Recently played", "How many to remember, for TV and for radio",
-                new String[]{"0", "5", "10", "20", "50"}, new String[]{"Off", "5", "10", "20", "50"}, "10", () -> {
+                new String[]{"0", "5", "10", "20", "50"}, new String[]{"Off", "5", "10", "20", "50"}, String.valueOf(DEFAULT_RECENT), () -> {
                     if (currentGroup != null && currentGroup.type == Group.RECENT) reopenCurrentGroup();
                 });
 
@@ -1041,13 +1024,6 @@ public class MainActivity extends Activity {
                         openGroup(g);
                     }
                 });
-
-        final View[] langRow = {null};
-        action("Broadcast language", () -> I18n.t("Only show and pick TV channels or radio stations in this language"),
-                () -> broadcastLangLabel(setting("broadcastLang", "any")) + "  ›",
-                () -> showBroadcastLanguages(langRow[0], false, false), () -> { })
-                .choices(() -> broadcastLanguages(false, false), () -> setting("broadcastLang", "any"), this::setBroadcastLanguage);
-        langRow[0] = actionRow;
 
         header("Playback");
         subheader("Watching");
@@ -1083,7 +1059,7 @@ public class MainActivity extends Activity {
         final View[] syncRow = {null};
         action("Sync with another TV", () -> I18n.t("Copy your setup to or from another TV on your home network"),
                 () -> "›", () -> {
-                    freeScreenFor(syncRow[0]); // when it's opened from the website
+                    freeScreenFor(syncRow[0]);
                     showSync(syncRow[0]);
                 }, () -> { }).onTv(() -> true);
         syncRow[0] = actionRow;
@@ -2314,28 +2290,24 @@ public class MainActivity extends Activity {
         listPickerNote = I18n.t("Looking for other TVs…");
         showListPicker("📺  " + I18n.t("Sync with another TV"), items, 0, "", val -> { }, row);
         final int serial = listPickerSerial;
-        List<String> recent = stringList(statePrefs.getString("syncRecent", null));
         runBg(() -> {
-            String self = BackupServer.localIp();
-            List<TvSync.Peer> found = TvSync.scan(self, recent, BackupServer.DEFAULT_PORT);
+            List<TvSync.Peer> found = syncHost.findTvs();
+            boolean online = BackupServer.localIp() != null;
             postUi(() -> {
                 if (!listPickerShowing() || serial != listPickerSerial) return; // closed in the meantime
-                showSyncPeers(found, self != null, row);
+                showSyncPeers(found, online, row);
             });
         });
     }
 
     private void showSyncPeers(List<TvSync.Peer> found, boolean online, View row) {
         List<String[]> items = new ArrayList<>();
-        JSONArray recent = new JSONArray();
         for (int i = 0; i < found.size(); i++) {
             TvSync.Peer p = found.get(i);
-            recent.put(p.ip);
             items.add(new String[]{String.valueOf(i), "📺  " + p.name
                     + (p.model.isEmpty() || p.model.equals(p.name) ? "" : "  ·  " + p.model)
                     + "  ·  📁 " + p.groups + "  ·  " + p.ip, ""});
         }
-        if (!found.isEmpty()) statePrefs.edit().putString("syncRecent", recent.toString()).apply();
         items.add(new String[]{"again", "🔄  " + I18n.t("Scan again"), ""});
         listPickerNote = found.isEmpty()
                 ? I18n.t(online ? "No other TVs found" : "Not connected to a network") + "\n"
@@ -2360,6 +2332,10 @@ public class MainActivity extends Activity {
     }
 
     private void startSync(TvSync.Peer peer, boolean send, View row) {
+        if (syncCall != null || (backupServer != null && backupServer.copying())) {
+            toast(I18n.f("%s is busy. Try again in a minute.", deviceName()));
+            return;
+        }
         recordPlayTime();
         stats.save();
         TvSync.Call call = new TvSync.Call();
@@ -2466,7 +2442,7 @@ public class MainActivity extends Activity {
         public String library() throws IOException {
             JSONArray sections = onUi(() -> {
                 JSONArray result = new JSONArray();
-                int limit = settingInt("recentCount", 10);
+                int limit = recentLimit();
                 for (boolean radio : new boolean[]{false, true}) {
                     String mode = radio ? "Radio" : "TV";
                     if (limit > 0) result.put(collection(mode, "Recent", recents.list(radio, limit)));
@@ -2570,6 +2546,26 @@ public class MainActivity extends Activity {
         @Override public String model() { return Build.MODEL; }
 
         @Override public String version() { return installedVersion(); }
+
+        @Override public List<TvSync.Peer> findTvs() {
+            List<String> recent = stringList(statePrefs.getString("syncRecent", null));
+            List<TvSync.Peer> found = TvSync.scan(BackupServer.localIp(), recent, BackupServer.DEFAULT_PORT);
+            if (!found.isEmpty()) {
+                JSONArray addresses = new JSONArray();
+                for (TvSync.Peer p : found) addresses.put(p.ip);
+                statePrefs.edit().putString("syncRecent", addresses.toString()).apply();
+            }
+            return found;
+        }
+
+        @Override public boolean prepareCopy() throws IOException {
+            return site.onUi(() -> {
+                if (stopped || syncCall != null || syncQuestionShowing()) return false;
+                recordPlayTime();
+                stats.save();
+                return true;
+            });
+        }
 
         @Override public void ask(TvSync.Question q) { postUi(() -> showSyncQuestion(q)); }
 
@@ -3152,25 +3148,19 @@ public class MainActivity extends Activity {
 
     /** Opens the globe from Stats, with every country you've tuned in to highlighted. */
     private void showExploredGlobe() {
-        java.util.Set<String> codes = new java.util.HashSet<>();
         List<Map.Entry<String, Long>> list = stats.countriesBy(statsRecap ? year() : 0, 0);
-        for (Map.Entry<String, Long> c : list) {
-            String code = c.getKey().toUpperCase(Locale.ROOT);
-            codes.add(code.equals("UK") ? "GB" : code);
-        }
-        if (codes.isEmpty()) return;
+        if (list.isEmpty()) return;
         globeFromStats = true;
-        globe.setHighlighted(codes);
-        globeHeading.setText(I18n.upper("Countries you've tuned in to") + "  ·  " + codes.size());
+        globe.setRanking(list);
+        globeHeading.setText(I18n.upper("Countries you've tuned in to") + "  ·  " + list.size());
         statsOverlay.setVisibility(View.GONE);
-        String first = list.get(0).getKey().toUpperCase(Locale.ROOT);
-        showGlobe(first.equals("UK") ? "GB" : first);
+        showGlobe(list.get(0).getKey());
     }
 
     /** Clears the Stats highlight from the globe; back to Stats unless a country was opened. */
     private void leaveExploredGlobe(boolean backToStats) {
         globeFromStats = false;
-        globe.setHighlighted(null);
+        globe.setRanking(java.util.Collections.emptyList());
         globeHeading.setText(I18n.upper("Pick a country"));
         if (backToStats) {
             statsOverlay.setVisibility(View.VISIBLE);
@@ -3230,7 +3220,10 @@ public class MainActivity extends Activity {
             TvRepository.Data d = tv.data();
             int n = g == null ? 0 : radioMode || d == null ? countOf(g, radioMode)
                     : countWith(d, false, g.id, categoryFor(g.id, browseCategory));
-            globeMeta.setText(n > 0 ? I18n.count(n, radioMode) : "");
+            String count = n > 0 ? I18n.count(n, radioMode) : "";
+            int rank = globe.rank(c.code);
+            String time = rank > 0 ? "#" + rank + "  ·  " + duration(globe.timeAt(rank)) : "";
+            globeMeta.setText(time.isEmpty() ? count : count.isEmpty() ? time : time + "  ·  " + count);
         });
         root.addView(globeOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
     }
@@ -3276,7 +3269,7 @@ public class MainActivity extends Activity {
         if (fullscreen) return;
         Map<String, Group> byCode = new HashMap<>();
         TvRepository.Data tvData = tv.data();
-        for (Group g : radioMode ? groups : tvData != null ? tvData.countries : new ArrayList<Group>()) {
+        for (Group g : radioMode ? radioCountries : tvData != null ? tvData.countries : new ArrayList<Group>()) {
             if (g.type != Group.COUNTRY) continue;
             byCode.put(g.id.equalsIgnoreCase("UK") ? "GB" : g.id.toUpperCase(Locale.ROOT), g);
         }
@@ -3290,7 +3283,7 @@ public class MainActivity extends Activity {
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(searchBox.getWindowToken(), 0);
         String start = startCode != null ? startCode
-                : currentGroup != null && currentGroup.type == Group.COUNTRY ? currentGroup.id
+                : radioMode && radioBrowse.country() != null ? radioBrowse.country()
                 : !radioMode && browseCountry != null ? browseCountry : deviceCountry();
         if (start.equalsIgnoreCase("UK")) start = "GB";
         globeOverlay.setVisibility(View.VISIBLE);
@@ -3478,15 +3471,7 @@ public class MainActivity extends Activity {
 
     private void buildTvGroups() {
         TvRepository.Data d = tv.data();
-        List<Group> g = new ArrayList<>();
-        g.add(new Group(Group.GROUPS, "fav", "📁  " + I18n.t("Groups"), 0));
-        g.add(new Group(Group.RECENT, "recent", "🕘  " + I18n.t("Recent"), 0));
-        g.add(new Group(Group.CUSTOM, "custom", "➕  " + I18n.t("My channels"), 0));
-        g.add(new Group(Group.SEARCH, "search", "🔍  " + I18n.t("Search & browse"), 0));
-        g.add(new Group(Group.GLOBE, "globe", "🌍  " + I18n.t("Globe"), 0));
-        g.add(new Group(Group.STATS, "stats", "📊  " + I18n.t("Stats"), 0));
-        g.add(new Group(Group.SETTINGS, "settings", "⚙  " + I18n.t("Settings"), 0));
-        g.add(new Group(Group.REFRESH, "refresh", "↻  " + I18n.t("Refresh channel list"), 0));
+        List<Group> g = Group.menu(false);
         if (d != null && browseCountry == null && !statePrefs.contains("browseCountry")) {
             String country = deviceCountry();
             if (country.equals("GB")) country = "UK";
@@ -3501,8 +3486,8 @@ public class MainActivity extends Activity {
             setRadioGroups(countries);
             return;
         }
-        setGroups(new ArrayList<>(), null, false);
-        loadToken++;
+        setGroups(Group.menu(true), null, false);
+        int request = ++loadToken;
         setChannels(I18n.t("Radio"), new ArrayList<>(), I18n.t("Loading radio stations…"));
         runBg(() -> {
             List<Group> result;
@@ -3514,28 +3499,24 @@ public class MainActivity extends Activity {
             }
             final List<Group> fr = result;
             postUi(() -> {
-                if (radioMode) setRadioGroups(fr);
+                if (!radioMode) return;
+                if (request == loadToken) setRadioGroups(fr);
+                else if (!fr.isEmpty()) {
+                    radioCountries = fr;
+                    if (currentGroup != null && currentGroup.type == Group.SEARCH) fillRecentSearches("");
+                }
             });
         });
     }
 
     private void setRadioGroups(List<Group> countries) {
-        List<Group> g = new ArrayList<>();
-        g.add(new Group(Group.GROUPS, "fav", "📁  " + I18n.t("Groups"), 0));
-        g.add(new Group(Group.RECENT, "recent", "🕘  " + I18n.t("Recent"), 0));
-        g.add(new Group(Group.CUSTOM, "custom", "➕  " + I18n.t("My stations"), 0));
-        g.add(new Group(Group.SEARCH, "search", "🔍  " + I18n.t("Search"), 0));
-        g.add(new Group(Group.GLOBE, "globe", "🌍  " + I18n.t("Globe"), 0));
-        g.add(new Group(Group.POPULAR, "popular", "🔥  " + I18n.t("Popular worldwide"), 0));
-        g.add(new Group(Group.STATS, "stats", "📊  " + I18n.t("Stats"), 0));
-        g.add(new Group(Group.SETTINGS, "settings", "⚙  " + I18n.t("Settings"), 0));
-        if (!countries.isEmpty()) {
-            g.add(Group.header(I18n.upper("Radio stations by country")));
-            g.addAll(countries);
+        radioCountries = countries;
+        if (!statePrefs.contains("radioCountry") && leftOff != null && leftOff.optBoolean("radio")) {
+            for (Group g : countries) if (g.id.equals(leftOff.optString("list"))) radioBrowse.country(g.id);
         }
-        g.add(Group.header(" "));
-        g.add(new Group(Group.REFRESH, "refresh", "↻  " + I18n.t("Refresh stations"), 0));
-        setGroups(g, countries.isEmpty() ? "popular" : deviceCountry(), true);
+        if (!countries.isEmpty() && radioBrowse.country() != null && radioCountry() == null) radioBrowse.country(null);
+        List<Group> g = Group.menu(true);
+        setGroups(g, "search", true);
     }
 
     private String deviceCountry() {
@@ -3543,7 +3524,7 @@ public class MainActivity extends Activity {
         return c == null ? "" : c.toUpperCase(Locale.US);
     }
 
-    /** Replaces the left menu and opens the preferred entry (a country code or special id). */
+    /** Replaces the left menu and opens the preferred entry. */
     private void setGroups(List<Group> list, String preferredId, boolean open) {
         browsePositions.clear();
         groups = list;
@@ -3564,7 +3545,6 @@ public class MainActivity extends Activity {
         }
         int idx = -1;
         for (int i = 0; i < list.size(); i++) if (list.get(i).id.equals(preferredId)) { idx = i; break; }
-        if (idx < 0) for (int i = 0; i < list.size(); i++) if (list.get(i).type == Group.COUNTRY) { idx = i; break; }
         if (idx < 0) idx = 0;
         leftList.setSelection(idx);
         openGroup(list.get(idx));
@@ -3586,7 +3566,7 @@ public class MainActivity extends Activity {
         currentGroup = g;
         int pos = groups.indexOf(g);
         if (pos >= 0) leftList.setItemChecked(pos, true);
-        for (int i = 0; i < TAB_COUNTRIES; i++) browseTabs.getChildAt(i).setSelected(groupOfTab(i) == g.type);
+        for (int i = 0; i < TAB_RANDOM; i++) browseTabs.getChildAt(i).setSelected(groupOfTab(i) == g.type);
         // Hiding a focused view lets Android pick any focusable (often the 🔍 button), so hand focus over first.
         boolean filters = g.type == Group.SEARCH || g.type == Group.GROUPS;
         if (g.type != Group.SEARCH && searchBox.hasFocus() || !filters && isInside(getCurrentFocus(), browseBar)) focusLeft();
@@ -3602,7 +3582,7 @@ public class MainActivity extends Activity {
                 break;
             }
             case Group.RECENT:
-                setChannels("🕘  " + I18n.t("Recent"), recents.list(radioMode, settingInt("recentCount", 10)), nothingRecent(radioMode));
+                setChannels("🕘  " + I18n.t("Recent"), recents.list(radioMode, recentLimit()), nothingRecent(radioMode));
                 break;
             case Group.GROUPS:
                 showGroupPage();
@@ -3610,22 +3590,6 @@ public class MainActivity extends Activity {
             case Group.SEARCH:
                 runSearch(searchBox.getText().toString());
                 break;
-            case Group.POPULAR:
-                loadAsync(token, g.label, () -> radio.popular(), I18n.t("No stations found."));
-                break;
-            case Group.COUNTRY:
-                if (radioMode) {
-                    loadPaged(token, g.label, null, l -> radio.byCountry(g.id, l), I18n.t("No stations found."));
-                } else {
-                    TvRepository.Data d = tv.data();
-                    setChannels(g.label, d != null ? d.byCountry.get(g.id) : null, nothingHere);
-                }
-                break;
-            case Group.CATEGORY: {
-                TvRepository.Data d = tv.data();
-                setChannels(g.label, d != null ? d.byCategory.get(g.id) : null, nothingHere);
-                break;
-            }
             default:
                 break;
         }
@@ -3693,7 +3657,7 @@ public class MainActivity extends Activity {
     }
 
     private String nothingRecent(boolean radioList) {
-        if (settingInt("recentCount", 10) == 0) {
+        if (recentLimit() == 0) {
             return I18n.f("Recent is off.\nTurn it on in %s.", "⚙ " + I18n.t("Settings") + " → " + I18n.t("Browsing") + " → " + I18n.t("Recently played"));
         }
         return I18n.t(radioList ? "Nothing here yet.\nStations you listen to show up here." : "Nothing here yet.\nChannels you watch show up here.");
@@ -3703,30 +3667,6 @@ public class MainActivity extends Activity {
         return I18n.t(group == null
                 ? radioList ? "No groups yet.\nHold OK on a station to add it to one." : "No groups yet.\nHold OK on a channel to add it to one."
                 : radioList ? "This group is empty.\nHold OK on a station to add it to a group." : "This group is empty.\nHold OK on a channel to add it to a group.");
-    }
-
-    private void loadAsync(int token, String title, Callable<List<Channel>> job, String emptyMessage) {
-        loadAsync(token, title, null, job, emptyMessage);
-    }
-
-    /** @param countries country rows to show above the channels (search results), or null */
-    private void loadAsync(int token, String title, List<Group> countries, Callable<List<Channel>> job, String emptyMessage) {
-        setResults(title, countries, new ArrayList<>(), I18n.t("Loading…"));
-        runBg(() -> {
-            List<Channel> result;
-            String err = null;
-            try {
-                result = job.call();
-            } catch (Exception e) {
-                result = new ArrayList<>();
-                err = I18n.t("Couldn't load this list.\nCheck the internet connection and try again.");
-            }
-            final List<Channel> fr = result;
-            final String fe = err;
-            postUi(() -> {
-                if (token == loadToken) setResults(title, countries, fr, fe != null ? fe : emptyMessage);
-            });
-        });
     }
 
     private void runSearch(String query) {
@@ -3739,25 +3679,11 @@ public class MainActivity extends Activity {
         }
         setChipRowVisible(browseCountryRow, false);
         setChipRowVisible(browseCategoryRow, false);
-        if (q.isEmpty()) {
-            setChannels("🔍  " + I18n.t("Search"), new ArrayList<>(), I18n.t(radioMode
-                    ? "Type a station or country name, then press Search."
-                    : "Type part of a channel or country name."));
-            return;
-        }
-        String title = "🔍  “" + q + "”";
-        List<Group> countries = matchCountries(q);
-        if (radioMode) {
-            loadPaged(token, title, countries, l -> radio.search(q, l), I18n.f("No stations match “%s”.", q));
-            return;
-        }
-        TvRepository.Data d = tv.data();
-        List<Channel> out = new ArrayList<>();
-        if (d != null) {
-            String nq = norm(q);
-            for (Channel c : d.all) if (c.searchName().contains(nq)) out.add(c);
-        }
-        setResults(title, countries, out, I18n.f("No channels or countries match “%s”.", q));
+        RadioBrowse.Query stations = radioBrowse.query(q, broadcastLang());
+        Group country = radioCountry();
+        String title = !q.isEmpty() ? "🔍  “" + q + "”" : country != null ? country.label : "🔥  " + I18n.t("Popular worldwide");
+        loadPaged(token, title, matchCountries(q), stations, q.isEmpty() ? I18n.t("No stations found.")
+                : I18n.f("No stations match “%s”.", q));
     }
 
     // ------------------------------------------------------------------ search & browse (TV)
@@ -3893,12 +3819,6 @@ public class MainActivity extends Activity {
         return n != null ? n : broadcastLang().equals("any") ? g.count : 0;
     }
 
-    private void rememberRadioCount() {
-        if (!radioMode || currentGroup == null || currentGroup.type != Group.COUNTRY || countryAll == null) return;
-        radioCounts.put(radioCountKey(currentGroup.id), countryAll.size());
-        groupAdapter.notifyDataSetChanged();
-    }
-
     private static String browseCountryLabel(TvRepository.Data d, String code) {
         for (Group g : d.countries) if (g.id.equals(code)) return g.label;
         return code;
@@ -3929,10 +3849,11 @@ public class MainActivity extends Activity {
 
     /** Where ↑ from the results lands: the filter that is set, else the first drop-down, else the search box. */
     private View browseFilterTarget() {
-        View chip = selectedChip(browseCountryRow);
+        View chip = null;
         for (LinearLayout row : new LinearLayout[]{browseCountryRow, recentSearchRow}) {
             if (chip == null && ((View) row.getParent()).getVisibility() == View.VISIBLE && row.getChildCount() > 0) {
-                chip = row.getChildAt(0);
+                chip = selectedChip(row);
+                if (chip == null) chip = row.getChildAt(0);
             }
         }
         return chip != null ? chip : searchBox;
@@ -4008,7 +3929,6 @@ public class MainActivity extends Activity {
             chips[1] = browseChip(row, "category",
                     "🏷  " + (category == null ? I18n.t("All categories") : categoryLabel(category)) + "  ▾",
                     category != null, () -> showBrowseCategories(chips[1], found, pop));
-            // On the main page this is Settings → Broadcast language, so the two always agree.
             chips[2] = browseChip(row, "lang",
                     "🗣  " + (lang.equals("any") ? I18n.t("All languages") : broadcastLangName(lang)) + "  ▾",
                     !lang.equals("any"), () -> showBroadcastLanguages(chips[2], true, pop));
@@ -4023,10 +3943,10 @@ public class MainActivity extends Activity {
         if (pop) {
             pickCountry = pickCategory = null;
             pickLang = "any";
+            savePickerFilters();
             refreshSplitPickerList();
         } else {
             browseCountry = browseCategory = null;
-            // The language filter is Settings → Broadcast language: clearing it there too keeps them in step.
             prefs.edit().putString("set_broadcastLang", "any").apply();
             saveBrowse();
             runSearch(searchBox.getText().toString());
@@ -4170,6 +4090,18 @@ public class MainActivity extends Activity {
         pendingSearch = null;
     }
 
+    private boolean pickerFiltersChanged;
+
+    private void savePickerFilters() {
+        if (!splitPickerRadio) {
+            browseCountry = pickCountry;
+            browseCategory = pickCategory;
+            saveBrowse();
+        }
+        prefs.edit().putString("set_broadcastLang", pickLang).apply();
+        pickerFiltersChanged = true;
+    }
+
     private void saveBrowse() {
         statePrefs.edit().putString("browseCountry", browseCountry == null ? "" : browseCountry)
                 .putString("browseCategory", browseCategory == null ? "-" : browseCategory).apply();
@@ -4228,11 +4160,76 @@ public class MainActivity extends Activity {
 
     private void fillRecentSearches(String q) {
         // TV keeps its recent searches in the filter row (a drop-down there); radio has a row of its own.
-        boolean show = radioMode && !recentSearches(false).isEmpty();
+        boolean show = radioMode;
         if (!show && recentSearchRow.findFocus() != null) searchBox.requestFocus();
         setChipRowVisible(recentSearchRow, show);
         if (!show) return;
-        rebuildChips(recentSearchRow, () -> addRecentSearchesChip(recentSearchRow, false));
+        radioFilterChips(recentSearchRow, false);
+    }
+
+    private Group radioCountry() {
+        for (Group g : radioCountries) if (g.id.equals(radioBrowse.country())) return g;
+        return null;
+    }
+
+    private void changeRadioFilter(boolean pop) {
+        if (pop) {
+            pickerFiltersChanged = true;
+            refreshSplitPickerList();
+        } else runSearch(searchBox.getText().toString());
+    }
+
+    private void radioFilterChips(LinearLayout row, boolean pop) {
+        rebuildChips(row, () -> {
+            String lang = filterLang(pop), genre = radioBrowse.genre();
+            Group country = radioCountry();
+            View[] chips = new View[3];
+            chips[0] = browseChip(row, "country", (country == null ? "🌍  " + I18n.t("All countries") : country.label)
+                    + "  ▾", country != null, () -> showRadioCountries(chips[0], pop));
+            chips[1] = browseChip(row, "category", "🏷  " + (genre == null ? I18n.t("All categories") : categoryLabel(genre))
+                    + "  ▾", genre != null, () -> showRadioGenres(chips[1], pop));
+            chips[2] = browseChip(row, "lang", "🗣  " + (lang.equals("any") ? I18n.t("All languages")
+                    : broadcastLangName(lang)) + "  ▾", !lang.equals("any"),
+                    () -> showBroadcastLanguages(chips[2], false, pop));
+            if (country != null || genre != null || !lang.equals("any")) {
+                browseChip(row, "clear", "✕  " + I18n.t("Clear filters"), false, () -> {
+                    radioBrowse.clear();
+                    if (pop) pickLang = "any";
+                    prefs.edit().putString("set_broadcastLang", "any").apply();
+                    changeRadioFilter(pop);
+                });
+            }
+            addRecentSearchesChip(row, pop);
+        });
+    }
+
+    private void showRadioCountries(View chip, boolean pop) {
+        List<String[]> items = new ArrayList<>();
+        items.add(new String[]{"*", "🌍  " + I18n.t("All countries"), ""});
+        for (Group g : radioCountries) {
+            int count = countOf(g, true);
+            items.add(new String[]{g.id, g.label + (count > 0 ? "  ·  " + count : ""), countryName(g)});
+        }
+        String now = radioBrowse.country();
+        showListPicker("🌍  " + I18n.t("Country"), items, 1, now == null ? "*" : now, value -> {
+            radioBrowse.country(value.equals("*") ? null : value);
+            changeRadioFilter(pop);
+        }, chip);
+    }
+
+    private void showRadioGenres(View chip, boolean pop) {
+        List<String[]> items = new ArrayList<>();
+        for (String[] genre : RADIO_GENRES) {
+            String label = I18n.t(genre[1]);
+            items.add(new String[]{genre[0], label, label});
+        }
+        items.sort((a, b) -> I18n.compare(a[1], b[1]));
+        items.add(0, new String[]{"*", "🏷  " + I18n.t("All categories"), ""});
+        String now = radioBrowse.genre();
+        showListPicker("🏷  " + I18n.t("All categories"), items, 1, now == null ? "*" : now, value -> {
+            radioBrowse.genre(value.equals("*") ? null : value);
+            changeRadioFilter(pop);
+        }, chip);
     }
 
     /** Shows the recent searches again after one was added or removed. */
@@ -4278,8 +4275,8 @@ public class MainActivity extends Activity {
         String nq = norm(q);
         List<Group> out = new ArrayList<>();
         if (nq.isEmpty()) return out;
-        for (Group g : groups) {
-            if (g.type != Group.COUNTRY) continue;
+        for (Group g : radioCountries) {
+            if (g.id.equals(radioBrowse.country())) continue;
             // The shown (possibly translated) name, the English name, or the code all match.
             if (I18n.countryMatches(g.id, countryName(g), nq)) {
                 out.add(g);
@@ -4331,10 +4328,6 @@ public class MainActivity extends Activity {
         shown = list != null ? list : new ArrayList<>();
         resultsTitle = title;
         loadingMore = false;
-        filterKey = null;
-        boolean countryView = countries == null && currentGroup != null && currentGroup.type == Group.COUNTRY;
-        countryAll = countryView ? shown : null;
-        buildChips();
         int nc = shownCountries.size();
         updateTitle();
         emptyText.setText(emptyMessage);
@@ -4364,31 +4357,22 @@ public class MainActivity extends Activity {
 
     private void updateTitle() {
         String count = listCount(shownCountries, shown);
-        if (filterKey != null && countryAll != null) count = shown.size() + " / " + countryAll.size();
         if (loadingMore && !shown.isEmpty()) count += "  ·  " + I18n.t("loading more…");
         middleTitle.setText(resultsTitle);
         middleCount.setText(count);
     }
 
-    /** A radio query that delivers its stations page by page. */
-    private interface PagedJob {
-        List<Channel> run(RadioRepository.PageListener listener) throws Exception;
-    }
-
-    /**
-     * Like loadAsync, but shows the first page as soon as it arrives and appends the rest,
-     * so a country with thousands of stations is browsable within a second or two.
-     */
-    private void loadPaged(int token, String title, List<Group> countries, PagedJob job, String emptyMessage) {
+    /** Show radio pages as they arrive and retain the selected station across sorted merges. */
+    private void loadPaged(int token, String title, List<Group> countries, RadioBrowse.Query job, String emptyMessage) {
         setResults(title, countries, new ArrayList<>(), I18n.t("Loading…"));
         loadingMore = true;
         final boolean[] first = {true}; // touched only on the UI thread
         runBg(() -> {
             String err = null;
             try {
-                job.run(added -> {
+                job.load(radio, added -> {
                     if (token != loadToken) return false; // user moved on; stop downloading
-                    final List<Channel> page = new ArrayList<>(added);
+                    final List<Channel> page = added;
                     postUi(() -> {
                         if (token != loadToken) return;
                         if (first[0]) {
@@ -4403,14 +4387,7 @@ public class MainActivity extends Activity {
                             Channel keep = sel >= 0 && sel < shown.size() ? shown.get(sel) : null;
                             // Merge each page into the sorted list: re-sorting thousands of stations on
                             // every page froze the screen while a video was playing.
-                            if (countryAll != null && countryAll != shown) {
-                                addSorted(countryAll, filtered);
-                                List<Channel> inCategory = new ArrayList<>();
-                                for (Channel c : filtered) if (inCategory(c, filterKey)) inCategory.add(c);
-                                addSorted(shown, inCategory);
-                            } else {
-                                addSorted(shown, filtered);
-                            }
+                            addSorted(shown, filtered);
                             if (sortableGroup()) {
                                 int idx = keep != null ? shown.indexOf(keep) : -1;
                                 if (idx >= 0) channelList.setSelection(idx + shownCountries.size());
@@ -4418,9 +4395,6 @@ public class MainActivity extends Activity {
                             channelList.clearChoices();
                             int curIdx = indexOf(shown, current());
                             if (curIdx >= 0) channelList.setItemChecked(curIdx + shownCountries.size(), true);
-                            if (countryAll != null && chipRow.getChildCount() > 0) {
-                                ((TextView) chipRow.getChildAt(0)).setText(I18n.t("All") + "  " + countryAll.size());
-                            }
                             channelAdapter.notifyDataSetChanged();
                             updateTitle();
                         }
@@ -4439,8 +4413,9 @@ public class MainActivity extends Activity {
                 } else {
                     loadingMore = false;
                     updateTitle();
-                    buildChips(); // counts are final now that every page is in
-                    if (fe == null) rememberRadioCount();
+                    if (fe == null && job.country != null && job.search.isEmpty() && job.genre == null) {
+                        radioCounts.put(radioCountKey(job.country), shown.size());
+                    }
                     if (fe != null) toast(I18n.t("Couldn't load the rest of this list"));
                 }
             });
@@ -4463,8 +4438,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The language channels and stations are shown in (Settings → Broadcast language, also the Language
-     * filter in Search & browse), as an ISO 639-1 code, or "any". "device" and "menu" follow the TV's
+     * The language filter in Search & browse, as an ISO 639-1 code, or "any". "device" and "menu" follow the TV's
      * language and WorldTV's menu language.
      */
     private String broadcastLang() {
@@ -4498,7 +4472,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The language list, shared by Settings and Search & browse so both always show the same choice.
+     * Language choices for both guides and their playback pickers.
      *
      * @param browse from Search & browse: counts the channels each language has in the country and category
      *               chosen there, and leaves out languages without any
@@ -4510,6 +4484,7 @@ public class MainActivity extends Activity {
             if (val.equals(value)) return;
             if (pop) {
                 pickLang = val;
+                savePickerFilters();
                 refreshSplitPickerList();
                 return;
             }
@@ -4519,13 +4494,12 @@ public class MainActivity extends Activity {
 
     private void setBroadcastLanguage(String val) {
         prefs.edit().putString("set_broadcastLang", val).apply();
-        refreshSettingsRows();
         reopenCurrentGroup();
     }
 
     /** {value, label, name}: any, the TV's, the menu's, then every language. */
     private List<String[]> broadcastLanguages(boolean browse, boolean pop) {
-        TvRepository.Data d = tv.data();
+        TvRepository.Data d = browse ? tv.data() : null;
         Map<String, Integer> counts = new HashMap<>();
         int total = 0;
         if (d != null) {
@@ -4575,13 +4549,6 @@ public class MainActivity extends Activity {
         openGroup(g);
     }
 
-    private static List<Channel> filterByLanguage(List<Channel> list, String iso2) {
-        if (list == null || iso2 == null || iso2.equals("any")) return list;
-        List<Channel> out = new ArrayList<>();
-        for (Channel c : list) if (c.hasLanguage(iso2)) out.add(c);
-        return out;
-    }
-
     private boolean inCategory(Channel c, String key) {
         if (key == null) return true;
         if (c.radio) return RadioGenres.matches(c.genreMask, key);
@@ -4604,113 +4571,6 @@ public class MainActivity extends Activity {
         return key.substring(0, 1).toUpperCase(Locale.ROOT) + key.substring(1);
     }
 
-    /** Rebuilds the category chips for the current country, keeping focus on the same chip. */
-    private void buildChips() {
-        String focusedKey = null;
-        boolean chipFocused = false;
-        for (int i = 0; i < chipRow.getChildCount(); i++) {
-            View v = chipRow.getChildAt(i);
-            if (v.hasFocus()) {
-                chipFocused = true;
-                focusedKey = (String) v.getTag();
-            }
-        }
-        chipRow.removeAllViews();
-        if (countryAll == null || countryAll.isEmpty()) {
-            chipScroll.setVisibility(View.GONE);
-            return;
-        }
-        Map<String, Integer> counts = new HashMap<>();
-        int[] genres = new int[RADIO_GENRES.length];
-        int other = 0;
-        for (Channel c : countryAll) {
-            if (c.radio) {
-                if (c.genreMask == 0) other++;
-                for (int mask = c.genreMask; mask != 0; mask &= mask - 1) {
-                    genres[Integer.numberOfTrailingZeros(mask)]++;
-                }
-            } else {
-                boolean found = false;
-                for (String id : c.categories) {
-                    if (id == null || id.isEmpty()) continue;
-                    counts.merge(id, 1, Integer::sum);
-                    found = true;
-                }
-                if (!found) other++;
-            }
-        }
-        for (int i = 0; i < genres.length; i++) {
-            if (genres[i] > 0) counts.put(RADIO_GENRES[i][0], genres[i]);
-        }
-        if (other > 0) counts.put("", other);
-        List<Map.Entry<String, Integer>> cats = new ArrayList<>(counts.entrySet());
-        // Alphabetical by name, with "Other" always last.
-        Collections.sort(cats, (a, b) -> a.getKey().isEmpty() != b.getKey().isEmpty()
-                ? (a.getKey().isEmpty() ? 1 : -1)
-                : I18n.compare(categoryLabel(a.getKey()), categoryLabel(b.getKey())));
-        if (radioMode) { // skip genres with only a couple of stations
-            List<Map.Entry<String, Integer>> top = new ArrayList<>();
-            for (Map.Entry<String, Integer> e : cats) {
-                if (!e.getKey().isEmpty() && e.getValue() >= 3) top.add(e);
-            }
-            cats = top;
-        }
-        if (cats.size() < 2 && filterKey == null) { // nothing to choose between
-            chipScroll.setVisibility(View.GONE);
-            return;
-        }
-        chipRow.addView(chip(null, I18n.t("All") + "  " + countryAll.size()));
-        for (Map.Entry<String, Integer> e : cats) chipRow.addView(chip(e.getKey(), categoryLabel(e.getKey()) + "  " + e.getValue()));
-        chipScroll.setVisibility(View.VISIBLE);
-        if (chipFocused) {
-            for (int i = 0; i < chipRow.getChildCount(); i++) {
-                Object tag = chipRow.getChildAt(i).getTag();
-                if (tag == null ? focusedKey == null : tag.equals(focusedKey)) chipRow.getChildAt(i).requestFocus();
-            }
-        }
-    }
-
-    private TextView chip(String key, String label) {
-        TextView b = text(14, TEXT, true);
-        b.setText(label);
-        b.setTag(key);
-        b.setSingleLine(true);
-        b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(14), dp(7), dp(14), dp(7));
-        b.setFocusable(true);
-        b.setClickable(true);
-        stylePill(b);
-        b.setSelected(key == null ? filterKey == null : key.equals(filterKey));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        lp.rightMargin = dp(8);
-        b.setLayoutParams(lp);
-        b.setOnClickListener(v -> applyFilter(key));
-        return b;
-    }
-
-    /** Narrows the country's list to one category (null shows everything). */
-    private void applyFilter(String key) {
-        if (countryAll == null) return;
-        filterKey = key;
-        if (key == null) {
-            shown = countryAll;
-        } else {
-            List<Channel> f = new ArrayList<>();
-            for (Channel c : countryAll) if (inCategory(c, key)) f.add(c);
-            shown = f;
-        }
-        for (int i = 0; i < chipRow.getChildCount(); i++) {
-            Object tag = chipRow.getChildAt(i).getTag();
-            chipRow.getChildAt(i).setSelected(tag == null ? key == null : tag.equals(key));
-        }
-        channelAdapter.notifyDataSetChanged();
-        channelList.clearChoices();
-        int idx = indexOf(shown, current());
-        if (idx >= 0) channelList.setItemChecked(idx, true);
-        channelList.setSelection(Math.max(0, idx));
-        updateTitle();
-    }
-
     /** Into Search & browse without the keyboard: the results first, else the chips, else the box. */
     private void enterBrowse() {
         if (channelAdapter.getCount() > 0) {
@@ -4718,10 +4578,10 @@ public class MainActivity extends Activity {
             return;
         }
         View chip = selectedChip(browseCountryRow);
-        if (chip != null) chip.requestFocus();
-        else if (radioMode) searchBox.requestFocus();
+        if (radioMode) browseFilterTarget().requestFocus();
+        else if (chip != null) chip.requestFocus();
         else focusLeft();
-        if (radioMode && channelAdapter.getCount() == 0 && !searchBox.getText().toString().trim().isEmpty()) {
+        if (radioMode && channelAdapter.getCount() == 0 && loadingMore) {
             focusChannelsWhenLoaded = true; // radio results arrive later
         }
     }
@@ -4761,33 +4621,15 @@ public class MainActivity extends Activity {
         }, 150);
     }
 
-    /** Opens a country picked from search results, as if it had been chosen in the left menu. */
+    /** Search results and the globe feed the same country drop-down. */
     private void openCountry(Group g) {
         if (!radioMode) {
             chooseBrowseCountry(g.id, true);
             return;
         }
-        int idx = groups.indexOf(g);
-        if (idx < 0) return; // menu was rebuilt since the search ran
-        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (imm != null) imm.hideSoftInputFromWindow(searchBox.getWindowToken(), 0);
-        leftList.setSelection(idx);
-        focusChannelsWhenLoaded = true; // radio countries load in the background
-        openGroup(g);
-        if (!shown.isEmpty()) {
-            focusChannelsWhenLoaded = false;
-            channelList.requestFocus();
-            channelList.setSelection(Math.max(0, indexOf(shown, current())));
-            // The keyboard closing can shuffle focus after this returns; claim it again once settled.
-            final Group opened = g;
-            channelList.postDelayed(() -> {
-                if (currentGroup == opened && !fullscreen && !shown.isEmpty() && !channelList.hasFocus()) {
-                    channelList.requestFocus();
-                }
-            }, 300);
-        } else {
-            focusLeft(); // stays here until the station list arrives
-        }
+        radioBrowse.country(g.id);
+        focusChannelsWhenLoaded = true;
+        openBrowse(true);
     }
 
     private static int indexOf(List<Channel> list, Channel c) {
@@ -5644,6 +5486,10 @@ public class MainActivity extends Activity {
         Pane p = active();
         p.screenChanged();
         browse.setVisibility(View.VISIBLE);
+        if (pickerFiltersChanged) {
+            pickerFiltersChanged = false;
+            if (currentGroup != null && currentGroup.type == Group.SEARCH) reopenCurrentGroup();
+        }
         layoutPlayer();
         if (p.playlist == shown && p.playIndex >= 0 && p.playIndex < shown.size()) {
             channelList.setItemChecked(p.playIndex + shownCountries.size(), true);
@@ -6196,12 +6042,8 @@ public class MainActivity extends Activity {
         if (splitPickerShowing()) splitPickerMenuRow = row;
     }
 
-    /** BACK in the picker: out of a country, to the options it was opened from, or to the video. */
+    /** Back returns to the options that opened the picker, or to the video. */
     private void backFromSplitPicker() {
-        if (splitPickerCountry != null) {
-            leavePickerFolder();
-            return;
-        }
         int row = splitPickerMenuRow;
         hideSplitPicker();
         if (row < 0) return;
@@ -6733,7 +6575,7 @@ public class MainActivity extends Activity {
                         random.cancel();
                         zapDirection = zapSkips = 0;
                         // Only channels that actually played; an open Recent list isn't reshuffled under you.
-                        if (settingInt("recentCount", 10) > 0) recents.add(channel);
+                        if (recentLimit() > 0) recents.add(channel);
                     }
                     if (this == active()) updateRadioStage();
                     break;
@@ -7225,7 +7067,8 @@ public class MainActivity extends Activity {
     private void playRandomFromPicker() {
         List<Channel> pool = new ArrayList<>(splitPickerChannels);
         if (splitPickerRadio) {
-            boolean searched = splitPickerTab != TAB_BROWSE || !splitPickerSearch.getText().toString().trim().isEmpty();
+            boolean searched = radioBrowse.country() != null || radioBrowse.genre() != null
+                    || splitPickerTab != TAB_BROWSE || !splitPickerSearch.getText().toString().trim().isEmpty();
             hideSplitPicker();
             if (searched) playRandom(pool);
             else playRandomStation(pool);
@@ -7248,7 +7091,7 @@ public class MainActivity extends Activity {
     }
 
     // The tabs above Search & browse and in the channel pop-up.
-    private static final int TAB_BROWSE = 0, TAB_GROUPS = 1, TAB_RECENT = 2, TAB_COUNTRIES = 3, TAB_RANDOM = 4;
+    private static final int TAB_BROWSE = 0, TAB_GROUPS = 1, TAB_RECENT = 2, TAB_RANDOM = 3;
 
     private LinearLayout tabRow(LinearLayout parent, java.util.function.IntConsumer onTab) {
         HorizontalScrollView scroll = new HorizontalScrollView(this);
@@ -7258,7 +7101,6 @@ public class MainActivity extends Activity {
                 "🔍 " + I18n.t("Search & browse"),
                 "📁 " + I18n.t("Groups"),
                 "🕘 " + I18n.t("Recent"),
-                "🌍 " + I18n.t("By country"), // radio, in the pop-up
                 "🎲 " + I18n.t("Random"),
         };
         for (int i = 0; i < labels.length; i++) {
@@ -7311,7 +7153,7 @@ public class MainActivity extends Activity {
         if (tab == TAB_RANDOM) {
             boolean searched = currentGroup == null || currentGroup.type != Group.SEARCH
                     || !searchBox.getText().toString().trim().isEmpty();
-            if (radioMode && !searched) playRandomStation(shown);
+            if (radioMode && !searched && radioBrowse.country() == null && radioBrowse.genre() == null) playRandomStation(shown);
             else playRandom(shown);
         } else if (channelAdapter.getCount() > 0) {
             channelList.requestFocus();
@@ -7332,7 +7174,7 @@ public class MainActivity extends Activity {
         switch (k) {
             case KeyEvent.KEYCODE_DPAD_UP:
                 if (inTabs) return true;
-                if (f != searchBox && !isInside(f, chipRow) && searchBox.getVisibility() == View.VISIBLE) return false;
+                if (f != searchBox && searchBox.getVisibility() == View.VISIBLE) return false;
                 if (down) browseTabTarget().requestFocus();
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
@@ -7340,7 +7182,7 @@ public class MainActivity extends Activity {
                 if (down) {
                     View to = inTabs && searchBox.getVisibility() == View.VISIBLE ? searchBox
                             : f == searchBox || browseBar.getVisibility() == View.VISIBLE ? browseFilterTarget()
-                            : chipScroll.getVisibility() == View.VISIBLE ? selectedChip(chipRow) : null;
+                            : null;
                     if (to == null || to == f) to = channelAdapter.getCount() > 0 ? channelList : null;
                     if (to != null) to.requestFocus();
                 }
@@ -7465,23 +7307,15 @@ public class MainActivity extends Activity {
         splitPickerList.setAdapter(splitPickerAdapter);
         splitPickerList.setOnItemClickListener((parent, view, position, id) -> {
             if (position < 0) return;
-            // Rows from a search become the filter; the By country tab (radio) lists countries as folders.
-            if (position < splitPickerCountries.size() && splitPickerTab != 3) {
+            if (position < splitPickerCountries.size()) {
                 Group g = splitPickerCountries.get(position);
                 rememberSearch(g.type == Group.CATEGORY ? categoryLabel(g.id) : countryName(g), true);
-                if (g.type == Group.CATEGORY) choosePickerCategory(g.id, true);
+                if (splitPickerRadio) {
+                    radioBrowse.country(g.id);
+                    setPickerQuery("");
+                    changeRadioFilter(true);
+                } else if (g.type == Group.CATEGORY) choosePickerCategory(g.id, true);
                 else choosePickerCountry(g.id, true);
-                return;
-            }
-            if (position < splitPickerCountries.size()) {
-                splitPickerCountry = splitPickerCountries.get(position);
-                refreshSplitPickerList();
-                if (splitPickerAdapter.getCount() > 0) {
-                    splitPickerList.setSelection(0);
-                    splitPickerList.requestFocus();
-                } else {
-                    splitPickerTabs.getChildAt(splitPickerTab).requestFocus();
-                }
                 return;
             }
             int at = position - splitPickerCountries.size();
@@ -7518,8 +7352,6 @@ public class MainActivity extends Activity {
         splitPickerMenuRow = -1;
         Channel shownCh = current();
         splitPickerRadio = !adding && shownCh != null && shownCh.radio;
-        ((TextView) splitPickerTabs.getChildAt(0)).setText(splitPickerRadio ? "📋 " + I18n.t("List") : "🔍 " + I18n.t("Search & browse"));
-        splitPickerTabs.getChildAt(TAB_COUNTRIES).setVisibility(splitPickerRadio ? View.VISIBLE : View.GONE);
         // Starts with the country, category and language chosen in Search & browse.
         pickCountry = browseCountry;
         pickCategory = browseCategory;
@@ -7563,12 +7395,11 @@ public class MainActivity extends Activity {
 
     /** Fills the list for a tab without moving the highlight. */
     private void showSplitPickerTab(int tab) {
-        if (splitPickerShowing() && splitPickerCountry == null) {
+        if (splitPickerShowing()) {
             int at = splitPickerList.getSelectedItemPosition();
             if (at >= 0) pickerPositions.put(splitPickerTab, new ListCursor(splitPickerCountries, splitPickerChannels, at));
         }
         splitPickerTab = tab;
-        splitPickerCountry = null;
         for (int i = 0; i < splitPickerTabs.getChildCount(); i++) splitPickerTabs.getChildAt(i).setSelected(i == tab);
         refreshSplitPickerList();
         restorePickerPosition();
@@ -7580,13 +7411,10 @@ public class MainActivity extends Activity {
         splitPickerList.setSelection(previous == null ? 0 : previous.resolve(splitPickerCountries, splitPickerChannels));
     }
 
-    /** The tab ← or → goes to from this one, skipping hidden ones; Random (4) has no list of its own. */
+    /** Random has no list of its own. */
     private int nextSplitPickerTab(int from, boolean right, boolean withRandom) {
-        int n = withRandom ? 5 : 4, i = Math.min(from, n - 1);
-        do {
-            i = (i + (right ? 1 : n - 1)) % n;
-        } while (splitPickerTabs.getChildAt(i).getVisibility() != View.VISIBLE);
-        return i;
+        int n = withRandom ? TAB_RANDOM + 1 : TAB_RANDOM;
+        return (from + (right ? 1 : n - 1)) % n;
     }
 
     /** Typing in the pop-up starts empty, as in Search & browse; the last one stays in Recent searches. */
@@ -7629,6 +7457,7 @@ public class MainActivity extends Activity {
     }
 
     private void openPickerResults(boolean focusResults) {
+        savePickerFilters();
         if (focusResults) setPickerQuery("");
         refreshSplitPickerList();
         if (!focusResults) return;
@@ -7641,24 +7470,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void leavePickerFolder() {
-        Group folder = splitPickerCountry;
-        splitPickerCountry = null;
-        refreshSplitPickerList();
-        for (int i = 0; i < splitPickerCountries.size(); i++) {
-            if (splitPickerCountries.get(i).id.equals(folder.id)) {
-                splitPickerList.setSelection(i);
-                break;
-            }
-        }
-        splitPickerList.requestFocus();
-    }
-
     private void updatePickerTitle() {
         Channel ch = current();
         String playing = ch == null ? "" : "  ·  " + ch.name;
-        splitPickerTitle.setText(splitPickerCountry != null ? "📁  " + splitPickerCountry.label
-                : splitPickerRadio ? "📻  " + I18n.t("Change station") + playing
+        splitPickerTitle.setText(splitPickerRadio ? "📻  " + I18n.t("Change station") + playing
                 : "📺  " + (splitPickerAdding ? I18n.t("Add stream") : I18n.t("Change channel") + playing));
     }
 
@@ -7675,7 +7490,7 @@ public class MainActivity extends Activity {
         splitPickerChannels.clear();
         splitPickerCountries.clear();
         // Searching and filtering belong to the first tab; the others are plain lists.
-        boolean searching = splitPickerTab == 0;
+        boolean searching = splitPickerTab == TAB_BROWSE;
         splitPickerSearch.setVisibility(searching ? View.VISIBLE : View.GONE);
         String q = searching ? splitPickerSearch.getText().toString().trim() : "";
         final int load = ++splitPickerLoad;
@@ -7690,10 +7505,8 @@ public class MainActivity extends Activity {
             return;
         }
         if (splitPickerRadio) {
-            boolean recent = searching && !recentSearches(true).isEmpty();
-            if (!recent && splitPickerFilterRow.findFocus() != null) splitPickerSearch.requestFocus();
-            setChipRowVisible(splitPickerFilterRow, recent);
-            if (recent) rebuildChips(splitPickerFilterRow, () -> addRecentSearchesChip(splitPickerFilterRow, true));
+            setChipRowVisible(splitPickerFilterRow, searching);
+            if (searching) radioFilterChips(splitPickerFilterRow, true);
             refreshRadioPicker(q, load);
             return;
         }
@@ -7703,7 +7516,7 @@ public class MainActivity extends Activity {
         setChipRowVisible(splitPickerFilterRow, searching && d != null);
         if (!searching) {
             splitPickerEmpty.setText(nothingRecent(false));
-            splitPickerChannels.addAll(recents.list(false, settingInt("recentCount", 10)));
+            splitPickerChannels.addAll(recents.list(false, recentLimit()));
             leaveOutPlaying(splitPickerChannels);
         } else if (d == null) {
             splitPickerEmpty.setText(I18n.t("Loading…"));
@@ -7724,71 +7537,53 @@ public class MainActivity extends Activity {
      * load in the background; the global Broadcast language applies, as in the radio lists.
      */
     private void refreshRadioPicker(String q, int load) {
-        Channel ch = current();
         updatePickerTitle();
         String lang = broadcastLang();
-        if (splitPickerCountry != null || !q.isEmpty()) {
-            String code = splitPickerCountry == null ? null : splitPickerCountry.id;
+        if (splitPickerTab == TAB_BROWSE) {
+            RadioBrowse.Query query = radioBrowse.query(q, lang);
+            splitPickerCountries.addAll(matchCountries(q));
             splitPickerEmpty.setText(I18n.t("Loading…"));
             splitPickerAdapter.notifyDataSetChanged();
             runBg(() -> {
-                List<Channel> found;
+                RadioRepository.PageListener page = added -> {
+                    if (load != splitPickerLoad) return false;
+                    postUi(() -> {
+                        if (load != splitPickerLoad || !splitPickerShowing()) return;
+                        List<Channel> matches = filterChannels(added, true, lang, current());
+                        if (matches.isEmpty()) return;
+                        boolean first = splitPickerChannels.isEmpty();
+                        ListCursor cursor = new ListCursor(splitPickerCountries, splitPickerChannels,
+                                splitPickerList.getSelectedItemPosition());
+                        java.util.Comparator<Channel> order = displayOrder();
+                        if (order == null) splitPickerChannels.addAll(matches);
+                        else {
+                            List<Channel> sorted = new ArrayList<>(matches);
+                            sorted.sort(order);
+                            mergeSorted(splitPickerChannels, sorted, order);
+                        }
+                        splitPickerAdapter.notifyDataSetChanged();
+                        if (!first) splitPickerList.setSelection(cursor.resolve(splitPickerCountries, splitPickerChannels));
+                        else if (!splitPickerList.hasFocus()) restorePickerPosition();
+                        else {
+                            int index = indexOf(splitPickerChannels, current());
+                            if (index >= 0) splitPickerList.setSelection(index + splitPickerCountries.size());
+                        }
+                    });
+                    return true;
+                };
                 try {
-                    // Stop fetching pages once a newer search or another folder replaced this one.
-                    RadioRepository.PageListener still = added -> load == splitPickerLoad;
-                    found = code != null ? radio.byCountry(code, still) : radio.search(q, still);
-                } catch (IOException e) {
-                    found = new ArrayList<>();
+                    query.load(radio, page);
+                } catch (IOException ignored) {
+                    // Keep pages already shown if the directory becomes unavailable.
                 }
-                List<Channel> shownList = filterByLanguage(found, lang);
-                ui.post(() -> {
-                    if (load != splitPickerLoad || !splitPickerShowing()) return;
-                    splitPickerChannels.clear();
-                    splitPickerChannels.addAll(shownList);
-                    splitPickerEmpty.setText(I18n.t("No stations here."));
-                    splitPickerAdapter.notifyDataSetChanged();
-                    if (code == null && !splitPickerList.hasFocus()) restorePickerPosition();
-                    // A country opened from the list: go on to its stations once they're in.
-                    if (code != null && !shownList.isEmpty() && !splitPickerList.hasFocus()) {
-                        splitPickerList.setSelection(0);
-                        splitPickerList.requestFocus();
-                    }
+                postUi(() -> {
+                    if (load == splitPickerLoad && splitPickerShowing()) splitPickerEmpty.setText(I18n.t("No stations here."));
                 });
             });
             return;
         }
-        if (splitPickerTab == 0) {
-            for (Channel c : active().playlist) if (c.radio) splitPickerChannels.add(c);
-        } else if (splitPickerTab == 2) {
-            splitPickerChannels.addAll(recents.list(true, settingInt("recentCount", 10)));
-        } else if (splitPickerTab == 3) {
-            List<Group> cached = radio.cachedCountries();
-            if (cached != null) {
-                splitPickerCountries.addAll(cached);
-            } else {
-                splitPickerEmpty.setText(I18n.t("Loading…"));
-                runBg(() -> {
-                    List<Group> loaded;
-                    try {
-                        loaded = radio.countries();
-                    } catch (IOException e) {
-                        loaded = new ArrayList<>();
-                    }
-                    List<Group> result = loaded;
-                    ui.post(() -> {
-                        if (load != splitPickerLoad || !splitPickerShowing()) return;
-                        splitPickerCountries.clear();
-                        splitPickerCountries.addAll(result);
-                        splitPickerEmpty.setText(I18n.t("No stations here."));
-                        splitPickerAdapter.notifyDataSetChanged();
-                        restorePickerPosition();
-                    });
-                });
-            }
-        }
-        if (splitPickerChannels.isEmpty() && splitPickerCountries.isEmpty() && splitPickerTab != 3) {
-            splitPickerEmpty.setText(I18n.t("No stations here."));
-        }
+        splitPickerChannels.addAll(recents.list(true, recentLimit()));
+        splitPickerEmpty.setText(nothingRecent(true));
         splitPickerAdapter.notifyDataSetChanged();
     }
 
@@ -8036,7 +7831,7 @@ public class MainActivity extends Activity {
         if (k == KeyEvent.KEYCODE_DPAD_UP && down && !fullscreen) {
             if (e.getRepeatCount() > 0 && leftList.hasFocus()) {
                 if (e.getRepeatCount() == 1) {
-                    // Park the menu highlight at its top (Groups, Search, Globe, …).
+                    // Park the menu highlight at its top (Search, Groups, Recent, …).
                     leftList.setSelection(0);
                     (radioMode ? modeRadio : modeTv).requestFocus();
                 }
@@ -8234,16 +8029,6 @@ public class MainActivity extends Activity {
             }
             return true;
         }
-        // ↑ from the top of a country's list goes to the active category chip, not the nearest one.
-        if (k == KeyEvent.KEYCODE_DPAD_UP && channelList.hasFocus() && chipScroll.getVisibility() == View.VISIBLE
-                && channelList.getSelectedItemPosition() <= 0) {
-            if (down) {
-                for (int i = 0; i < chipRow.getChildCount(); i++) {
-                    if (chipRow.getChildAt(i).isSelected()) chipRow.getChildAt(i).requestFocus();
-                }
-            }
-            return true;
-        }
         if (k == KeyEvent.KEYCODE_DPAD_UP && channelList.hasFocus() && channelList.getSelectedItemPosition() <= 0) {
             if (down) browseTabTarget().requestFocus();
             return true;
@@ -8284,9 +8069,6 @@ public class MainActivity extends Activity {
                     channelList.requestFocus();
                 } else if (currentGroup != null && currentGroup.type == Group.GROUPS) {
                     browseFilterTarget().requestFocus();
-                } else if (radioMode && currentGroup != null
-                        && (currentGroup.type == Group.COUNTRY || currentGroup.type == Group.POPULAR)) {
-                    focusChannelsWhenLoaded = true; // radio lists arrive a moment later
                 }
                 // An empty list (nothing in Recent yet, say) keeps focus in the menu.
             }
@@ -8354,24 +8136,9 @@ public class MainActivity extends Activity {
         @Override public int getCount() { return groups.size(); }
         @Override public Object getItem(int position) { return groups.get(position); }
         @Override public long getItemId(int position) { return position; }
-        @Override public boolean areAllItemsEnabled() { return false; }
-        @Override public boolean isEnabled(int position) { return groups.get(position).type != Group.HEADER; }
-        @Override public int getViewTypeCount() { return 2; }
-        @Override public int getItemViewType(int position) { return groups.get(position).type == Group.HEADER ? 0 : 1; }
-
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
             Group g = groups.get(position);
-            if (g.type == Group.HEADER) {
-                TextView t = convertView instanceof TextView ? (TextView) convertView : null;
-                if (t == null) {
-                    t = text(12, MUTED, true);
-                    t.setLetterSpacing(0.12f);
-                    t.setPadding(dp(10), dp(16), dp(10), dp(4));
-                }
-                t.setText(g.label);
-                return t;
-            }
             View row = convertView;
             TextView[] h;
             if (row == null || !(row.getTag() instanceof TextView[])) {

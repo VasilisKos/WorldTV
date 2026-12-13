@@ -474,12 +474,16 @@ final class Stats {
         for (Entry e : entries.values()) {
             if (e.country == null || e.country.length() != 2 || e.country.equals(TvRepository.UNSORTED)) continue;
             long v = year > 0 ? e.yearMs(year) : e.ms;
-            Long sum = m.get(e.country);
-            m.put(e.country, (sum == null ? 0 : sum) + v);
+            String code = e.country.toUpperCase(Locale.ROOT);
+            if (code.equals("UK")) code = "GB";
+            m.merge(code, v, Long::sum);
         }
         List<Map.Entry<String, Long>> out = new ArrayList<>();
         for (Map.Entry<String, Long> x : m.entrySet()) if (x.getValue() >= MINUTE) out.add(x);
-        Collections.sort(out, (a, b) -> Long.compare(b.getValue(), a.getValue()));
+        Collections.sort(out, (a, b) -> {
+            int byTime = Long.compare(b.getValue(), a.getValue());
+            return byTime != 0 ? byTime : a.getKey().compareTo(b.getKey());
+        });
         return n > 0 && out.size() > n ? out.subList(0, n) : out;
     }
 

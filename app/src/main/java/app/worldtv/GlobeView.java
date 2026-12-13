@@ -70,7 +70,11 @@ final class GlobeView extends View {
     private Country selected;
     private Listener listener;
     /** Countries drawn in a highlight colour (the ones you've tuned in to, opened from Stats). */
-    private java.util.Set<String> highlighted = java.util.Collections.emptySet();
+    private final Map<String, Integer> ranks = new HashMap<>();
+    private List<Map.Entry<String, Long>> ranking = java.util.Collections.emptyList();
+    private String[] labels = new String[0];
+    private float[] labelX = new float[0], labelY = new float[0];
+    private final Paint rankText = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private double viewLon, viewLat, zoom = 1;
     private double fromLon, fromLat, fromZoom, toLon, toLat, toZoom;
@@ -103,6 +107,9 @@ final class GlobeView extends View {
         grid.setColor(0x1FFFFFFF);
         marker.setStyle(Paint.Style.STROKE);
         marker.setColor(Color.WHITE);
+        rankText.setTextAlign(Paint.Align.CENTER);
+        rankText.setFakeBoldText(true);
+        rankText.setColor(Color.WHITE);
         star.setColor(0xFFFFFFFF);
         ocean.setShader(oceanShader);
         glow.setShader(glowShader);
@@ -187,9 +194,25 @@ final class GlobeView extends View {
         invalidate();
     }
 
-    void setHighlighted(java.util.Set<String> isoCodes) {
-        highlighted = isoCodes == null ? java.util.Collections.emptySet() : isoCodes;
+    void setRanking(List<Map.Entry<String, Long>> ordered) {
+        ranking = ordered;
+        ranks.clear();
+        labels = new String[ordered.size()];
+        labelX = new float[ordered.size()];
+        labelY = new float[ordered.size()];
+        for (int i = 0; i < ordered.size(); i++) {
+            ranks.put(ordered.get(i).getKey(), i + 1);
+            labels[i] = Integer.toString(i + 1);
+        }
         invalidate();
+    }
+
+    int rank(String code) {
+        return ranks.getOrDefault(code, 0);
+    }
+
+    long timeAt(int rank) {
+        return ranking.get(rank - 1).getValue();
     }
 
     boolean hasAnyCountry() {
@@ -339,7 +362,7 @@ final class GlobeView extends View {
         stroke.setStrokeWidth(Math.max(1f, 0.6f * density));
         for (Country c : countries) {
             if (c == selected) continue;
-            fill.setColor(highlighted.contains(c.code) ? EXPLORED : c.group != null ? LAND : LAND_EMPTY);
+            fill.setColor(ranks.containsKey(c.code) ? EXPLORED : c.group != null ? LAND : LAND_EMPTY);
             drawCountry(canvas, c, cx, cy, R, cl, sl, cp, sp, true);
         }
         if (selected != null) {
@@ -356,6 +379,40 @@ final class GlobeView extends View {
                 if (p[2] >= 0) canvas.drawCircle(cx + p[0] * R, cy - p[1] * R, 14 * density, marker);
             }
         }
+        if (!ranking.isEmpty()) drawRanks(canvas, cx, cy, R, cl, sl, cp, sp, density);
+    }
+
+    /** Reserve space for the selection first, then the most watched visible countries. */
+    private void drawRanks(Canvas canvas, float cx, float cy, float radius, float cl, float sl,
+                           float cp, float sp, float density) {
+        float r = 13 * density, gap = 2.3f * r;
+        int used = 0;
+        int selectedIndex = selected == null ? -1 : rank(selected.code) - 1;
+        marker.setStrokeWidth(1.5f * density);
+        for (int i = -1; i < ranking.size(); i++) {
+            int index = i < 0 ? selectedIndex : i;
+            if (index < 0 || (i >= 0 && index == selectedIndex)) continue;
+            Country c = byCode.get(ranking.get(index).getKey());
+            if (c == null) continue;
+            float[] point = project(c.lx, c.ly, c.lz, cl, sl, cp, sp);
+            float x = cx + point[0] * radius, y = cy - point[1] * radius;
+            if (point[2] <= 0 || x < r || x > 2 * cx - r || y < r || y > 2 * cy - r) continue;
+            boolean crowded = false;
+            for (int j = 0; j < used; j++) {
+                float dx = x - labelX[j], dy = y - labelY[j];
+                if (dx * dx + dy * dy < gap * gap) { crowded = true; break; }
+            }
+            if (crowded) continue;
+            labelX[used] = x;
+            labelY[used++] = y;
+            fill.setColor(0xFA101927);
+            canvas.drawCircle(x, y, r, fill);
+            marker.setColor(c == selected ? Color.WHITE : EXPLORED);
+            canvas.drawCircle(x, y, r, marker);
+            rankText.setTextSize((index >= 99 ? 10 : 13) * density);
+            canvas.drawText(labels[index], x, y - (rankText.ascent() + rankText.descent()) / 2, rankText);
+        }
+        marker.setColor(Color.WHITE);
     }
 
     private final float[] tmp = new float[3];

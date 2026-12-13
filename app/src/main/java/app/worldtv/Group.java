@@ -1,8 +1,11 @@
 package app.worldtv;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** One row in the left-hand menu: a country, a category, or a special entry. */
 public class Group {
-    public static final int HEADER = 0, GROUPS = 1, SEARCH = 2, POPULAR = 4,
+    public static final int GROUPS = 1, SEARCH = 2,
             COUNTRY = 5, CATEGORY = 6, REFRESH = 7, GLOBE = 8, SETTINGS = 9, RECENT = 10, STATS = 11, CUSTOM = 12, ADD_CUSTOM = 13;
 
     public final int type;
@@ -17,7 +20,17 @@ public class Group {
         this.count = count;
     }
 
-    static Group header(String label) {
-        return new Group(HEADER, "h:" + label, label, 0);
+    /** Both guides use the same left pane. */
+    static List<Group> menu(boolean radio) {
+        List<Group> g = new ArrayList<>();
+        g.add(new Group(Group.SEARCH, "search", "🔍  " + I18n.t("Search & browse"), 0));
+        g.add(new Group(Group.GROUPS, "fav", "📁  " + I18n.t("Groups"), 0));
+        g.add(new Group(Group.RECENT, "recent", "🕘  " + I18n.t("Recent"), 0));
+        g.add(new Group(Group.CUSTOM, "custom", "➕  " + I18n.t(radio ? "My stations" : "My channels"), 0));
+        g.add(new Group(Group.GLOBE, "globe", "🌍  " + I18n.t("Globe"), 0));
+        g.add(new Group(Group.STATS, "stats", "📊  " + I18n.t("Stats"), 0));
+        g.add(new Group(Group.SETTINGS, "settings", "⚙  " + I18n.t("Settings"), 0));
+        g.add(new Group(Group.REFRESH, "refresh", "↻  " + I18n.t(radio ? "Refresh stations" : "Refresh channel list"), 0));
+        return g;
     }
 }

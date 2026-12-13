@@ -51,12 +51,18 @@ nav{flex-direction:row;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollb
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:12px}
 .metric{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:9px;font-size:14px;overflow-wrap:anywhere}
 .metric b{flex:none;font-variant-numeric:tabular-nums;color:#93C5FD}
-.chart{display:flex;align-items:end;height:105px;gap:4px;margin:12px 0}
-.chart div{flex:1;min-height:2px;background:#30363D;border-radius:4px 4px 0 0}
+.chart{display:flex;height:105px;margin:12px 0}
+.chart button{flex:1;min-width:0;display:flex;align-items:end;margin:0;padding:4px 2px;background:transparent;border-radius:4px}
+.chart button[aria-pressed=true]{background:#29415F;box-shadow:inset 0 0 0 1px #93C5FD}
+.chart span{width:100%;min-height:3px;background:#526477;border-radius:4px 4px 0 0}
+.reading{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:14px;font-variant-numeric:tabular-nums}
+.reading span:first-of-type{color:#93C5FD}.reading span:last-of-type{color:#6EE7B7}
+#peers .set{flex-wrap:wrap;padding:12px 0;border-width:1px 0 0;border-radius:0;gap:8px}
+#peers .set>div{flex-basis:180px}#peers button{margin:0}
 #libraryRows summary,#libraryRows b{overflow-wrap:anywhere}
 </style></head><body>
 <div class='app'><aside><div class='brand'><img src='/worldtv/icon.png' alt='' width='32' height='32'>WorldTV</div>
-<nav id='nav'><a href='#channels'><i>➕</i>Add channels</a><a href='#stats'><i>📊</i>Stats</a><a href='#library'><i>📁</i>Groups &amp; Recent</a><a href='#backup'><i>💾</i>Backup</a><a href='#diagnostics'><i>🩺</i>Diagnostics</a><span>Settings</span></nav></aside><main>
+<nav id='nav'><a href='#channels'><i>➕</i>Add channels</a><a href='#library'><i>📁</i>Groups &amp; Recent</a><a href='#backup'><i>💾</i>Backup &amp; sync</a><a href='#diagnostics'><i>🩺</i>Diagnostics</a><a href='#stats'><i>📊</i>Stats</a><span>Settings</span></nav></aside><main>
 
 <section id='t_channels' hidden><h1>Add channels</h1><p class='desc'>Add your own TV channels and radio stations. They appear in My channels and My stations on the TV.</p>
 <div class='card'><fieldset class='seg' aria-label='What to add'><label><input type='radio' name='kind' value='tv' checked> TV channel</label><label><input type='radio' name='kind' value='radio'> Radio station</label></fieldset>
@@ -76,7 +82,12 @@ nav{flex-direction:row;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollb
 <h1>Groups &amp; Recent</h1><p>Saved channels and stations on this TV</p><div id='libraryMsg' role='status'></div><div id='libraryRows'></div></section>
 <section id='t_settings' hidden><h1 id='setTitle'></h1><div id='setRows'></div><div id='setMsg' role='status'></div></section>
 
-<section id='t_backup' hidden><h1>Backup</h1><p class='desc'>Settings, groups, your own channels and stations, Recent and stats.</p>
+<section id='t_backup' hidden><h1>Backup &amp; sync</h1>
+<div class='card' id='syncBox'><h2>Sync with another TV</h2>
+<p>Open WorldTV on the other TV on your home network. Choose which setup to keep, then select Allow on the other TV.</p>
+<button id='findTvs'>Find TVs</button><button class='plain' id='cancelSync' hidden>Cancel</button>
+<div id='syncMsg' role='status'></div><div id='peers'></div></div>
+<h2>Backup</h2><p class='desc'>Settings, groups, your own channels and stations, Recent and stats.</p>
 <div class='card'><h2>Save</h2><p>Keep the file somewhere safe. It includes your own channels' links and what was watched.</p>
 <button id='save'>Download backup</button></div>
 <div class='card'><h2>Restore</h2><p>From a backup of this TV or another one. Replaces what's on this TV.</p>
@@ -131,16 +142,31 @@ function card(title,rows){
   const row=el('div',undefined,'metric');row.append(el('span',label),el('b',value));box.append(row)}
  return box}
 function chart(title,series,monthly){
- const box=card(title,[]),bars=el('div',undefined,'chart'),table=el('details');
- table.append(el('summary','TV in blue · Radio in green · Show times'));
+ const box=card(title,[]),bars=el('div',undefined,'chart'),reading=el('div',undefined,'reading');
+ bars.setAttribute('role','group');bars.setAttribute('aria-label',title);
+ reading.setAttribute('aria-live','polite');
  const peak=Math.max(1,...series.map(([a,b])=>a+b));
+ const months='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+ let selected;
  series.forEach(([a,b],i)=>{
-  const day=monthly?'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[i]:i===13?'Today':i===12?'Yesterday':(13-i)+' days ago';
-  const bar=el('div'),label=day+' · TV '+duration(a)+' · Radio '+duration(b);
-  bar.title=label;bar.style.height=100*(a+b)/peak+'%';
+  const day=monthly?months[i]:i===13?'Today':i===12?'Yesterday':(13-i)+' days ago';
+  const button=el('button'),bar=el('span'),tv='TV '+duration(a),radio='Radio '+duration(b);
+  button.type='button';button.setAttribute('aria-label',day+' · '+tv+' · '+radio);
+  button.setAttribute('aria-pressed','false');button.tabIndex=-1;
+  bar.style.height=100*(a+b)/peak+'%';
   if(a+b)bar.style.background='linear-gradient(to top,#3B82F6 '+100*a/(a+b)+'%,#34D399 0)';
-  bars.append(bar);table.append(el('p',label))});
- box.append(bars,table);return box}
+  function select(){
+   if(selected===button)return;
+   if(selected){selected.setAttribute('aria-pressed','false');selected.tabIndex=-1}
+   selected=button;button.setAttribute('aria-pressed','true');button.tabIndex=0;
+   reading.replaceChildren(el('b',day),el('span',tv),el('span',radio))}
+  button.onclick=button.onfocus=select;
+  button.onkeydown=e=>{
+   if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+   e.preventDefault();const next=bars.children[i+(e.key==='ArrowLeft'?-1:1)];if(next){next.click();next.focus()}};
+  button.append(bar);bars.append(button);
+  if(i===(monthly?new Date().getMonth():series.length-1))select()});
+ box.append(bars,reading);return box}
 function renderStats(box,d){
  const times=rows=>rows.map(([name,ms])=>[name,duration(ms)]);
  const pair=(a,b)=>{const row=el('div',undefined,'pair');row.append(a,b);box.append(row)};
@@ -154,8 +180,9 @@ function renderStats(box,d){
  pair(card('Habits',[['Current streak',d.streak+' days'],['Longest streak',d.best+' days'],['Daily average · active days in last 30',duration(d.average)]]),
  card('Stream failures',d.failures.length?d.failures.map(([n,f,t])=>[n,f+' of '+t]):[['No failures recorded','']]));
  if(d.countries.length){
-  const countries=el('details'),names=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null;
-  countries.append(el('summary','Countries explored · '+d.countries.length),card('Time by country',times(d.countries).map(([c,t])=>[names&&/^[A-Z]{2}$/.test(c)?names.of(c):c,t])));box.append(countries)}
+  const names=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null;
+  const rows=times(d.countries).map(([c,t],i)=>['#'+(i+1)+' · '+(names&&/^[A-Z]{2}$/.test(c)?names.of(c):c),t]);
+  box.append(card('Countries explored · '+rows.length,rows))}
  box.append(el('h2',d.year+' in WorldTV','head'),chart('Month by month',d.months,true));
  const recap=[['Active days',d.active],['Longest streak',d.yearBest+' days']];
  if(d.busiest)recap.push(['Busiest day · '+d.busiest,duration(d.peak)]);
@@ -203,12 +230,53 @@ function drawSettings(n){
   }else if(r.type==='action'){
    c=el('button',r.value||(r.onTv?'Open on the TV':r.title),'plain');c.setAttribute('aria-describedby','r'+i);
    if(!r.available)c=null;
+   else if(r.id==='Sync with another TV'){
+    c.textContent='Find TVs';c.onclick=()=>{location.hash='backup';findTvs()}}
    else c.onclick=()=>{if(r.confirm&&!confirm(r.title+'?'))return;change('/settings/run',{id:r.id},r.onTv?'Carry on on the TV.':'')}
   }
   if(c){c.dataset.id=r.id;row.appendChild(c)}box.appendChild(row);if(c&&at===r.id)c.focus({preventScroll:true})})}
 async function change(path,body,done){
  $('setMsg').textContent='';const d=await ask(path,'setMsg',body);
  if(d)$('setMsg').textContent=d.ok?done||'':FAILED;shownJson='';await loadSettings();next=Date.now()+1500}
+
+function syncBusy(busy){
+ $('findTvs').disabled=busy;
+ for(const button of $('peers').querySelectorAll('button'))button.disabled=busy}
+async function findTvs(){
+ if($('findTvs').disabled)return;
+ syncBusy(true);$('peers').replaceChildren();$('syncMsg').textContent='Looking for other TVs…';
+ try{
+  const d=await ask('/sync/find','syncMsg',{});if(!d)return;
+  if(!d.peers){$('syncMsg').textContent='A search is already running. Try again in a moment.';return}
+  $('findTvs').textContent='Scan again';
+  $('syncMsg').textContent=d.peers.length?'This TV · '+d.name:'No other TVs found. Open WorldTV on both TVs and scan again.';
+  for(const peer of d.peers){
+   const row=el('div',undefined,'set'),info=el('div');
+   info.append(el('b',peer.name),el('p',[peer.model!==peer.name?peer.model:'',peer.address,peer.groups+' groups'].filter(Boolean).join(' · ')));
+   row.append(info);
+   for(const direction of ['copy','send']){
+    const b=el('button',direction==='copy'?'Copy here':'Send there',direction==='copy'?'plain':'');
+    b.onclick=()=>copyTv(d.name,peer,direction);row.append(b)}
+   $('peers').append(row)}
+ }finally{syncBusy(false)}}
+async function copyTv(local,peer,direction){
+ const send=direction==='send',here=local+' (this TV)',there=peer.name+' ('+peer.address+')';
+ const from=send?here:there,to=send?there:here;
+ if(!confirm('Copy from '+from+' to '+to+'? This replaces the settings, groups, own channels and stations, Recent and stats on '+to+'.'))return;
+ syncBusy(true);$('cancelSync').hidden=false;$('cancelSync').disabled=false;
+ $('syncMsg').textContent='Waiting for '+peer.name+'… Choose Allow or Decline on that TV.';
+ try{
+  const d=await ask('/sync/copy','syncMsg',{id:peer.id,direction});if(!d)return;
+  const messages={done:send?'Setup sent.':'Setup copied. WorldTV is reloading.',declined:'The other TV declined.',
+   no_answer:'The other TV did not answer.',busy:'A TV is busy. Try again in a moment.',missing:'Scan again to find this TV.',
+   cancelled:'Sync cancelled.',failed:'Could not sync. Make sure WorldTV is open on both TVs.'};
+  $('syncMsg').textContent=messages[d.result]||FAILED;
+  if(d.result==='done')$('peers').replaceChildren()
+ }finally{$('cancelSync').hidden=true;syncBusy(false)}}
+$('findTvs').onclick=findTvs;
+$('cancelSync').onclick=async()=>{
+ $('cancelSync').disabled=true;
+ await ask('/sync/cancel','syncMsg',{})};
 
 async function loadMine(){
  const d=await ask('/channels.json','addMsg');if(!d)return;const box=$('mine');box.textContent='';

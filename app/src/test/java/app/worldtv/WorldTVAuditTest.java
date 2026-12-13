@@ -541,6 +541,39 @@ public class WorldTVAuditTest {
     }
 
     @Test
+    public void guidesShareSearchFirstMenuAndModeSpecificLabels() {
+        List<Group> tv = Group.menu(false), radio = Group.menu(true);
+        assertEquals(Group.SEARCH, tv.get(0).type);
+        assertEquals(tv.size(), radio.size());
+        for (int i = 0; i < tv.size(); i++) {
+            Group t = tv.get(i), r = radio.get(i);
+            assertEquals(t.id, r.id);
+            assertEquals(t.type, r.type);
+            if (t.type == Group.CUSTOM || t.type == Group.REFRESH) assertNotEquals(t.label, r.label);
+            else assertEquals(t.label, r.label);
+        }
+    }
+
+    @Test
+    public void countryRanksCombineRadioAndTvAndBreakTiesConsistently() throws Exception {
+        Stats stats = new Stats(new MemoryPrefs());
+        for (String code : new String[]{"US", "UK", "GB", "CA"}) {
+            Channel c = new Channel(code.equals("GB"), code, "Demo");
+            c.country = code;
+            stats.add(c, null, null, Stats.MINUTE);
+        }
+        for (int year : new int[]{0, java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)}) {
+            List<Map.Entry<String, Long>> ranked = stats.countriesBy(year, 0);
+            assertEquals(3, ranked.size());
+            assertEquals("GB", ranked.get(0).getKey());
+            assertEquals(2 * Stats.MINUTE, ranked.get(0).getValue().longValue());
+            assertEquals("CA", ranked.get(1).getKey());
+            assertEquals("US", ranked.get(2).getKey());
+        }
+        assertEquals("GB", stats.summary(2026).getJSONArray("countries").getJSONArray(0).getString(0));
+    }
+
+    @Test
     public void companionSummarySeparatesStreamsAndOmitsAddresses() throws Exception {
         Stats stats = new Stats(new MemoryPrefs());
         Channel c = new Channel(false, "demo", "Demo");
@@ -599,7 +632,13 @@ public class WorldTVAuditTest {
 
     /** A TV that answers every question the same way; null leaves it unanswered. */
     private static BackupServer.SyncHost tv(String name, Boolean answer, AtomicBoolean dismissed) {
+        return tv(name, answer, dismissed, Collections.emptyList());
+    }
+
+    private static BackupServer.SyncHost tv(String name, Boolean answer, AtomicBoolean dismissed, List<TvSync.Peer> peers) {
         return new BackupServer.SyncHost() {
+            @Override public List<TvSync.Peer> findTvs() { return peers; }
+            @Override public boolean prepareCopy() { return true; }
             @Override public String name() { return name; }
             @Override public String model() { return "Model"; }
             @Override public String version() { return "1.0"; }
@@ -614,6 +653,69 @@ public class WorldTVAuditTest {
         p.ip = "127.0.0.1";
         p.port = port;
         return p;
+    }
+
+    private static JSONObject browserSync(int port, String action, JSONObject data) throws Exception {
+        String body = data.toString();
+        String reply = sendRawHttp(port, "POST /worldtv/sync/" + action + " HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                + "\r\nX-WorldTV-Page: 1\r\nContent-Type: application/json\r\nContent-Length: "
+                + body.getBytes(StandardCharsets.UTF_8).length + "\r\n\r\n" + body);
+        assertTrue(reply.startsWith("HTTP/1.1 200 OK"));
+        return new JSONObject(reply.substring(reply.indexOf("\n\n") + 2));
+    }
+
+    @Test
+    public void companionCopiesOnlyAfterTheOtherTvApproves() throws Exception {
+        for (boolean send : new boolean[]{true, false}) for (boolean allow : new boolean[]{true, false}) {
+            MemoryPrefs a = new MemoryPrefs(), b = new MemoryPrefs();
+            a.edit().putString("set_lang", "en").apply();
+            b.edit().putString("set_lang", "fr").apply();
+            AtomicBoolean reloaded = new AtomicBoolean();
+            BackupServer other = new BackupServer(b, new BackupRestore(b, new Stats(b)), tv("Other", allow, null), null);
+            TvSync.Peer peer = peer(other.start());
+            peer.id = "other";
+            BackupServer local = new BackupServer(a, new BackupRestore(a, new Stats(a)),
+                    tv("Local", null, null, Collections.singletonList(peer)), () -> reloaded.set(true));
+            try {
+                int port = local.start();
+                JSONObject request = new JSONObject().put("direction", send ? "send" : "copy").put("id", peer.id);
+                assertEquals("missing", browserSync(port, "copy", request).getString("result"));
+                assertEquals(1, browserSync(port, "find", new JSONObject()).getJSONArray("peers").length());
+                JSONObject reply = browserSync(port, "copy", request);
+                assertEquals(allow ? "done" : "declined", reply.getString("result"));
+                assertFalse(reply.has("backup"));
+                assertEquals(allow && !send ? "fr" : "en", a.getString("set_lang", ""));
+                assertEquals(allow && send ? "en" : "fr", b.getString("set_lang", ""));
+                assertEquals(allow && !send, reloaded.get());
+            } finally {
+                local.stop();
+                other.stop();
+            }
+        }
+    }
+
+    @Test
+    public void radioFiltersPersistPerCountryAndClear() {
+        MemoryPrefs prefs = new MemoryPrefs();
+        RadioBrowse filters = new RadioBrowse(prefs);
+        filters.country("CA");
+        filters.genre("jazz");
+        filters.country("US");
+        assertNull(filters.genre());
+        filters.country("CA");
+        RadioBrowse restored = new RadioBrowse(prefs);
+        assertEquals("CA", restored.country());
+        assertEquals("jazz", restored.genre());
+        Channel music = new Channel(true, "j", "Café FM");
+        music.genreMask = RadioGenres.classify("jazz");
+        Channel news = new Channel(true, "n", "Cafe News");
+        news.genreMask = RadioGenres.classify("news");
+        assertEquals(Collections.singletonList(music), restored.query("cafe", "any").filter(java.util.Arrays.asList(music, news)));
+        assertTrue(restored.query("news", "any").filter(Collections.singletonList(music)).isEmpty());
+        restored.clear();
+        assertNull(new RadioBrowse(prefs).country());
+        restored.country("CA");
+        assertNull(restored.genre());
     }
 
     @Test

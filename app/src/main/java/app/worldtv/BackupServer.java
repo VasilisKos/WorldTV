@@ -21,6 +21,9 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Enumeration;
 import java.util.Locale;
+import java.util.List;
+import java.util.Collections;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,6 +55,13 @@ final class BackupServer {
     private final BackupRestore restore;
     private final SyncHost host;
     private final AtomicBoolean asking = new AtomicBoolean();
+    private final AtomicBoolean finding = new AtomicBoolean();
+    private final AtomicReference<TvSync.Call> copying = new AtomicReference<>();
+    private volatile List<TvSync.Peer> peers = Collections.emptyList();
+
+    boolean copying() {
+        return copying.get() != null;
+    }
 
     /** The screen of this TV, as another TV sees it. Called on the server's threads. */
     interface SyncHost {
@@ -60,6 +70,10 @@ final class BackupServer {
         String model();
 
         String version();
+
+        List<TvSync.Peer> findTvs();
+
+        boolean prepareCopy() throws IOException;
 
         /** Shows the question; whoever answers calls settle(). */
         void ask(TvSync.Question q);
@@ -155,6 +169,9 @@ final class BackupServer {
 
     void stop() {
         running = false;
+        peers = Collections.emptyList();
+        TvSync.Call activeCopy = copying.getAndSet(null);
+        if (activeCopy != null) new Thread(activeCopy::cancel, "wtv-cancel").start();
         ServerSocket ss = server;
         server = null;
         if (ss != null) {
@@ -291,11 +308,13 @@ final class BackupServer {
             boolean report = get && "/diagnostics.txt".equals(route), summary = get && "/diagnostics.json".equals(route);
             boolean clear = post && "/diagnostics/clear".equals(route);
             Site web = site;
+            boolean sync = post && host != null && (route.equals("/sync/find")
+                    || route.equals("/sync/copy") || route.equals("/sync/cancel"));
             boolean data = web != null && (get ? route.equals("/stats.json") || route.equals("/library.json")
                     || route.equals("/settings.json") || route.equals("/channels.json")
                     : post && (route.equals("/settings/set") || route.equals("/settings/run")
                             || route.equals("/channels/add") || route.equals("/channels/remove")));
-            if (!backup && !restoring && !report && !summary && !clear && !data) {
+            if (!backup && !restoring && !report && !summary && !clear && !data && !sync) {
                 writeResponse(out, "404 Not Found", "text/plain", "", "Not found".getBytes(StandardCharsets.UTF_8));
                 return;
             }
@@ -304,7 +323,10 @@ final class BackupServer {
                 writeJson(out, "403 Forbidden", "{\"ok\":false}");
                 return;
             }
-            if (data) {
+            if (sync) {
+                String body = readJson(in, out, contentType, contentLength);
+                if (body != null) handleWebsiteSync(out, route, body);
+            } else if (data) {
                 String body = null;
                 if (post && (body = readJson(in, out, contentType, contentLength)) == null) return;
                 handleSite(web, out, route, body);
@@ -350,6 +372,85 @@ final class BackupServer {
             }
         } catch (IOException ignored) {
         }
+    }
+
+    /** The browser chooses a TV discovered by this app. The two TVs exchange the setup directly. */
+    private void handleWebsiteSync(OutputStream out, String route, String body) throws IOException {
+        boolean restored = false;
+        try {
+            JSONObject request = new JSONObject(body);
+            if (route.equals("/sync/find")) {
+                if (!finding.compareAndSet(false, true)) {
+                    syncResult(out, "busy");
+                    return;
+                }
+                try {
+                    List<TvSync.Peer> found = host.findTvs();
+                    JSONArray rows = new JSONArray();
+                    for (TvSync.Peer peer : found) {
+                        rows.put(new JSONObject().put("id", peer.id).put("name", peer.name)
+                                .put("model", peer.model).put("groups", peer.groups).put("address", peer.ip));
+                    }
+                    if (!running || Thread.currentThread().isInterrupted()) return;
+                    peers = found;
+                    writeJson(out, "200 OK", new JSONObject().put("name", host.name()).put("peers", rows).toString());
+                } finally {
+                    finding.set(false);
+                }
+                return;
+            }
+            if (route.equals("/sync/cancel")) {
+                TvSync.Call call = copying.getAndSet(null);
+                if (call != null) call.cancel();
+                syncResult(out, call == null ? "finished" : "cancelled");
+                return;
+            }
+            String id = request.getString("id"), direction = request.getString("direction");
+            boolean send = direction.equals("send");
+            if (!send && !direction.equals("copy")) throw new JSONException("Unknown direction");
+            TvSync.Peer target = null;
+            for (TvSync.Peer p : peers) if (id.equals(p.id)) target = p;
+            if (target == null) {
+                syncResult(out, "missing");
+                return;
+            }
+            if (!asking.compareAndSet(false, true)) {
+                syncResult(out, "busy");
+                return;
+            }
+            TvSync.Call call = new TvSync.Call();
+            copying.set(call);
+            try {
+                if (!running || !host.prepareCopy()) {
+                    syncResult(out, "busy");
+                    return;
+                }
+                TvSync.Result result = call.send(target, host.name(), send ? new JSONObject(exportBackup(prefs)) : null);
+                if (!copying.compareAndSet(call, null) || !running) {
+                    syncResult(out, "cancelled");
+                    return;
+                }
+                if (!send && result == TvSync.Result.DONE) {
+                    try {
+                        restore.apply(call.backup);
+                        restored = true;
+                    } catch (JSONException | IOException invalid) {
+                        result = TvSync.Result.FAILED;
+                    }
+                }
+                syncResult(out, result.name().toLowerCase(Locale.ROOT));
+            } finally {
+                copying.compareAndSet(call, null);
+                asking.set(false);
+                if (restored && onRestored != null) onRestored.run();
+            }
+        } catch (JSONException invalid) {
+            writeJson(out, "400 Bad Request", ok(false));
+        }
+    }
+
+    private static void syncResult(OutputStream out, String status) throws IOException {
+        writeJson(out, "200 OK", "{\"result\":\"" + status + "\"}");
     }
 
     /** The JSON sent with a request, or null after answering that it's no good. */

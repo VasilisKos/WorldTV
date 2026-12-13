@@ -17,7 +17,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="Searching for “japan”: the country Japan above matching channels, with country and category chips" width="100%"><br><b>Search &amp; browse:</b> a country above matching channels, narrowed by country and category</td>
-<td width="50%" valign="top"><img src="docs/screenshots/radio.jpg" alt="Radio stations in the United States, with genre chips" width="100%"><br><b>Radio:</b> over 12,000 stations in the US alone, with genre chips</td>
+<td width="50%" valign="top"><img src="docs/screenshots/radio.jpg" alt="Radio Search &amp; browse with country, genre and language filters" width="100%"><br><b>Radio:</b> browse by country, genre or language</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The left menu, with Search &amp; browse focused" width="100%"><br><b>Menu:</b> the TV / Radio switch has its own row; 🔍 and 🌍 sit beside the title</td>
@@ -79,12 +79,12 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **🔍 Search & browse (TV):** type a name, or leave the box empty and browse. Narrow the list by country, category and broadcast language, each with channel counts, in any combination: "bbc" in News, or Sports in Argentina. Typing a country or category name offers it as a filter. Recent searches appear as chips; hold OK on one to remove it. The keyboard opens only when you press OK on the search box.
 - **Search (radio):** by station or country name. Countries appear above the stations; open one to see all its stations.
 - Accents are ignored, and codes and common names work too ("uk", "usa", "u.s.a.", "gbr", "turkey", "holland", "deutschland"), as do English country names in any menu language.
-- **Radio genres & broadcast language:** a radio country's list has genre chips (Rock, Jazz, Talk, Christian & gospel…) with counts. **Broadcast language** filters TV and radio lists.
+- **Radio genres & broadcast language:** choose a country and a genre such as Rock, Jazz or Talk. Choose **Broadcast language** in Search & browse or the playback picker. Filters persist between sessions, including radio genres by country.
 - **Sort lists:** most popular (listener counts for radio, your own viewing for TV), most played by you, or A–Z.
 - **📁 Groups:** hold OK on a channel or station to put it in one or more groups. A group remembers which of a channel's streams you added.
-- **🕘 Recent:** the last channels and stations that actually played.
+- **🕘 Recent:** the last channels and stations that actually played, five of each by default.
 - **🎲 Random:** plays something from the list you're looking at, with its search and filters, and keeps picking until a stream plays.
-- **🔥 Popular worldwide** for radio.
+- **TV and Radio** share the same menu, starting with Search & browse. Radio shows popular stations worldwide when no country or search is selected. Country and genre choices are in the filters above the results.
 
 ### Your own channels and stations
 - **➕ My channels / My stations:** add a stream link (HLS `.m3u8`, `.mp3`, `.aac`…) or import a whole `.m3u` playlist, which brings in every channel with its name, logo and group. Radio `.pls` and `.m3u` files work too. Hold OK on one of your entries to remove it. You can also add them on the companion website, where typing is easier.
@@ -104,14 +104,14 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **📊 Stats:**
   - a chart of the last 14 days, TV and radio stacked; your current and longest streak, daily average, and how your time splits between TV and radio
   - total and last-7-day time, and your most-watched channels and most-played stations: press OK on one to play it. Each stream of a channel is counted by itself
-  - **Countries explored:** how many, your top countries, and OK shows them all highlighted on the globe
+  - **Countries explored:** how many, your top countries, and OK shows their ranks on the globe by combined TV and radio time
   - **Your year in WorldTV:** time tuned in, days you tuned in, longest streak, month by month, busiest month and day, and what you played most
   - **Streams that failed most**, with how often (press OK to try one again)
 
   Stats are stored on the TV. You can view them from the companion website and clear them in Settings.
 - **14 menu languages:** English, Español, Français, Deutsch, Português, Italiano, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย, Bahasa Indonesia, or the device language. Country names are translated for every country and the lists re-sort in the new language.
-- **Companion website:** while WorldTV is open, go to the address shown in **Settings → About & updates** (`http://<TV address>:8765/worldtv`) on a phone or computer on your home network. See your TV and radio stats, yearly recap, groups and Recent. Change every setting, add your own channels and stations, download or restore a backup, and export diagnostics (crash reports, device information and a playback log with channel names, but never stream addresses).
-- **Sync with another TV:** copy your setup between two TVs on your home network. The other TV asks first: **Allow** or **Decline**.
+- **Companion website:** while WorldTV is open, go to the address shown in **Settings → About & updates** (`http://<TV address>:8765/worldtv`) on a phone or computer on your home network. See your TV and radio stats, yearly recap, groups and Recent. Select a chart bar to see the times for one day or month. Change every setting, add your own channels and stations, download or restore a backup, and export diagnostics (crash reports, device information and a playback log with channel names, but never stream addresses).
+- **Sync with another TV:** open **Backup & sync** on the companion website or **Sync & data** on the TV. Choose a TV on your home network and which setup to copy. The destination’s settings, groups, channels, Recent and stats are replaced. Choose **Allow** or **Decline** on the other TV before anything is copied.
 - **Updates:** WorldTV checks GitHub a few seconds after it opens and shows a pop-up when a newer version is out. **Check for updates** in Settings does the same on demand. The prompt shows the release notes when available. Use **▲ / ▼** to scroll, **◀ / ▶** to choose **Install now** or **Later**, and **OK** to confirm. Installing downloads the new version and hands it to Android's installer, which asks you to confirm (and, the first time, to allow WorldTV to install apps). Updates keep your settings, groups, Recent, stats and your own channels.
 
 ## Install
@@ -174,7 +174,7 @@ WorldTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). N
 | Left menu | ↑ / ↓ | Move the highlight (the list on the right stays as it is) |
 | | OK | Open the highlighted entry and go into its list |
 | | → | Go into the list that's showing |
-| | Hold ↑ | Jump to the TV / Radio switch; the menu highlight moves to its top (Groups, Recent, My channels, Search & browse, Globe, Stats, Settings…) |
+| | Hold ↑ | Jump to the TV / Radio switch; the menu highlight moves to its top (Search & browse, Groups, Recent, My channels, Globe, Stats, Settings…) |
 | | BACK | Exit WorldTV |
 | TV / Radio switch | OK on 📺 TV or 📻 Radio | Switch mode |
 | | ↑ / ↓ | Up to 🔍 / 🌍 beside the title, down to the menu |
@@ -219,9 +219,8 @@ Open **⚙ Settings** near the top of the left menu (hold ↑ in the menu, then 
 | **Browsing** | | |
 | Hide region-locked TV channels | On, Off | Off |
 | Hide streams that failed (didn't play the last time; tried again after a week. Groups, Recent and your own channels always show everything) | On, Off | Off |
-| Broadcast language (only show and pick channels or stations in this language; Groups, Recent and your own channels always show everything) | Any, or 34 broadcast languages | Any |
 | Sort lists | Most popular, Most played by you, A–Z | Most popular |
-| Recently played (how many Recent shows, for TV and for radio) | Off, 5, 10, 20, 50 | 10 |
+| Recently played (how many Recent shows, for TV and for radio) | Off, 5, 10, 20, 50 | 5 |
 | **Playback** | | |
 | Sound in the preview | On, Off (sound only in full screen) | On |
 | Closed captions | Same as the TV, On, Off | Same as the TV |
