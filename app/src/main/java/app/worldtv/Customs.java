@@ -127,6 +127,17 @@ final class Customs {
         return out;
     }
 
+    /**
+     * "News ; Talk" → "News / Talk". Split and trimmed by hand: a regex such as \s*;\s* takes quadratic time on a
+     * long run of spaces, and the playlist comes from anywhere.
+     */
+    static String groups(String value) {
+        String[] parts = value.trim().split(";", -1);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) sb.append(i > 0 ? Channel.BETWEEN : "").append(parts[i].trim());
+        return sb.toString();
+    }
+
     /** Parses M3U / PLS playlist text into channels (validating http/https schemes and capping at MAX_IMPORT). */
     static List<Channel> parsePlaylist(boolean radio, String name, String sourceUrl, String body) {
         List<Channel> out = new ArrayList<>();
@@ -148,7 +159,7 @@ final class Customs {
                 Matcher lm = LOGO.matcher(line);
                 logo = lm.find() && !lm.group(1).isEmpty() ? lm.group(1) : null;
                 Matcher gm = GROUP.matcher(line);
-                group = gm.find() && !gm.group(1).isEmpty() ? gm.group(1).trim().replaceAll("\\s*;\\s*", Channel.BETWEEN) : null;
+                group = gm.find() && !gm.group(1).isEmpty() ? groups(gm.group(1)) : null;
                 int q = line.lastIndexOf('"');
                 int comma = line.indexOf(',', Math.max(q, 0));
                 title = comma >= 0 ? line.substring(comma + 1).trim() : null;

@@ -860,6 +860,17 @@ public class WorldTVAuditTest {
         }
         List<Channel> capped = Customs.parsePlaylist(true, "", "https://example.com/huge.pls", hugePls.toString());
         assertEquals(2000, capped.size());
+
+        // Group titles: "a ; b" becomes "a / b", and a long run of spaces doesn't take quadratic time.
+        assertEquals("News / Kids / Talk", Customs.groups(" News ; Kids;  Talk "));
+        assertEquals("News", Customs.groups("News"));
+        StringBuilder spaces = new StringBuilder("#EXTM3U\n#EXTINF:-1 group-title=\"x");
+        for (int i = 0; i < 200_000; i++) spaces.append(' ');
+        spaces.append("y\",Slow\nhttps://a.example/1\n");
+        long t0 = System.nanoTime();
+        List<Channel> slow = Customs.parsePlaylist(false, "", "https://example.com/list.m3u", spaces.toString());
+        assertTrue("group title parsing took too long", System.nanoTime() - t0 < 2_000_000_000L);
+        assertEquals(1, slow.size());
     }
 
     // ---- 6. Corrupted JSON resilience in Favorites, Recents, Stats ----
