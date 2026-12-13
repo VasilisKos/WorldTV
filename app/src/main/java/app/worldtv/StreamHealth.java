@@ -87,6 +87,15 @@ final class StreamHealth {
         return String.format(Locale.ROOT, "%.1f s", Math.max(0, s));
     }
 
+    /** A live delay: seconds while it is short, then minutes, hours or days (streams with long rewind windows). */
+    static String delay(long ms) {
+        long s = Math.max(0, ms) / 1000;
+        if (s < 120) return seconds(Math.max(0, ms) / 1000.0);
+        if (s < 2 * 3600) return (s / 60) + " min";
+        if (s < 2 * 86400) return (s / 3600) + " h";
+        return (s / 86400) + " d";
+    }
+
     static String corner(String value) {
         return Arrays.asList(CORNERS).contains(value) ? value : DEFAULT_CORNER;
     }

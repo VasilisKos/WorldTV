@@ -24,6 +24,10 @@ final class I18nAsia {
         a("Clear recently played", "清除最近播放", "最近再生した履歴を消去", "최근 재생 기록 지우기", "हाल के चलाए गए साफ़ करें", "Xóa danh sách phát gần đây", "ล้างรายการเล่นล่าสุด", "Hapus yang baru diputar");
         a("Removes %d recently played channels and stations", "移除 %d 个最近播放的频道和电台", "最近再生したチャンネルと局 %d 件を消去します", "최근 재생한 채널 및 방송국 %d개를 지웁니다", "हाल में चलाए गए %d चैनल और स्टेशन हटाता है", "Xóa %d kênh và đài đã phát gần đây", "ลบช่องและสถานีที่เล่นล่าสุด %d รายการ", "Menghapus %d saluran dan stasiun yang baru diputar");
         a("Nothing played yet", "还没有播放记录", "まだ再生していません", "아직 재생한 항목이 없습니다", "अभी तक कुछ नहीं चलाया", "Chưa phát gì", "ยังไม่ได้เล่นอะไร", "Belum ada yang diputar");
+        a("Clear recent searches", "清除最近搜索", "最近の検索を消去", "최근 검색 지우기", "हाल की खोजें साफ़ करें", "Xóa tìm kiếm gần đây", "ล้างการค้นหาล่าสุด", "Hapus pencarian terbaru");
+        a("Removes %d recent TV and radio searches", "移除 %d 条最近的电视和电台搜索", "テレビとラジオの最近の検索 %d 件を消去します", "최근 TV 및 라디오 검색 %d개를 지웁니다", "%d हाल की टीवी और रेडियो खोजें हटाता है", "Xóa %d tìm kiếm TV và radio gần đây", "ลบการค้นหาทีวีและวิทยุล่าสุด %d รายการ", "Menghapus %d pencarian TV dan radio terbaru");
+        a("No recent searches", "没有最近搜索", "最近の検索はありません", "최근 검색 없음", "कोई हाल की खोज नहीं", "Không có tìm kiếm gần đây", "ไม่มีการค้นหาล่าสุด", "Tidak ada pencarian terbaru");
+        a("Recent searches cleared", "已清除最近搜索", "最近の検索を消去しました", "최근 검색을 지웠습니다", "हाल की खोजें साफ़ कर दी गईं", "Đã xóa tìm kiếm gần đây", "ล้างการค้นหาล่าสุดแล้ว", "Pencarian terbaru dihapus");
         a("Recently played cleared", "已清除最近播放", "最近再生した履歴を消去しました", "최근 재생 기록을 지웠습니다", "हाल के चलाए गए साफ़ कर दिए गए", "Đã xóa danh sách phát gần đây", "ล้างรายการเล่นล่าสุดแล้ว", "Riwayat terbaru dihapus");
         a("Search", "搜索", "検索", "검색", "खोजें", "Tìm kiếm", "ค้นหา", "Cari");
         a("Globe", "地球仪", "地球儀", "지구본", "ग्लोब", "Quả địa cầu", "ลูกโลก", "Globe");
@@ -108,7 +112,7 @@ final class I18nAsia {
         a("OK  choose  ·  ← or BACK  close", "OK  选择  ·  ← 或返回  关闭", "OK  選択  ·  ← または戻る  閉じる", "OK  선택  ·  ← 또는 뒤로  닫기", "OK  चुनें  ·  ← या BACK  बंद करें", "OK  chọn  ·  ← hoặc QUAY LẠI  đóng", "OK  เลือก  ·  ← หรือ BACK  ปิด", "OK  pilih  ·  ← atau KEMBALI  tutup");
         a("Previous channel", "上一个频道", "前のチャンネル", "이전 채널", "पिछला चैनल", "Kênh trước", "ช่องก่อนหน้า", "Saluran sebelumnya");
         a("No previous channel yet", "还没有上一个频道", "前のチャンネルはまだありません", "이전 채널이 아직 없습니다", "अभी कोई पिछला चैनल नहीं है", "Chưa có kênh trước đó", "ยังไม่มีช่องก่อนหน้า", "Belum ada saluran sebelumnya");
-        a("Stream source", "播放源", "ストリームソース", "스트림 소스", "स्ट्रीम स्रोत", "Nguồn phát", "แหล่งสตรีม", "Sumber siaran");
+        a("Switch stream", "切换播放源", "ストリームを切り替え", "스트림 전환", "स्ट्रीम बदलें", "Đổi nguồn phát", "สลับสตรีม", "Ganti sumber siaran");
         a("Audio track", "音轨", "音声トラック", "오디오 트랙", "ऑडियो ट्रैक", "Rãnh âm thanh", "แทร็กเสียง", "Trek audio");
         a("Track %d", "音轨 %d", "トラック %d", "트랙 %d", "ट्रैक %d", "Rãnh %d", "แทร็ก %d", "Trek %d");
         a("Split screen", "分屏观看", "画面分割", "화면 분할", "स्प्लिट स्क्रीन", "Chia đôi màn hình", "แบ่งหน้าจอ", "Layar terpisah");
@@ -130,7 +134,7 @@ final class I18nAsia {
         a("Open another channel first to use split screen", "请先打开另一个频道再使用分屏", "画面分割を使うには別のチャンネルを開いてください", "화면 분할을 사용하려면 먼저 다른 채널을 여세요", "स्प्लिट स्क्रीन के लिए पहले दूसरा चैनल खोलें", "Hãy mở thêm một kênh khác trước khi chia màn hình", "เปิดช่องอื่นก่อนเพื่อใช้การแบ่งหน้าจอ", "Buka saluran lain dulu untuk layar terpisah");
         a("← →  switch sound", "← →  切换声音", "← →  音声切替", "← →  소리 전환", "← →  आवाज़ बदलें", "← →  đổi âm thanh", "← →  สลับเสียง", "← →  ganti suara");
         a("Hold OK  streams", "按住 OK  调整画面", "OK 長押し  画面数", "OK 길게  화면 조절", "OK दबाएँ  स्ट्रीम", "Giữ OK  số màn hình", "กด OK ค้าง  จัดการช่อง", "Tahan OK  atur siaran");
-        a("Change stream", "更换频道", "チャンネルを変更", "스트림 변경", "चैनल बदलें", "Đổi kênh", "เปลี่ยนช่อง", "Ganti siaran");
+        a("Change channel", "更换频道", "チャンネルを変更", "채널 변경", "चैनल बदलें", "Đổi kênh", "เปลี่ยนช่อง", "Ganti saluran");
         a("Pick a random channel for this pane", "为此画面随机挑选一个频道", "この画面にランダムなチャンネルを選ぶ", "이 화면에 무작위 채널 선택", "इस हिस्से के लिए रैंडम चैनल चुनें", "Chọn một kênh ngẫu nhiên cho khung này", "สุ่มช่องสำหรับหน้าจอนี้", "Pilih saluran acak untuk panel ini");
         a("OK  change stream", "OK  更换频道", "OK  チャンネル変更", "OK  스트림 변경", "OK  चैनल बदलें", "OK  đổi kênh", "OK  เปลี่ยนช่อง", "OK  ganti siaran");
         a("Hold OK  options", "按住 OK  选项", "OK 長押し  オプション", "OK 길게  옵션", "OK दबाएँ  विकल्प", "Giữ OK  tùy chọn", "กด OK ค้าง  ตัวเลือก", "Tahan OK  opsi");
@@ -228,6 +232,7 @@ final class I18nAsia {
         a("Codec", "编解码器", "コーデック", "코덱", "कोडेक", "Codec", "โคเดก", "Kodek");
         a("Dropped frames", "丢帧", "ドロップフレーム", "누락된 프레임", "छूटे फ़्रेम", "Khung hình bị mất", "เฟรมที่ตก", "Frame terlewat");
         a("Hidden", "已隐藏", "非表示", "숨김", "छिपा हुआ", "Đã ẩn", "ซ่อนอยู่", "Tersembunyi");
+        a("feed stopped updating", "信号源已停止更新", "配信の更新が止まっています", "피드 업데이트 중단됨", "फ़ीड अपडेट होना बंद हो गया", "nguồn phát đã ngừng cập nhật", "ฟีดหยุดอัปเดตแล้ว", "siaran berhenti diperbarui");
         a("Live delay", "直播延迟", "ライブ遅延", "실시간 지연", "लाइव देरी", "Độ trễ trực tiếp", "ความล่าช้าของไลฟ์", "Jeda siaran");
         a("Paused", "已暂停", "一時停止中", "일시정지됨", "रुका हुआ", "Đã tạm dừng", "หยุดชั่วคราวอยู่", "Dijeda");
         a("Playback details in a corner of each stream", "在每路直播的角落显示播放详情", "各ストリームの隅に再生の詳細を表示", "각 스트림 모서리에 재생 정보 표시", "हर स्ट्रीम के कोने में प्लेबैक विवरण", "Chi tiết phát ở góc mỗi luồng", "รายละเอียดการเล่นที่มุมของแต่ละสตรีม", "Detail pemutaran di sudut setiap siaran");

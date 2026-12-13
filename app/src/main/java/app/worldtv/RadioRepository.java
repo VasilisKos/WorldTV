@@ -26,9 +26,21 @@ final class RadioRepository {
 
     private volatile List<Group> countries;
     private volatile List<Channel> popular;
-    private final Map<String, List<Channel>> byCountry = Collections.synchronizedMap(new HashMap<>());
-    private final Map<String, List<Channel>> byGenre = Collections.synchronizedMap(new HashMap<>());
-    private final Map<String, List<Channel>> byLanguage = Collections.synchronizedMap(new HashMap<>());
+    // Station lists are kept for the countries, genres and languages used most recently, not all of them:
+    // one country can hold thousands of stations, and the cache otherwise lives for a day.
+    private final Map<String, List<Channel>> byCountry = recent(12);
+    private final Map<String, List<Channel>> byGenre = recent(16);
+    private final Map<String, List<Channel>> byLanguage = recent(8);
+
+    /** A map that keeps only the {@code max} entries used most recently. */
+    static <V> Map<String, V> recent(int max) {
+        return Collections.synchronizedMap(new java.util.LinkedHashMap<String, V>(max + 1, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, V> eldest) {
+                return size() > max;
+            }
+        });
+    }
     private volatile int hostIndex = 0;
     private volatile long maxAgeMs = 24L * 60 * 60 * 1000;
     private volatile long cachedSince;

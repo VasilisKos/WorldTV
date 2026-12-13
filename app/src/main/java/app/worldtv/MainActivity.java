@@ -70,6 +70,7 @@ import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
@@ -1168,6 +1169,18 @@ public class MainActivity extends Activity {
                         openGroup(g);
                     }
                 }, () -> recentPresses[0] = 0);
+        final int[] searchPresses = {0};
+        action("Clear recent searches", () -> recentSearchCount() == 0 ? I18n.t("No recent searches")
+                        : I18n.f("Removes %d recent TV and radio searches", recentSearchCount()),
+                () -> searchPresses[0] == 1 ? I18n.t("Press OK again") : recentSearchCount() == 0 ? "" : I18n.t("Clear"),
+                () -> {
+                    if (recentSearchCount() == 0) return;
+                    if (++searchPresses[0] < 2) return;
+                    searchPresses[0] = 0;
+                    statePrefs.edit().remove("recentSearchesTv").remove("recentSearchesRadio").apply();
+                    toast(I18n.t("Recent searches cleared"));
+                    if (recentSearchRow != null && searchBox != null) fillRecentSearches(searchBox.getText().toString().trim());
+                }, () -> searchPresses[0] = 0);
 
         header("About & updates");
         action("Check for updates", () -> I18n.f("Installed version: %s", installedVersion())
@@ -3624,6 +3637,12 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    /** Recent searches kept for TV and radio together. */
+    private int recentSearchCount() {
+        return stringList(statePrefs.getString("recentSearchesTv", null)).size()
+                + stringList(statePrefs.getString("recentSearchesRadio", null)).size();
+    }
+
     private String recentSearchKey() {
         return radioMode ? "recentSearchesRadio" : "recentSearchesTv";
     }
@@ -4418,8 +4437,13 @@ public class MainActivity extends Activity {
         MediaItem.Builder item = new MediaItem.Builder().setUri(s.url);
         String path = Uri.parse(s.url).getPath();
         String p = path != null ? path.toLowerCase(Locale.ROOT) : "";
-        if (p.endsWith(".m3u8") || p.contains(".m3u8/")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
-        else if (p.endsWith(".mpd") || p.contains(".mpd/")) item.setMimeType(MimeTypes.APPLICATION_MPD);
+        if (p.endsWith(".m3u8") || p.contains(".m3u8/")) {
+            // Live playlists are repaired as they load; the item carries the repair, which knows the feed's age.
+            PlaylistRepair repair = new PlaylistRepair();
+            item.setMimeType(MimeTypes.APPLICATION_M3U8).setTag(repair);
+            return new HlsMediaSource.Factory(http).setPlaylistParserFactory(repair).createMediaSource(item.build());
+        }
+        if (p.endsWith(".mpd") || p.contains(".mpd/")) item.setMimeType(MimeTypes.APPLICATION_MPD);
         return new DefaultMediaSourceFactory(http).createMediaSource(item.build());
     }
 
@@ -4478,7 +4502,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPlayerError(PlaybackException error) {
-                if (rejoinLiveEdge(player, error)) return;
+                if (recoverFromError(mainPane, mainStall, player, stallCheck, error)) return;
                 failover();
             }
 
@@ -4625,20 +4649,88 @@ public class MainActivity extends Activity {
             return;
         }
         if (step == StallWatch.Step.RELOAD) {
-            boolean live = p.isCurrentMediaItemLive();
-            p.stop();
-            if (live) p.seekToDefaultPosition();
-            p.prepare();
+            if (frozenLive(p)) {
+                fail.run();
+                return;
+            }
+            reloadAtLiveEdge(p);
         }
         ui.removeCallbacks(tick);
         ui.postDelayed(tick, 1000);
     }
 
-    /** A live stream that fell behind its window rejoins the live edge instead of counting as broken. */
-    private static boolean rejoinLiveEdge(ExoPlayer p, PlaybackException error) {
-        if (p == null || error.errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) return false;
-        p.seekToDefaultPosition();
+    /**
+     * A live playlist whose own clock is this far behind has stopped updating; reloading won't help. A day,
+     * because many encoders' clocks are off by hours (time zones), and those streams still deserve reloads.
+     */
+    static final long FROZEN_LIVE_MS = 24 * 3_600_000L;
+
+    /**
+     * How far playback is behind the newest part of a live stream, from the stream's own segment list.
+     * ExoPlayer's live offset compares the TV's clock with the broadcaster's timestamps, which are often wrong.
+     */
+    private static long behindLiveEdge(ExoPlayer p) {
+        if (!p.isCurrentMediaItemLive()) return C.TIME_UNSET;
+        androidx.media3.common.Timeline t = p.getCurrentTimeline();
+        int index = p.getCurrentMediaItemIndex();
+        if (t.isEmpty() || index >= t.getWindowCount()) return C.TIME_UNSET;
+        long window = t.getWindow(index, new androidx.media3.common.Timeline.Window()).getDurationMs();
+        return window == C.TIME_UNSET ? C.TIME_UNSET : Math.max(0, window - p.getCurrentPosition());
+    }
+
+    /**
+     * True when a live HLS stream's newest segment is long past by its own clock (seen on a feed that
+     * stopped a year earlier but still served its last two minutes as "live").
+     */
+    private static boolean frozenLive(ExoPlayer p) {
+        MediaItem item = p.getCurrentMediaItem();
+        Object tag = item != null && item.localConfiguration != null ? item.localConfiguration.tag : null;
+        if (!(tag instanceof PlaylistRepair) || !p.isCurrentMediaItemLive()) return false;
+        long end = ((PlaylistRepair) tag).newestEndMs;
+        return end != C.TIME_UNSET && frozenLive(end, System.currentTimeMillis());
+    }
+
+    static boolean frozenLive(long newestSegmentEndMs, long nowMs) {
+        return nowMs - newestSegmentEndMs > FROZEN_LIVE_MS;
+    }
+
+    /** Loads the same stream again; a live one starts at the live edge. */
+    private static void reloadAtLiveEdge(ExoPlayer p) {
+        boolean live = p.isCurrentMediaItemLive();
+        p.stop();
+        if (live) p.seekToDefaultPosition();
         p.prepare();
+    }
+
+    /**
+     * A stream that has played and then breaks (a live playlist that stops updating, a dropped connection,
+     * falling behind the live window) is reloaded after a short pause, a few times, before it fails over.
+     */
+    private boolean recoverFromError(PaneView pane, StallWatch w, ExoPlayer p, Runnable tick, PlaybackException error) {
+        if (p == null) return false;
+        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+            // Fell behind the live window (a slow moment): rejoin the live edge at once, as often as needed.
+            p.seekToDefaultPosition();
+            p.prepare();
+            return true;
+        }
+        if (frozenLive(p)) return false;
+        long delay = w.retryAfterError(SystemClock.elapsedRealtime());
+        if (delay < 0) return false;
+        ui.removeCallbacks(tick);
+        // After the idle state that follows the error, which hides the spinner.
+        ui.post(() -> {
+            if (pane.output == p && p.getPlayerError() != null) pane.spinner.setVisibility(View.VISIBLE);
+        });
+        MediaItem item = p.getCurrentMediaItem();
+        ui.postDelayed(() -> {
+            // Skipped when something else happened meanwhile: another channel, a retry, the player moved
+            // to another pane, or WorldTV left the screen.
+            if (stopped || pane.output != p || p.getPlayerError() == null || p.getCurrentMediaItem() != item) return;
+            reloadAtLiveEdge(p);
+            w.restart(SystemClock.elapsedRealtime());
+            armStall(w, tick);
+        }, delay);
         return true;
     }
 
@@ -4659,6 +4751,7 @@ public class MainActivity extends Activity {
             status(I18n.f("Trying backup stream %d of %d…", sourceIndex + 1, current.sources.size()));
             startSource();
             updateNowPlaying();
+            if (quickMenuShowing() && choiceReturnRow < 0) populateQuickMenu(-1); // "Switch stream" shows the new one
             return;
         }
         failed = true;
@@ -5383,7 +5476,7 @@ public class MainActivity extends Activity {
         List<String> labels = new ArrayList<>();
         for (int i = 0; i < ch.sources.size(); i++) labels.add(streamSourceLabel(ch, i));
         int cur = activeExtra() == null ? sourceIndex : activeExtra().sourceIndex;
-        showQuickChoices(I18n.t("Stream source"), labels, cur, this::selectStreamSource);
+        showQuickChoices(I18n.t("Switch stream"), labels, cur, this::selectStreamSource);
     }
 
     private void chooseSleepTimer() {
@@ -5509,11 +5602,15 @@ public class MainActivity extends Activity {
                     showSplitPicker(true);
                 });
             }
-            quickRow("📺  " + I18n.t("Change stream"),
+            quickRow("📺  " + I18n.t("Change channel"),
                     I18n.t("Search, favorites, recent, or by country"), () -> {
                         hideQuickMenu();
                         showSplitPicker(false);
                     });
+        }
+        // The channel's other streams (many channels have several): near the top, so it's easy to find.
+        if (ch.sources.size() > 1) {
+            quickRow("📡  " + I18n.t("Switch stream"), streamSourceLabel(), this::chooseStreamSource);
         }
         if (multiView()) {
             quickRow("⛶  " + I18n.t("Watch this one full screen"), ch.name, () -> {
@@ -5543,8 +5640,11 @@ public class MainActivity extends Activity {
             }
         }
         if (!ch.radio) {
-            quickRow("💬  " + I18n.t("Closed captions"),
-                    I18n.t(activePane().options.captions(captionsOn()) ? "On" : "Off"), this::toggleCaptionsQuick);
+            // Only for streams that have captions (declared, or seen arriving).
+            if (activePane().captionsAvailable()) {
+                quickRow("💬  " + I18n.t("Closed captions"),
+                        I18n.t(activePane().options.captions(captionsOn()) ? "On" : "Off"), this::toggleCaptionsQuick);
+            }
             if (videoTracks(activePlayer()).size() > 1) {
                 int height = activePane().options.height;
                 quickRow("▤  " + I18n.t("Quality"), qualityLabel(height), this::showQualityMenu);
@@ -5562,9 +5662,6 @@ public class MainActivity extends Activity {
                 hideQuickMenu();
                 switchToPreviousChannel();
             });
-        }
-        if (ch.sources.size() > 1) {
-            quickRow("📡  " + I18n.t("Stream source"), streamSourceLabel(), this::chooseStreamSource);
         }
         List<AudioOption> audios = audioOptions();
         if (audios.size() > 1) {
@@ -5613,6 +5710,8 @@ public class MainActivity extends Activity {
         boolean compact;
         private ExoPlayer output;
         private boolean enabled;
+        /** Caption text has arrived on the current stream (captions are decoded even while hidden). */
+        private boolean cuesSeen;
 
         PaneView() {
             box = new FrameLayout(MainActivity.this);
@@ -5709,8 +5808,11 @@ public class MainActivity extends Activity {
                 if (p.getPlaybackState() != Player.STATE_IDLE) {
                     healthRow(b, "Buffer", StreamHealth.seconds(p.getTotalBufferedDuration() / 1000.0));
                 }
-                long delay = p.isCurrentMediaItemLive() ? p.getCurrentLiveOffset() : C.TIME_UNSET;
-                if (delay != C.TIME_UNSET && delay >= 0) healthRow(b, "Live delay", StreamHealth.seconds(delay / 1000.0));
+                long delay = behindLiveEdge(p);
+                if (delay != C.TIME_UNSET) {
+                    healthRow(b, "Live delay", StreamHealth.delay(delay)
+                            + (frozenLive(p) ? "  ·  " + I18n.t("feed stopped updating") : ""));
+                }
                 androidx.media3.exoplayer.DecoderCounters counters = p.getVideoDecoderCounters();
                 if (counters != null) {
                     counters.ensureUpdated();
@@ -5765,6 +5867,7 @@ public class MainActivity extends Activity {
 
         void resetTracks() {
             clearCues();
+            cuesSeen = false;
             enabled = options.captions(captionsOn());
             TrackSelectionParameters.Builder b = output.getTrackSelectionParameters().buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_AUDIO);
@@ -5798,13 +5901,31 @@ public class MainActivity extends Activity {
             if (output == null || enabled == on) return;
             enabled = on;
             clearCues();
-            configureText(output.getTrackSelectionParameters().buildUpon());
-            if (on) onTracksChanged(output.getCurrentTracks());
+            if (on) onCues(output.getCurrentCues());
         }
 
+        /**
+         * True when the stream has captions: it declares a caption or subtitle track, or caption text has
+         * arrived. Streams that don't declare theirs still get an empty caption track from the player, so
+         * an undeclared track alone doesn't count.
+         */
+        boolean captionsAvailable() {
+            if (output == null) return false;
+            if (cuesSeen) return true;
+            for (Tracks.Group group : output.getCurrentTracks().getGroups()) {
+                if (group.getType() != C.TRACK_TYPE_TEXT) continue;
+                for (int i = 0; i < group.length; i++) {
+                    Format f = group.getTrackFormat(i);
+                    if (f.label != null || (f.language != null && !"und".equals(f.language))) return true;
+                }
+            }
+            return false;
+        }
+
+        /** Captions are always decoded (cheap), so their arrival can be noticed; they're shown only when on. */
         private void configureText(TrackSelectionParameters.Builder b) {
-            b.clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !enabled);
-            if (enabled) b.setPreferredTextLanguage(I18n.locale().getLanguage()).setSelectUndeterminedTextLanguage(true);
+            b.clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setPreferredTextLanguage(I18n.locale().getLanguage()).setSelectUndeterminedTextLanguage(true);
             output.setTrackSelectionParameters(b.build());
         }
 
@@ -5814,7 +5935,11 @@ public class MainActivity extends Activity {
         }
 
         @Override public void onCues(CueGroup cues) {
-            if (!enabled || output == null) return;
+            if (output == null) return;
+            if (!cuesSeen) {
+                for (Cue cue : cues.cues) if (cue.text != null && cue.text.length() > 0) cuesSeen = true;
+            }
+            if (!enabled) return;
             StringBuilder lines = new StringBuilder();
             for (Cue cue : cues.cues) {
                 if (cue.text == null) continue;
@@ -5837,7 +5962,7 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            if (!enabled) return;
+            // A caption track is selected even while captions are off, so their arrival is noticed.
             TrackSelectionOverride fallback = null;
             for (Tracks.Group group : tracks.getGroups()) {
                 if (group.getType() != C.TRACK_TYPE_TEXT) continue;
@@ -5924,7 +6049,7 @@ public class MainActivity extends Activity {
 
                 @Override
                 public void onPlayerError(PlaybackException error) {
-                    if (rejoinLiveEdge(player, error)) return;
+                    if (recoverFromError(ExtraPane.this, stall, player, stallCheck, error)) return;
                     failover();
                 }
 
@@ -5996,6 +6121,7 @@ public class MainActivity extends Activity {
             if (sourceIndex + 1 < channel.sources.size()) {
                 sourceIndex++;
                 startSource();
+                if (quickMenuShowing() && choiceReturnRow < 0 && activeExtra() == this) populateQuickMenu(-1);
                 return;
             }
             failed = true;
@@ -6669,6 +6795,7 @@ public class MainActivity extends Activity {
         splitPickerCountry = null;
         splitPickerSearch.setText("");
         selectSplitPickerTab(0);
+        applyBrowseFiltersToPicker();
         // Start on the channel that's playing, when it's in the list.
         if (!adding && activeCh != null && splitPickerChoosing == 0) {
             int at = indexOfKey(splitPickerChannels, activeCh.key());
@@ -6680,6 +6807,22 @@ public class MainActivity extends Activity {
         } else {
             splitPickerTabs.getChildAt(0).requestFocus();
         }
+    }
+
+    /** The picker starts with the country and category chosen in Search & browse. */
+    private void applyBrowseFiltersToPicker() {
+        TvRepository.Data d = tv.data();
+        if (d == null) return;
+        String cat = browseCategory != null && !browseCategory.isEmpty() && d.byCategory.containsKey(browseCategory)
+                ? browseCategory : null;
+        Group country = null;
+        if (browseCountry != null) for (Group c : d.countries) if (c.id.equals(browseCountry)) country = c;
+        if (cat == null && country == null) return;
+        splitPickerCat = cat;
+        splitPickerCountryFilter = country;
+        updateSplitPickerFilters();
+        refreshSplitPickerList();
+        if (splitPickerAdapter.getCount() > 0) splitPickerList.setSelection(0);
     }
 
     private void hideSplitPicker() {
@@ -6835,7 +6978,7 @@ public class MainActivity extends Activity {
         } else {
             Channel ch = activeChannel();
             String suffix = ch == null ? "" : "  ·  " + ch.name;
-            splitPickerTitle.setText("📺  " + (splitPickerAdding ? I18n.t("Add stream") : I18n.t("Change stream") + suffix));
+            splitPickerTitle.setText("📺  " + (splitPickerAdding ? I18n.t("Add stream") : I18n.t("Change channel") + suffix));
         }
         if (splitPickerCountry != null || !q.isEmpty() || splitPickerFiltered()) {
             if (d != null) {

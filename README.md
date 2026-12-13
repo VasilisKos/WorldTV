@@ -25,7 +25,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | ![Settings, with its sections on the left and Playback open](docs/screenshots/settings.jpg) | ![The guide in Japanese](docs/screenshots/language.jpg) |
 | **Settings,** grouped into sections | **14 menu languages**, with translated country names |
 | ![Closed captions in full screen](docs/screenshots/captions.jpg) | ![Full-screen quick options, with stream health shown in a corner](docs/screenshots/options.jpg) |
-| **Closed captions** when a channel includes them | **Full-screen options (`Hold OK` / `Menu`):** change stream, captions, quality, stream health, add stream, sleep timer, audio & backup streams |
+| **Closed captions** when a channel includes them | **Full-screen options (`Hold OK` / `Menu`):** change channel, switch between a channel's streams, captions, quality, stream health, add stream, sleep timer, audio |
 | ![Multi-view playing four live TV streams in a 2x2 grid](docs/screenshots/multiview.jpg) | ![The multi-view stream picker filtered to Sports channels from every country](docs/screenshots/stream-picker.jpg) |
 | **Multi-view:** watch up to 4 channels at once, steer sound with `◀ ▲ ▼ ▶` | **Stream picker (`OK`):** swap any pane's channel, filtered by category and country |
 | ![Full-screen radio Now Playing display with live track metadata](docs/screenshots/radio-playing.jpg) | ![Random picks from country picker with jump by letter](docs/screenshots/random-country.jpg) |
@@ -40,19 +40,20 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **Radio:** every station in the [radio-browser.info](https://www.radio-browser.info) directory, tens of thousands in all. Big countries load in pages, so the first stations appear within a second or two while the rest fill in.
 - **Live preview** in the guide; press OK again for full screen.
 - **TV-style channel surfing:** in full screen, ↑/↓ or CH+/CH− change channel, with the channel name and details shown for a few seconds. Optionally skips broken streams automatically while surfing.
-- **Full-screen quick options (`Hold OK` or `Menu`):** without leaving full screen, **change stream** with the same picker as multi-view (search, category and country filters, favorites, recent, by country), jump back to the **previous channel**, switch **backup stream sources**, change **audio track**, toggle **closed captions**, pick the video **quality** (Automatic or a fixed resolution), show **stream health**, **add a stream** (up to 4 at once), set a **sleep timer**, or favorite the channel.
+- **Full-screen quick options (`Hold OK` or `Menu`):** without leaving full screen, **change channel** with the same picker as multi-view (search, category and country filters, favorites, recent, by country), jump back to the **previous channel**, **switch stream** when a channel has several, change **audio track**, toggle **closed captions**, pick the video **quality** (Automatic or a fixed resolution), show **stream health**, **add a stream** (up to 4 at once), set a **sleep timer**, or favorite the channel.
 - **Multi-view (up to 4 streams at once):** in full screen, hold `OK` (or press `Menu`) → **Add stream**, then select a channel in the picker. Repeat for a third or fourth stream. Channels already on screen are hidden. Press **Back** to cancel without adding a pane. In multi-view, open the same menu and choose **Layout** to switch between **Grid** (equal tiles) and **Focus** (one large stream on the left with the others stacked on the right). WorldTV remembers your layout. In Focus, select a side stream and choose **Put in main view** to enlarge it. **Watch this one full screen** keeps only the active stream, without reloading it. Captions and quality are set per stream. The active stream’s outline fades after a short pause. Press an arrow to reveal it again, then use `◀ ▲ ▼ ▶` to move sound and focus between streams, `OK` to open the floating stream picker (List, Favorites, Recent, By country, Search, Random) while the other streams keep playing — its **Category** and **Country** filters search every TV channel, on their own or together (all Sports channels, everything from Japan, or Sports in Argentina), `Hold OK` or `Menu` for options (add/remove streams, favorite, random), and `BACK` to exit keeping the active channel. In the picker, hold ↑ to jump to the top of the list. **Random** in the picker keeps its search, category and country; the Random settings fill in whatever the picker leaves open. Adaptive streams automatically cap to 540p when 3–4 streams run together, and broken panes automatically skip to working streams.
 - **Radio "Now Playing" screen:** full-screen radio shows the station logo, live song/artist metadata (ICY/Shoutcast when broadcast), local clock and sleep timer countdown, with gentle pixel shift to protect OLED screens.
 - **Sleep timer:** stop playback automatically after 15, 30, 45, 60 or 90 minutes, with a 1-minute warning and countdown badge.
-- **Automatic backup streams:** if a channel has more than one stream, the next one is tried when the first fails or stalls.
-- **Fewer endless spinners:** a stream that is still loading after 10 seconds is given up (change this with **Give up on a stream after**). With a longer wait chosen, WorldTV still moves on after about half of it when no data arrives at all. A live stream that stalls after playing is reloaded once at the live edge first, and one that falls behind rejoins the live edge instead of failing.
+- **Automatic backup streams:** if a channel has more than one stream, the next one is tried when the first fails or stalls. Pick one yourself with **Switch stream** in the full-screen options; the info bar shows which one is playing ("Stream 2 of 3").
+- **Fewer endless spinners:** a stream that is still loading after 10 seconds is given up (change this with **Give up on a stream after**). With a longer wait chosen, WorldTV still moves on after about half of it when no data arrives at all. A stream that stalls or breaks after it has been playing (for example when its live playlist stops updating for a moment) is reloaded at the live edge, up to three times in three minutes, before WorldTV gives up.
+- **Smoother live streams:** many live streams carry wrong clock stamps or number their programs inconsistently. WorldTV corrects both, so streams no longer stutter or jump when one program hands over to the next.
 - **Stream health:** optional readings in a corner of each stream: playback state, resolution, frame rate, bitrate, codecs, audio, buffer, live delay, dropped frames and time spent buffering. Only values the stream reports are shown. Turn it on and pick the corner from the full-screen options or in Settings.
-- **Closed captions:** shown over the picture when a channel's stream carries them (CEA-608/708 broadcast captions or subtitle tracks), larger in full screen. Off, on, or the same as the TV's own caption setting.
+- **Closed captions:** shown over the picture when a channel's stream carries them (CEA-608/708 broadcast captions or subtitle tracks), larger in full screen. Off, on, or the same as the TV's own caption setting. The full-screen options offer the captions switch only on streams that have captions.
 - **Resume:** the last channel starts again when you open the app (optionally straight in full screen).
 
 ### Finding things
 - **🌍 Globe:** a 3D globe you steer with the arrow keys. Each press hops to the next country in that direction, and the globe turns and zooms to fit it, so even Malta or Luxembourg is easy to reach. Countries without channels are dimmed and skipped.
-- **🔍 Search & browse (TV):** one page for finding channels. Type a name, or leave the box empty and browse. Chips under the box choose **All countries** or one country from a drop-down, and a category (News, Sports, Movies…) with a channel count on each. The search, country and category combine, for example "bbc" in News, or Sports in Argentina. Typing a country or category name offers it as a row; OK applies it as a filter. Recent searches appear as chips; hold OK on one to remove it. The keyboard opens only when you press OK on the search box.
+- **🔍 Search & browse (TV):** one page for finding channels. Type a name, or leave the box empty and browse. Chips under the box choose **All countries** or one country from a drop-down, and a category (News, Sports, Movies…) with a channel count on each. The search, country and category combine, for example "bbc" in News, or Sports in Argentina. Typing a country or category name offers it as a row; OK applies it as a filter. Recent searches appear as chips; hold OK on one to remove it, or clear them all in Settings. The keyboard opens only when you press OK on the search box.
 - **Search (radio):** by station or country name. Countries appear above the stations; open one to see all its stations.
 - Accents are ignored, and codes and common names work too ("uk", "usa", "u.s.a.", "gbr", "turkey", "holland", "deutschland"), as do English country names in any menu language.
 - **Radio genres & broadcast language:** a radio country's list has genre chips (Rock, Jazz, Talk, Christian & gospel…) with counts. You can also filter lists and Random by **Broadcast language** in Settings.
@@ -165,14 +166,14 @@ WorldTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). N
 | Update pop-up | ← / →, OK | Pick Install now or Later; BACK is Later |
 | Full screen | ↑ / ↓, CH+ / CH− | Previous / next channel |
 | | OK, → | Show / hide channel info |
-| | Hold OK (or Menu) | Open options (add or change stream, captions, quality, random channel, stream health, previous channel, backup stream, audio track, sleep timer, favorite) |
+| | Hold OK (or Menu) | Open options (add stream, change channel, switch stream, captions, quality, random channel, stream health, previous channel, audio track, sleep timer, favorite) |
 | | Last channel / ⏮ (on remotes that have them) | Previous channel |
 | | Bookmark (on remotes that have it) | Add or remove a favorite |
 | | ← | Back to the guide, with the menu open |
 | | BACK | Back to the guide, in the list |
 | Multi-view (2–4 streams) | ◀ ▲ ▼ ▶ | Reveal the active stream, then move sound and focus between streams |
 | | OK | Open the stream picker for the active stream (List, Favorites, Recent, By country, Search, Random). ↓ from the search box reaches the **Category** and **Country** filters: OK shows the choices with channel counts |
-| | Hold OK (or Menu) | Open options for the active stream (add or change stream, watch this one full screen, remove, layout, captions, quality, random, stream health, favorite) |
+| | Hold OK (or Menu) | Open options for the active stream (add stream, change channel, watch this one full screen, remove, layout, captions, quality, random, stream health, favorite) |
 | | CH+ / CH− | Change the channel on the active stream |
 | | BACK | Exit multi-view (keeps the active stream in full screen) |
 | Anywhere | Play/Pause | Stop / resume |
@@ -213,7 +214,7 @@ Open **⚙ Settings** near the top of the left menu (hold ↑ in the menu, then 
 | Backup & restore | Local Wi-Fi download/upload & TV-to-TV sync | |
 | Refresh lists (how often the TV and radio lists are downloaded again) | Every 6 or 12 hours, daily, every 3 days, weekly | Weekly |
 | Refresh lists now | Press OK: downloads the latest lists straight away | |
-| Clear favorites / Clear stats / Clear recently played | Press OK twice | |
+| Clear favorites / Clear stats / Clear recently played / Clear recent searches | Press OK twice | |
 | **About & updates** | | |
 | Check for updates | Press OK to check; OK again installs a newer version | |
 
@@ -246,6 +247,7 @@ app/src/main/java/app/worldtv/
   StreamHealth.java     stream health readings and corner placement
   StallWatch.java       when to keep waiting, reload or give up on a buffering stream
   ArrowText.java        lines ← → ↑ ↓ up with the text around them
+  PlaylistRepair.java   fixes live playlists' clock stamps and program numbering
   StreamOptions.java, SplitOutline.java, MultiLayout.java
                         per-stream captions and quality, the multi-view outline and layouts
   Channel.java, Group.java, Http.java, ImageLoader.java, Util.java

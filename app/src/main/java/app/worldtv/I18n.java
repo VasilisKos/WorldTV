@@ -212,6 +212,10 @@ final class I18n {
         m("Clear recently played", "Borrar reproducidos recientemente", "Effacer l'historique", "Verlauf löschen", "Limpar os recentes", "Cancella i recenti");
         m("Removes %d recently played channels and stations", "Quita %d canales y emisoras recientes", "Retire %d chaînes et stations récentes", "Entfernt %d zuletzt gespielte Sender", "Remove %d canais e estações recentes", "Rimuove %d canali e stazioni recenti");
         m("Nothing played yet", "Aún no se ha reproducido nada", "Rien n'a encore été lu", "Noch nichts abgespielt", "Nada tocado ainda", "Ancora niente riprodotto");
+        m("Clear recent searches", "Borrar búsquedas recientes", "Effacer les recherches récentes", "Letzte Suchen löschen", "Limpar pesquisas recentes", "Cancella le ricerche recenti");
+        m("Removes %d recent TV and radio searches", "Quita %d búsquedas recientes de TV y radio", "Retire %d recherches récentes TV et radio", "Entfernt %d letzte TV- und Radiosuchen", "Remove %d pesquisas recentes de TV e rádio", "Rimuove %d ricerche recenti di TV e radio");
+        m("No recent searches", "No hay búsquedas recientes", "Aucune recherche récente", "Keine letzten Suchen", "Nenhuma pesquisa recente", "Nessuna ricerca recente");
+        m("Recent searches cleared", "Búsquedas recientes borradas", "Recherches récentes effacées", "Letzte Suchen gelöscht", "Pesquisas recentes limpas", "Ricerche recenti cancellate");
         m("Recently played cleared", "Recientes borrados", "Historique effacé", "Verlauf gelöscht", "Recentes limpos", "Recenti cancellati");
         m("Search", "Buscar", "Rechercher", "Suche", "Pesquisar", "Cerca");
         m("Globe", "Globo", "Globe", "Globus", "Globo", "Globo");
@@ -296,7 +300,7 @@ final class I18n {
         m("OK  choose  ·  ← or BACK  close", "OK  elegir  ·  ← o ATRÁS  cerrar", "OK  choisir  ·  ← ou RETOUR  fermer", "OK  wählen  ·  ← oder ZURÜCK  schließen", "OK  escolher  ·  ← ou VOLTAR  fechar", "OK  scegli  ·  ← o INDIETRO  chiudi");
         m("Previous channel", "Canal anterior", "Chaîne précédente", "Vorheriger Sender", "Canal anterior", "Canale precedente");
         m("No previous channel yet", "Aún no hay canal anterior", "Aucune chaîne précédente", "Noch kein vorheriger Sender", "Nenhum canal anterior ainda", "Nessun canale precedente");
-        m("Stream source", "Fuente de emisión", "Source du flux", "Stream-Quelle", "Fonte da transmissão", "Sorgente flusso");
+        m("Switch stream", "Cambiar de emisión", "Changer de flux", "Stream wechseln", "Trocar transmissão", "Cambia flusso");
         m("Audio track", "Pista de audio", "Piste audio", "Tonspur", "Faixa de áudio", "Traccia audio");
         m("Track %d", "Pista %d", "Piste %d", "Spur %d", "Faixa %d", "Traccia %d");
         m("Split screen", "Pantalla dividida", "Écran partagé", "Geteilter Bildschirm", "Tela dividida", "Schermo diviso");
@@ -318,7 +322,7 @@ final class I18n {
         m("Open another channel first to use split screen", "Abre otro canal primero para usar la pantalla dividida", "Ouvrez d'abord une autre chaîne pour l'écran partagé", "Öffne zuerst einen weiteren Sender für den geteilten Bildschirm", "Abra outro canal primeiro para usar a tela dividida", "Apri prima un altro canale per usare lo schermo diviso");
         m("← →  switch sound", "← →  cambiar sonido", "← →  changer le son", "← →  Ton wechseln", "← →  trocar som", "← →  cambia audio");
         m("Hold OK  streams", "Mantén OK  canales", "OK maintenu  flux", "OK halten  Streams", "Segure OK  canais", "Tieni OK  canali");
-        m("Change stream", "Cambiar canal", "Changer de flux", "Stream wechseln", "Trocar canal", "Cambia canale");
+        m("Change channel", "Cambiar canal", "Changer de chaîne", "Kanal wechseln", "Trocar canal", "Cambia canale");
         m("Pick a random channel for this pane", "Elige un canal al azar para esta vista", "Choisit une chaîne au hasard pour ce cadre", "Wählt einen zufälligen Sender für dieses Feld", "Escolhe um canal aleatório para esta tela", "Sceglie un canale a caso per questo riquadro");
         m("OK  change stream", "OK  cambiar canal", "OK  changer de flux", "OK  Stream wechseln", "OK  trocar canal", "OK  cambia canale");
         m("Hold OK  options", "Mantén OK  opciones", "OK maintenu  options", "OK halten  Optionen", "Segure OK  opções", "Tieni OK  opzioni");
@@ -416,6 +420,7 @@ final class I18n {
         m("Codec", "Códec", "Codec", "Codec", "Codec", "Codec");
         m("Dropped frames", "Fotogramas perdidos", "Images perdues", "Verworfene Frames", "Quadros descartados", "Fotogrammi persi");
         m("Hidden", "Oculto", "Masqué", "Ausgeblendet", "Oculto", "Nascosto");
+        m("feed stopped updating", "la señal dejó de actualizarse", "le flux ne se met plus à jour", "Feed wird nicht mehr aktualisiert", "o sinal parou de atualizar", "il flusso non si aggiorna più");
         m("Live delay", "Retraso en directo", "Retard du direct", "Live-Verzögerung", "Atraso ao vivo", "Ritardo diretta");
         m("Paused", "En pausa", "En pause", "Pausiert", "Em pausa", "In pausa");
         m("Playback details in a corner of each stream", "Datos de reproducción en una esquina de cada transmisión", "Détails de lecture dans un coin de chaque flux", "Wiedergabedetails in einer Ecke jedes Streams", "Detalhes da reprodução em um canto de cada transmissão", "Dettagli di riproduzione in un angolo di ogni stream");

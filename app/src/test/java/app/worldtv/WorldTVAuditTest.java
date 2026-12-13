@@ -647,13 +647,14 @@ public class WorldTVAuditTest {
         w.start(0);
         assertArrayEquals(new long[]{10_000, fail}, tickUntilAction(w, 1_000, 60_000, false, 10_000));
 
-        // A stream that played and then stalls is reloaded once, then given up.
+        // A stream that played and then stalls is reloaded three times, then given up.
         w.start(0);
         w.ready();
         w.buffering(100_000);
         assertArrayEquals(new long[]{113_000, reload}, tickUntilAction(w, 101_000, 200_000, false, 25_000));
-        w.buffering(113_500);
-        assertArrayEquals(new long[]{126_000, fail}, tickUntilAction(w, 114_000, 200_000, false, 25_000));
+        assertArrayEquals(new long[]{126_000, reload}, tickUntilAction(w, 114_000, 200_000, false, 25_000));
+        assertArrayEquals(new long[]{139_000, reload}, tickUntilAction(w, 127_000, 200_000, false, 25_000));
+        assertArrayEquals(new long[]{152_000, fail}, tickUntilAction(w, 140_000, 200_000, false, 25_000));
 
         // Left buffering when the player stopped: buffering again later starts a fresh wait.
         w.start(0);
@@ -663,5 +664,100 @@ public class WorldTVAuditTest {
         // Not buffering: nothing to do.
         w.ready();
         assertArrayEquals(new long[]{-1, StallWatch.Step.WAIT.ordinal()}, tickUntilAction(w, 601_000, 700_000, false, 10_000));
+    }
+
+    @Test
+    public void brokenStreamsThatPlayedAreReloadedBeforeGivingUp() {
+        StallWatch w = new StallWatch();
+        // A stream that never played fails over at once.
+        w.start(0);
+        assertEquals(-1, w.retryAfterError(5_000));
+        // One that played (e.g. its live playlist stopped updating) is reloaded after 2, 4 and 6 s.
+        w.ready();
+        assertEquals(2_000, w.retryAfterError(10_000));
+        assertEquals(4_000, w.retryAfterError(40_000));
+        assertEquals(6_000, w.retryAfterError(70_000));
+        assertEquals(-1, w.retryAfterError(100_000));
+        // The budget refills as old reloads leave the 3-minute window.
+        assertEquals(6_000, w.retryAfterError(190_000));
+        // A new stream starts with a full budget, once it has played.
+        w.start(200_000);
+        assertEquals(-1, w.retryAfterError(201_000));
+        w.ready();
+        assertEquals(2_000, w.retryAfterError(202_000));
+    }
+
+    @Test
+    public void liveFeedsStuckLongAgoAreNotReloaded() {
+        long now = 1_765_000_000_000L;
+        assertFalse(MainActivity.frozenLive(now - 30_000, now));                // a normal short stall
+        assertFalse(MainActivity.frozenLive(now - 14L * 3_600_000, now));      // an encoder clock hours off
+        assertTrue(MainActivity.frozenLive(now - 25L * 3_600_000, now));
+        assertTrue(MainActivity.frozenLive(now - 366L * 24 * 3_600_000, now)); // frozen a year ago
+    }
+
+    @Test
+    public void liveDelayStaysReadableWhenFarBehind() {
+        assertEquals("4.5 s", StreamHealth.delay(4_500));
+        assertEquals("5 min", StreamHealth.delay(5 * 60_000 + 10_000));
+        assertEquals("3 h", StreamHealth.delay(3 * 3_600_000L));
+        assertEquals("366 d", StreamHealth.delay(366L * 86_400_000));
+        assertEquals("0.0 s", StreamHealth.delay(-5));
+    }
+
+    @Test
+    public void playlistStampsAreRemovedAndTheNewestSegmentIsDated() {
+        String pl = "#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXT-X-MEDIA-SEQUENCE:7\n"
+                + "#EXTINF:6.0,\na.ts\n#EXT-X-PROGRAM-DATE-TIME:2026-12-13T15:39:26.869Z\r\n#EXTINF:5.5,\nb.ts\n"
+                + "#EXT-X-DISCONTINUITY\n#EXT-X-PROGRAM-DATE-TIME:2026-12-13T15:50:00Z\n#EXTINF:0.8,\nc.ts";
+        PlaylistRepair.Repaired r = PlaylistRepair.repair(pl, new java.util.TreeMap<>());
+        assertEquals("#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXT-X-MEDIA-SEQUENCE:7\n"
+                + "#EXTINF:6.0,\na.ts\n#EXTINF:5.5,\nb.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:0.8,\nc.ts", r.text);
+        assertEquals("2026-12-13T15:39:26.869Z", r.stamp);   // the first stamp dates the segment after it
+        assertEquals(6.0, r.secondsBefore, 1e-9);
+        assertEquals(12.3, r.secondsTotal, 1e-9);
+        // Multivariant playlists are left alone.
+        assertNull(PlaylistRepair.repair("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n", new java.util.TreeMap<>()));
+    }
+
+    @Test
+    public void discontinuityCountsStayTheSameForEachSegment() {
+        java.util.TreeMap<Long, Long> counts = new java.util.TreeMap<>();
+        // Segments 100-102, then a new program from 103: counts 5, 5, 5, 6.
+        String first = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-DISCONTINUITY-SEQUENCE:5\n"
+                + "#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n#EXTINF:6,\nc.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:6,\nd.ts\n";
+        assertTrue(PlaylistRepair.repair(first, counts).text.contains("#EXT-X-DISCONTINUITY-SEQUENCE:5\n"));
+        // The next refresh claims 7 for the same segments (seen on a live feed); 101 is still 5.
+        String next = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:101\n#EXT-X-DISCONTINUITY-SEQUENCE:7\n"
+                + "#EXTINF:6,\nb.ts\n#EXTINF:6,\nc.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:6,\nd.ts\n#EXTINF:6,\ne.ts\n";
+        PlaylistRepair.Repaired r = PlaylistRepair.repair(next, counts);
+        assertTrue(r.text.contains("#EXT-X-DISCONTINUITY-SEQUENCE:5\n"));
+        assertFalse(r.text.contains(":7"));
+        assertEquals(Long.valueOf(6), counts.get(104L));
+        // Once the first program has left the window, the count is the second program's: 6.
+        String later = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:103\n#EXT-X-DISCONTINUITY-SEQUENCE:4\n"
+                + "#EXTINF:6,\nd.ts\n#EXTINF:6,\ne.ts\n#EXTINF:6,\nf.ts\n";
+        assertTrue(PlaylistRepair.repair(later, counts).text.contains("#EXT-X-DISCONTINUITY-SEQUENCE:6\n"));
+        // A playlist without the header gets one when the remembered count isn't 0.
+        String bare = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:104\n#EXTINF:6,\ne.ts\n";
+        assertTrue(PlaylistRepair.repair(bare, counts).text.startsWith("#EXTM3U\n#EXT-X-DISCONTINUITY-SEQUENCE:6\n"));
+        // A restarted stream (numbering far back) starts afresh with the server's count.
+        String restarted = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1\n#EXT-X-DISCONTINUITY-SEQUENCE:0\n#EXTINF:6,\nz.ts\n";
+        counts.put(1000L, 50L);
+        assertTrue(PlaylistRepair.repair(restarted, counts).text.contains("#EXT-X-DISCONTINUITY-SEQUENCE:0\n"));
+    }
+
+
+    @Test
+    public void radioListCachesKeepOnlyTheMostRecentlyUsed() {
+        java.util.Map<String, Integer> m = RadioRepository.recent(3);
+        m.put("us", 1);
+        m.put("fr", 2);
+        m.put("de", 3);
+        m.get("us");            // used again, so it stays
+        m.put("jp", 4);         // the least recently used, fr, goes
+        assertEquals(3, m.size());
+        assertTrue(m.containsKey("us"));
+        assertFalse(m.containsKey("fr"));
     }
 }
