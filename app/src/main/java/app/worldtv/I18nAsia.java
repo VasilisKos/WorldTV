@@ -306,6 +306,7 @@ final class I18nAsia {
         a("Couldn't install the update", "无法安装更新", "アップデートをインストールできませんでした", "업데이트를 설치할 수 없습니다", "अपडेट इंस्टॉल नहीं हो सका", "Không cài được bản cập nhật", "ติดตั้งอัปเดตไม่ได้", "Pembaruan tidak dapat dipasang");
         a("Try again", "重试", "再試行", "다시 시도", "फिर कोशिश करें", "Thử lại", "ลองอีกครั้ง", "Coba lagi");
 
+        a("Release notes", "更新说明", "リリースノート", "업데이트 내용", "रिलीज़ नोट्स", "Ghi chú phát hành", "รายละเอียดการอัปเดต", "Catatan rilis");
         a("Update available", "有可用更新", "アップデートがあります", "업데이트 가능", "अपडेट उपलब्ध है", "Có bản cập nhật", "มีอัปเดตใหม่", "Pembaruan tersedia");
         a("WorldTV %s is ready to install. You have %s.", "WorldTV %s 可以安装了。当前版本：%s。", "WorldTV %s をインストールできます。現在のバージョン：%s", "WorldTV %s를 설치할 수 있습니다. 현재 버전: %s", "WorldTV %s इंस्टॉल के लिए तैयार है। आपके पास %s है।", "WorldTV %s đã sẵn sàng để cài. Bạn đang dùng %s.", "WorldTV %s พร้อมติดตั้งแล้ว คุณใช้เวอร์ชัน %s", "WorldTV %s siap dipasang. Versi Anda %s.");
         a("Install now", "立即安装", "今すぐインストール", "지금 설치", "अभी इंस्टॉल करें", "Cài ngay", "ติดตั้งเลย", "Pasang sekarang");

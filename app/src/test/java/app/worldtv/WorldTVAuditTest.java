@@ -95,13 +95,13 @@ public class WorldTVAuditTest {
 
     @Test
     public void updateUrlAllowlistEnforcesHttpsAndGitHubHosts() {
-        assertTrue(MainActivity.isAllowedUpdateUrl("https://github.com/hcallen/WorldTV/releases/download/v1.1.14/WorldTV.apk"));
-        assertTrue(MainActivity.isAllowedUpdateUrl("https://objects.githubusercontent.com/abc/WorldTV.apk"));
-        assertTrue(MainActivity.isAllowedUpdateUrl("https://release-assets.githubusercontent.com/abc/WorldTV.apk"));
-        assertFalse(MainActivity.isAllowedUpdateUrl("http://github.com/hcallen/WorldTV/releases/download/v1.1.14/WorldTV.apk"));
-        assertFalse(MainActivity.isAllowedUpdateUrl("https://github.com.evil.example/WorldTV.apk"));
-        assertFalse(MainActivity.isAllowedUpdateUrl("file:///sdcard/WorldTV.apk"));
-        assertFalse(MainActivity.isAllowedUpdateUrl(null));
+        assertTrue(UpdateRelease.isAllowedUpdateUrl("https://github.com/hcallen/WorldTV/releases/download/v1.1.14/WorldTV.apk"));
+        assertTrue(UpdateRelease.isAllowedUpdateUrl("https://objects.githubusercontent.com/abc/WorldTV.apk"));
+        assertTrue(UpdateRelease.isAllowedUpdateUrl("https://release-assets.githubusercontent.com/abc/WorldTV.apk"));
+        assertFalse(UpdateRelease.isAllowedUpdateUrl("http://github.com/hcallen/WorldTV/releases/download/v1.1.14/WorldTV.apk"));
+        assertFalse(UpdateRelease.isAllowedUpdateUrl("https://github.com.evil.example/WorldTV.apk"));
+        assertFalse(UpdateRelease.isAllowedUpdateUrl("file:///sdcard/WorldTV.apk"));
+        assertFalse(UpdateRelease.isAllowedUpdateUrl(null));
     }
 
     // ---- 2. Http scheme & HTTPS enforcement ----
@@ -472,5 +472,34 @@ public class WorldTVAuditTest {
         assertEquals(2, data.filterOptions(true, "US").size());
         assertEquals("FR", data.filterOptions(false, "news").get(1).id);
         assertEquals(2, data.filterOptions(false, "news").size());
+    }
+
+    @Test
+    public void releaseNotesComeFromTheSameReleaseAsTheApk() throws Exception {
+        String apk = "https://github.com/hcallen/WorldTV/releases/download/v1.1.14/WorldTV.apk";
+        JSONObject release = new JSONObject().put("tag_name", "v1.1.14")
+                .put("body", "  New layouts\r\n\r\n• Grid\r\n• Focus\n")
+                .put("assets", new JSONArray()
+                        .put(new JSONObject().put("name", "Other.apk").put("browser_download_url", apk))
+                        .put(new JSONObject().put("name", "WorldTV.apk").put("browser_download_url", apk)));
+        UpdateRelease result = UpdateRelease.parse(release);
+        assertEquals("1.1.14", result.version);
+        assertEquals(apk, result.apk);
+        assertEquals("New layouts\n\n• Grid\n• Focus", result.notes);
+        assertEquals("", UpdateRelease.parse(release.put("body", JSONObject.NULL)).notes);
+        assertEquals("", UpdateRelease.parse(release.put("body", " \n ")).notes);
+        release.remove("body");
+        assertEquals("", UpdateRelease.parse(release).notes);
+    }
+
+    @Test
+    public void notesAloneCannotMakeAnUpdateInstallable() throws Exception {
+        JSONObject release = new JSONObject().put("body", "Release notes");
+        assertNull(UpdateRelease.parse(release));
+        release.put("tag_name", "v1.1.15");
+        assertNull(UpdateRelease.parse(release).apk);
+        release.put("assets", new JSONArray().put(new JSONObject().put("name", "WorldTV.apk")
+                .put("browser_download_url", "https://example.org/WorldTV.apk")));
+        assertNull(UpdateRelease.parse(release).apk);
     }
 }

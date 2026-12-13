@@ -77,11 +77,11 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
   Kept only on the TV; clear them in Settings.
 - **14 menu languages:** English, Español, Français, Deutsch, Português, Italiano, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย, Bahasa Indonesia, or the device language. Country names are translated for every country and the lists re-sort in the new language.
 - **Backup, restore & TV-to-TV sync:** in **Settings → Data → Backup & restore**, WorldTV starts a temporary local Wi-Fi page (protected by a per-session 6-digit PIN shown on the TV) so you can download or upload a `.json` backup of your Settings, Favorites, My channels/stations, Recent and Stats from a phone or computer — or sync directly from another TV on the same Wi-Fi by typing its IP address and PIN.
-- **Updates:** WorldTV checks GitHub a few seconds after it opens and shows a pop-up when a newer version is out; **Check for updates** in Settings does the same on demand. Installing downloads the new version and hands it to Android's installer, which asks you to confirm (and, the first time, to allow WorldTV to install apps). Updates keep your settings, favorites, Recent, stats and your own channels.
+- **Updates:** WorldTV checks GitHub a few seconds after it opens and shows a pop-up when a newer version is out. **Check for updates** in Settings does the same on demand. The prompt shows the release notes when available. Use **▲ / ▼** to scroll, **◀ / ▶** to choose **Install now** or **Later**, and **OK** to confirm. Installing downloads the new version and hands it to Android's installer, which asks you to confirm (and, the first time, to allow WorldTV to install apps). Updates keep your settings, favorites, Recent, stats and your own channels.
 
 ## Install
 
-One APK works on Google TV, Android TV and Amazon Fire TV. Every push to `main` builds it with GitHub Actions and publishes it under **Releases** as the version set in `app/build.gradle` (for example `v1.1.14`). The newest three versions are kept. The latest is always at the same link:
+One APK works on Google TV, Android TV and Amazon Fire TV. Every push to `main` builds it with GitHub Actions and publishes it under **Releases** as the version set in `app/build.gradle` (for example `v1.1.15`). The newest three versions are kept. The latest is always at the same link:
 
 ```
 https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV.apk
@@ -241,7 +241,7 @@ docs/screenshots/                    images used in this README
 ## Notes
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
-- **Versions:** each release raises `versionName` by one small step (1.1.13 → 1.1.14) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
+- **Versions:** each release raises `versionName` by one small step (1.1.14 → 1.1.15) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
 - **Your data stays on the TV:** settings, favorites, Recent, stats and your own channels are stored on the device and survive updates. Nothing about you is sent anywhere; the network is used only for the channel lists, channel logos, the streams themselves, the update check on GitHub, and, only while **Backup & restore** is open, a page on your home Wi-Fi (or the other TV you sync from).
 - **Country names** follow the data sources, which use current official names (for example Türkiye and Czechia). Search also accepts the familiar names ("turkey", "czech republic").
 - **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java) and [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java); corrections are welcome.

@@ -1107,7 +1107,7 @@ public class MainActivity extends Activity {
 
         header("About");
         action("Check for updates", () -> I18n.f("Installed version: %s", installedVersion())
-                        + (updateState == UPDATE_AVAILABLE ? "  ·  " + I18n.f("Version %s is available", updateVersion) : ""),
+                        + (updateState == UPDATE_AVAILABLE ? "  ·  " + I18n.f("Version %s is available", updateRelease.version) : ""),
                 this::updateLabel, this::checkOrInstallUpdate, () -> { });
 
         String v = installedVersion();
@@ -1134,7 +1134,8 @@ public class MainActivity extends Activity {
     private static final int UPDATE_IDLE = 0, UPDATE_CHECKING = 1, UPDATE_CURRENT = 2, UPDATE_AVAILABLE = 3,
             UPDATE_DOWNLOADING = 4, UPDATE_CHECK_FAILED = 5, UPDATE_INSTALL_FAILED = 6;
     private int updateState = UPDATE_IDLE;
-    private String updateVersion, updateUrl;
+    private UpdateRelease updateRelease;
+    private boolean manualUpdateCheck;
 
     private String installedVersion() {
         try {
@@ -1166,26 +1167,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    static boolean isAllowedUpdateUrl(String url) {
-        if (url == null) return false;
-        try {
-            java.net.URL u = new java.net.URL(url);
-            if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
-            String host = u.getHost().toLowerCase(Locale.ROOT);
-            return host.equals("github.com")
-                    || host.equals("objects.githubusercontent.com")
-                    || host.equals("release-assets.githubusercontent.com")
-                    || host.endsWith(".githubusercontent.com");
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
     private String updateLabel() {
         switch (updateState) {
             case UPDATE_CHECKING: return I18n.t("Checking…");
             case UPDATE_CURRENT: return I18n.t("Up to date");
-            case UPDATE_AVAILABLE: return I18n.f("Install %s", updateVersion);
+            case UPDATE_AVAILABLE: return I18n.t(updateRelease.notes.isEmpty() ? "Install now" : "Release notes");
             case UPDATE_DOWNLOADING: return I18n.t("Downloading…");
             case UPDATE_CHECK_FAILED: return I18n.t("Couldn't check");
             case UPDATE_INSTALL_FAILED: return I18n.t("Try again");
@@ -1197,52 +1183,52 @@ public class MainActivity extends Activity {
         for (Runnable r : settingsRefreshers) r.run();
     }
 
-    /** Looks up the newest release on GitHub; calls back on the UI thread with (version, apk url), or nulls. */
-    private void fetchLatestRelease(java.util.function.BiConsumer<String, String> done) {
+    private void checkForUpdateAtStart() {
+        if (updateState == UPDATE_IDLE) checkUpdate(false);
+    }
+
+    private void checkOrInstallUpdate() {
+        if (updateState == UPDATE_DOWNLOADING) return;
+        if (updateState == UPDATE_AVAILABLE || updateState == UPDATE_INSTALL_FAILED) {
+            showUpdatePopup();
+            return;
+        }
+        checkUpdate(true);
+    }
+
+    private void checkUpdate(boolean manual) {
+        manualUpdateCheck = manual;
+        if (updateState == UPDATE_CHECKING) return;
+        updateState = UPDATE_CHECKING;
+        refreshSettingsRows();
         runBg(() -> {
-            String tag = null, url = null;
             try {
-                JSONObject o = new JSONObject(Http.getStringHttps(UPDATE_API));
-                tag = o.optString("tag_name").replaceFirst("^v", "");
-                JSONArray assets = o.optJSONArray("assets");
-                if (assets != null) {
-                    for (int i = 0; i < assets.length(); i++) {
-                        JSONObject a = assets.getJSONObject(i);
-                        if ("WorldTV.apk".equals(a.optString("name"))) {
-                            String candidate = a.optString("browser_download_url");
-                            if (isAllowedUpdateUrl(candidate)) url = candidate;
-                        }
-                    }
-                }
+                UpdateRelease release = UpdateRelease.parse(new JSONObject(Http.getStringHttps(UPDATE_API)));
+                postUi(() -> finishUpdateCheck(release));
             } catch (Exception e) {
-                tag = null;
+                postUi(() -> finishUpdateCheck(null));
             }
-            final String latest = tag == null || tag.isEmpty() ? null : tag, apk = url;
-            postUi(() -> done.accept(latest, apk));
         });
     }
 
-    /** First OK checks GitHub; if a newer version is there, the next OK downloads and installs it. */
-    private void checkOrInstallUpdate() {
-        if (updateState == UPDATE_CHECKING || updateState == UPDATE_DOWNLOADING) return;
-        if (updateState == UPDATE_AVAILABLE || updateState == UPDATE_INSTALL_FAILED) {
-            downloadAndInstall();
-            return;
+    private void finishUpdateCheck(UpdateRelease release) {
+        if (release == null) {
+            updateState = UPDATE_CHECK_FAILED;
+        } else if (compareVersions(release.version, installedVersion()) <= 0) {
+            updateState = UPDATE_CURRENT;
+        } else if (release.apk == null) {
+            updateState = UPDATE_CHECK_FAILED;
+        } else {
+            updateRelease = release;
+            updateState = UPDATE_AVAILABLE;
         }
-        updateState = UPDATE_CHECKING;
         refreshSettingsRows();
-        fetchLatestRelease((latest, apk) -> {
-            if (latest == null) {
-                updateState = UPDATE_CHECK_FAILED;
-            } else if (apk != null && compareVersions(latest, installedVersion()) > 0) {
-                updateState = UPDATE_AVAILABLE;
-                updateVersion = latest;
-                updateUrl = apk;
-            } else {
-                updateState = UPDATE_CURRENT;
-            }
-            refreshSettingsRows();
-        });
+        if (updateState != UPDATE_AVAILABLE || stopped || fullscreen) return;
+        if (manualUpdateCheck) {
+            if (settingsShowing() && !backupShowing() && !randomPickerShowing()) showUpdatePopup();
+        } else if (!anyOverlayShowing()) {
+            showUpdatePopup();
+        }
     }
 
     // ------------------------------------------------------------------ my channels / my stations
@@ -1409,8 +1395,10 @@ public class MainActivity extends Activity {
         channelList.requestFocus();
     }
 
-    // A small pop-up when the app opens and a newer version is out.
+    // Both startup and Settings use the same update confirmation.
     private FrameLayout updatePopup;
+    private ScrollView updateNotesScroll;
+    private TextView updateNotesTitle, updateNotes;
     private TextView updatePopupText, updateInstallButton, updateLaterButton;
 
     private void buildUpdatePopup() {
@@ -1426,6 +1414,25 @@ public class MainActivity extends Activity {
         updatePopupText = text(14, MUTED, false);
         updatePopupText.setPadding(0, dp(8), 0, dp(18));
         card.addView(updatePopupText);
+        updateNotesTitle = text(15, ACCENT, true);
+        updateNotesTitle.setText(I18n.t("Release notes"));
+        card.addView(updateNotesTitle);
+        updateNotesScroll = new ScrollView(this);
+        updateNotesScroll.setFocusable(false);
+        updateNotesScroll.setScrollbarFadingEnabled(false);
+        updateNotes = text(15, TEXT, false);
+        updateNotes.setLineSpacing(dp(3), 1f);
+        updateNotes.setPadding(0, dp(6), dp(14), dp(6));
+        updateNotesScroll.addView(updateNotes, new ScrollView.LayoutParams(MATCH, WRAP));
+        // Only the notes shrink when the card reaches the available screen height.
+        LinearLayout.LayoutParams notesParams = new LinearLayout.LayoutParams(MATCH, WRAP, 1f);
+        notesParams.bottomMargin = dp(16);
+        card.addView(updateNotesScroll, notesParams);
+        updateNotesScroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            boolean scrollable = updateNotes.getHeight() > b - t;
+            updateNotesTitle.setText(I18n.t("Release notes"));
+            if (scrollable) updateNotesTitle.append("   ▲ ▼");
+        });
         LinearLayout buttons = new LinearLayout(this);
         updateInstallButton = modeButton(I18n.t("Install now"));
         updateInstallButton.setSelected(true); // shown as the main choice
@@ -1443,7 +1450,9 @@ public class MainActivity extends Activity {
             downloadAndInstall();
         });
         updateLaterButton.setOnClickListener(v -> hideUpdatePopup());
-        updatePopup.addView(card, new FrameLayout.LayoutParams(dp(460), WRAP, Gravity.CENTER));
+        FrameLayout.LayoutParams bounds = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER);
+        bounds.setMargins(dp(24), dp(24), dp(24), dp(24));
+        updatePopup.addView(card, bounds);
         root.addView(updatePopup, new FrameLayout.LayoutParams(MATCH, MATCH));
     }
 
@@ -1453,20 +1462,20 @@ public class MainActivity extends Activity {
 
     private View focusBeforePopup;
 
-    /** Checks quietly a few seconds after start; shows the pop-up only when there's something newer. */
-    private void checkForUpdateAtStart() {
-        fetchLatestRelease((latest, apk) -> {
-            if (latest == null || apk == null || compareVersions(latest, installedVersion()) <= 0) return;
-            updateState = UPDATE_AVAILABLE;
-            updateVersion = latest;
-            updateUrl = apk;
-            refreshSettingsRows();
-            if (fullscreen || anyOverlayShowing()) return;
-            updatePopupText.setText(I18n.f("WorldTV %s is ready to install. You have %s.", latest, installedVersion()));
-            focusBeforePopup = getCurrentFocus();
-            updatePopup.setVisibility(View.VISIBLE);
-            updateInstallButton.requestFocus();
-        });
+    private void showUpdatePopup() {
+        if (updateRelease == null || updatePopupShowing()) return;
+        boolean hasNotes = !updateRelease.notes.isEmpty();
+        updatePopupText.setText(I18n.f("WorldTV %s is ready to install. You have %s.",
+                updateRelease.version, installedVersion()));
+        View card = updatePopup.getChildAt(0);
+        card.getLayoutParams().width = Math.min(dp(hasNotes ? 600 : 460), root.getWidth() - dp(48));
+        updateNotesTitle.setVisibility(hasNotes ? View.VISIBLE : View.GONE);
+        updateNotesScroll.setVisibility(hasNotes ? View.VISIBLE : View.GONE);
+        updateNotes.setText(updateRelease.notes);
+        updateNotesScroll.scrollTo(0, 0);
+        focusBeforePopup = getCurrentFocus();
+        updatePopup.setVisibility(View.VISIBLE);
+        updateInstallButton.requestFocus();
     }
 
     private void hideUpdatePopup() {
@@ -1510,13 +1519,13 @@ public class MainActivity extends Activity {
     }
 
     private void downloadAndInstall() {
-        if (!isAllowedUpdateUrl(updateUrl)) {
+        if (updateRelease == null || !UpdateRelease.isAllowedUpdateUrl(updateRelease.apk)) {
             updateState = UPDATE_INSTALL_FAILED;
             toast(I18n.t("Couldn't install the update"));
             refreshSettingsRows();
             return;
         }
-        final String url = updateUrl;
+        final String url = updateRelease.apk;
         updateState = UPDATE_DOWNLOADING;
         refreshSettingsRows();
         runBg(() -> {
@@ -6001,6 +6010,29 @@ public class MainActivity extends Activity {
             return super.dispatchKeyEvent(e);
         }
 
+        if (updatePopupShowing()) {
+            switch (k) {
+                case KeyEvent.KEYCODE_BACK:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    if (up) hideUpdatePopup();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    if (down) updateInstallButton.requestFocus();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    if (down) updateLaterButton.requestFocus();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    if (down && updateNotesScroll.isShown()) {
+                        int step = Math.max(dp(32), updateNotesScroll.getHeight() * 2 / 3);
+                        updateNotesScroll.scrollBy(0, k == KeyEvent.KEYCODE_DPAD_DOWN ? step : -step);
+                    }
+                    return true;
+                default:
+                    return super.dispatchKeyEvent(e);
+            }
+        }
         if (settingsShowing()) {
             if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
                 if (up) hideSettings();
@@ -6045,25 +6077,6 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
                     if (!onButton) return super.dispatchKeyEvent(e); // moves the cursor in a field
                     if (down) (k == KeyEvent.KEYCODE_DPAD_LEFT ? addSaveButton : addCancelButton).requestFocus();
-                    return true;
-                default:
-                    return super.dispatchKeyEvent(e);
-            }
-        }
-        if (updatePopupShowing()) {
-            switch (k) {
-                case KeyEvent.KEYCODE_BACK:
-                case KeyEvent.KEYCODE_ESCAPE:
-                    if (up) hideUpdatePopup();
-                    return true;
-                case KeyEvent.KEYCODE_DPAD_LEFT:
-                    if (down) updateInstallButton.requestFocus();
-                    return true;
-                case KeyEvent.KEYCODE_DPAD_RIGHT:
-                    if (down) updateLaterButton.requestFocus();
-                    return true;
-                case KeyEvent.KEYCODE_DPAD_UP:
-                case KeyEvent.KEYCODE_DPAD_DOWN:
                     return true;
                 default:
                     return super.dispatchKeyEvent(e);
@@ -6423,9 +6436,9 @@ public class MainActivity extends Activity {
         if (globeShowing()) { hideGlobe(); return; }
         if (backupShowing()) { hideBackup(); return; }
         if (randomPickerShowing()) { hideRandomCountryPicker(); return; }
+        if (updatePopupShowing()) { hideUpdatePopup(); return; }
         if (settingsShowing()) { hideSettings(); return; }
         if (addCustomShowing()) { hideAddCustom(); return; }
-        if (updatePopupShowing()) { hideUpdatePopup(); return; }
         if (statsShowing()) {
             if (statsRecap) showStats();
             else hideStats();
