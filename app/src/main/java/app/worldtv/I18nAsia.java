@@ -180,7 +180,6 @@ final class I18nAsia {
         a("Backup restored", "备份已恢复", "バックアップを復元しました", "백업이 복원되었습니다", "बैकअप रीस्टोर हो गया", "Đã khôi phục sao lưu", "กู้คืนข้อมูลสำรองแล้ว", "Cadangan dipulihkan");
         a("Category", "类别", "カテゴリ", "카테고리", "श्रेणी", "Thể loại", "หมวดหมู่", "Kategori");
         a("All categories", "所有类别", "すべてのカテゴリ", "모든 카테고리", "सभी श्रेणियाँ", "Tất cả thể loại", "ทุกหมวดหมู่", "Semua kategori");
-        a("Clear filters", "清除筛选", "フィルターを解除", "필터 지우기", "फ़िल्टर हटाएँ", "Xóa bộ lọc", "ล้างตัวกรอง", "Hapus filter");
         a("Search, groups, recent, or by country", "搜索、分组、最近或按国家", "検索、グループ、最近、国別", "검색, 그룹, 최근 또는 국가별", "खोजें, समूह, हाल के या देश के अनुसार", "Tìm kiếm, nhóm, gần đây hoặc theo quốc gia", "ค้นหา กลุ่ม ล่าสุด หรือตามประเทศ", "Cari, grup, terbaru, atau per negara");
         a("▲ ▼  scroll", "▲ ▼  滚动", "▲ ▼  スクロール", "▲ ▼  스크롤", "▲ ▼  स्क्रॉल करें", "▲ ▼  cuộn", "▲ ▼  เลื่อน", "▲ ▼  gulir");
         a("Country", "国家/地区", "国", "국가", "देश", "Quốc gia", "ประเทศ", "Negara");

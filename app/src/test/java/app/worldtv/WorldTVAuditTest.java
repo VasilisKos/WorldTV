@@ -1265,6 +1265,12 @@ public class WorldTVAuditTest {
         // A short limit wins over the quiet check.
         w.start(0);
         assertArrayEquals(new long[]{10_000, fail}, tickUntilAction(w, 1_000, 60_000, false, 10_000));
+        // The default 15 s: nothing arriving gives up after 12 s, a slow stream gets the full 15 s.
+        assertEquals(15, MainActivity.DEFAULT_STALL_SECS);
+        w.start(0);
+        assertArrayEquals(new long[]{12_000, fail}, tickUntilAction(w, 1_000, 60_000, false, 15_000));
+        w.start(0);
+        assertArrayEquals(new long[]{15_000, fail}, tickUntilAction(w, 1_000, 60_000, true, 15_000));
 
         // A stream that played and then stalls is reloaded three times, then given up.
         w.start(0);

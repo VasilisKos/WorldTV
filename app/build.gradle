@@ -13,8 +13,8 @@ android {
         targetSdk = 35
         // versionName is what people see: one small step per published release (1.1 -> 1.2).
         // versionCode only ever goes up by 1 per release; Android won't install a lower one over a higher one.
-        versionCode = 29
-        versionName = '1.2.3'
+        versionCode = 30
+        versionName = '1.2.4'
     }
 
     // Release signing key. It is never stored in this repository:

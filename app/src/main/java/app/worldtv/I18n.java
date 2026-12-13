@@ -375,7 +375,6 @@ final class I18n {
         m("Backup restored", "Copia restaurada", "Sauvegarde restaurée", "Sicherung wiederhergestellt", "Backup restaurado", "Backup ripristinato");
         m("Category", "Categoría", "Catégorie", "Kategorie", "Categoria", "Categoria");
         m("All categories", "Todas las categorías", "Toutes les catégories", "Alle Kategorien", "Todas as categorias", "Tutte le categorie");
-        m("Clear filters", "Quitar filtros", "Effacer les filtres", "Filter löschen", "Limpar filtros", "Rimuovi filtri");
         m("Search, groups, recent, or by country", "Buscar, grupos, recientes o por país", "Recherche, groupes, récents ou par pays", "Suche, Gruppen, Verlauf oder nach Land", "Pesquisa, grupos, recentes ou por país", "Cerca, gruppi, recenti o per paese");
         m("▲ ▼  scroll", "▲ ▼  desplazar", "▲ ▼  faire défiler", "▲ ▼  blättern", "▲ ▼  rolar", "▲ ▼  scorri");
         m("Country", "País", "Pays", "Land", "País", "Paese");

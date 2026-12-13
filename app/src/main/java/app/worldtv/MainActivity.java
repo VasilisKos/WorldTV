@@ -850,6 +850,8 @@ public class MainActivity extends Activity {
     }
 
     private static final int DEFAULT_RECENT = 5;
+    /** "Give up on a stream after": slow streams often need more than 10 s to start. */
+    static final int DEFAULT_STALL_SECS = 15;
 
     private int recentLimit() {
         return settingInt("recentCount", DEFAULT_RECENT);
@@ -1004,7 +1006,7 @@ public class MainActivity extends Activity {
                 ON_OFF, new String[]{"On", "Off"}, "on", null);
         choice("stallSecs", "Give up on a stream after", "How long to wait before trying the backup stream",
                 new String[]{"10", "15", "25", "40"},
-                new String[]{secs(10), secs(15), secs(25), secs(40)}, "10", null);
+                new String[]{secs(10), secs(15), secs(25), secs(40)}, String.valueOf(DEFAULT_STALL_SECS), null);
         subheader("Stream health");
         choice("health", "Stream health", "Playback details in a corner of each stream",
                 new String[]{"off", "on"}, new String[]{"Hidden", "Shown"}, "off", this::syncHealth);
@@ -2994,7 +2996,7 @@ public class MainActivity extends Activity {
         statsCol.addView(note);
         statsOverlay.setVisibility(View.VISIBLE);
         statsScroll.scrollTo(0, 0);
-        statsScroll.requestFocus();
+        focusFirstStatsRow();
     }
 
     /** The yearly recap: time, days, streak, month by month, busiest month and day, favourites. */
@@ -3062,7 +3064,24 @@ public class MainActivity extends Activity {
         note.setText(I18n.t("Stats are kept only on this TV."));
         statsCol.addView(note);
         statsScroll.scrollTo(0, 0);
+        focusFirstStatsRow();
+    }
+
+    /**
+     * Selects the first row that does something when it's on screen, so the first OK isn't lost (the recap
+     * row on Stats). Otherwise the page itself has focus and ▼ scrolls to the rows.
+     */
+    private void focusFirstStatsRow() {
         statsScroll.requestFocus();
+        lastStatsRow = null;
+        statsScroll.post(() -> {
+            if (statsOverlay.getVisibility() != View.VISIBLE || statsActions.isEmpty() || !statsScroll.isFocused()) return;
+            View first = statsActions.get(0);
+            int shown = statsScroll.getHeight() - statsScroll.getPaddingTop() - statsScroll.getPaddingBottom();
+            if (first.getBottom() > statsScroll.getScrollY() + shown) return;
+            lastStatsRow = first;
+            first.requestFocus();
+        });
     }
 
     /**
@@ -3523,7 +3542,7 @@ public class MainActivity extends Activity {
             chips[2] = browseChip(row, "lang", "🗣  " + (lang.equals("any") ? I18n.t("All languages")
                     : broadcastLangName(lang)) + "  ▾", !lang.equals("any"), () -> showBroadcastLanguages(chips[2], false, false));
             if (category != null || !lang.equals("any")) {
-                browseChip(row, "clear", "✕  " + I18n.t("Clear filters"), false, this::clearGlobeFilters);
+                browseChip(row, "clear", "✕  " + I18n.t("Clear"), false, this::clearGlobeFilters);
             }
         });
     }
@@ -3568,7 +3587,7 @@ public class MainActivity extends Activity {
         if (radioMode) {
             if (country == null) return;
             String now = radioBrowse.genreOf(country.id);
-            showListPicker("🏷  " + I18n.t("All categories"), radioGenreItems(), 1, now == null ? "*" : now, value -> {
+            showListPicker("🏷  " + I18n.t("Category"), radioGenreItems(), 1, now == null ? "*" : now, value -> {
                 radioBrowse.genre(country.id, value.equals("*") ? null : value);
                 if (country.id.equals(radioBrowse.country())) reopenCurrentGroup();
                 refreshGlobe();
@@ -3688,11 +3707,7 @@ public class MainActivity extends Activity {
         ListView lv = new ListView(this);
         lv.setDivider(new ColorDrawable(Color.TRANSPARENT));
         lv.setDividerHeight(dp(3));
-        // Only the list that has focus shows the bright ring, so there is never more than one focus mark.
-        StateListDrawable sel = new StateListDrawable();
-        sel.addState(new int[]{android.R.attr.state_focused}, round(0x403B82F6, ACCENT, dp(3)));
-        sel.addState(new int[]{}, new ColorDrawable(Color.TRANSPARENT));
-        lv.setSelector(sel);
+        lv.setSelector(focusRing());
         lv.setDrawSelectorOnTop(true);
         lv.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
         lv.setCacheColorHint(Color.TRANSPARENT);
@@ -3702,6 +3717,14 @@ public class MainActivity extends Activity {
         lv.setPadding(dp(2), dp(2), dp(2), dp(2));
         lv.setClipToPadding(false);
         return lv;
+    }
+
+    /** Only the list that has focus shows the bright ring, so there is never more than one focus mark. */
+    private Drawable focusRing() {
+        StateListDrawable sel = new StateListDrawable();
+        sel.addState(new int[]{android.R.attr.state_focused}, round(0x403B82F6, ACCENT, dp(3)));
+        sel.addState(new int[]{}, new ColorDrawable(Color.TRANSPARENT));
+        return sel;
     }
 
     private Drawable itemBackground() {
@@ -4001,7 +4024,12 @@ public class MainActivity extends Activity {
         setChipRowVisible(browseCategoryRow, false);
         RadioBrowse.Query stations = radioBrowse.query(q, broadcastLang());
         Group country = radioCountry();
-        String title = !q.isEmpty() ? "🔍  “" + q + "”" : country != null ? country.label : "🔥  " + I18n.t("Popular worldwide");
+        // Named like TV's: the country, then the genre and broadcast language in use.
+        String genre = radioBrowse.genre(), lang = broadcastLang();
+        String filters = (genre != null ? "  ·  " + categoryLabel(genre) : "")
+                + (lang.equals("any") ? "" : "  ·  " + broadcastLangName(lang));
+        String title = !q.isEmpty() ? "🔍  “" + q + "”" + (country != null ? "  ·  " + country.label : "") + filters
+                : (country != null ? country.label : "🔥  " + I18n.t("Popular worldwide")) + filters;
         loadPaged(token, title, matchCountries(q), stations, q.isEmpty() ? I18n.t("No stations found.")
                 : I18n.f("No stations match “%s”.", q));
     }
@@ -4257,15 +4285,32 @@ public class MainActivity extends Activity {
             chips[2] = browseChip(row, "lang",
                     "🗣  " + (lang.equals("any") ? I18n.t("All languages") : broadcastLangName(lang)) + "  ▾",
                     !lang.equals("any"), () -> showBroadcastLanguages(chips[2], true, pop));
-            if (country != null || category != null || !lang.equals("any")) {
-                chips[4] = browseChip(row, "clear", "✕  " + I18n.t("Clear filters"), false, () -> clearFilters(pop));
+            if (country != null || category != null || !lang.equals("any") || !filterQuery(pop).isEmpty()) {
+                chips[4] = browseChip(row, "clear", "✕  " + I18n.t("Clear"), false, () -> clearSearch(pop, row));
             }
             addRecentSearchesChip(row, pop);
         });
     }
 
-    private void clearFilters(boolean pop) {
-        if (pop) {
+    private String filterQuery(boolean pop) { return filterBox(pop).getText().toString().trim(); }
+
+    /**
+     * Clear: the search term and every filter, in Search & browse or the pop-up, TV or radio alike. Focus
+     * goes back to the first filter of {@code row}.
+     */
+    private void clearSearch(boolean pop, LinearLayout row) {
+        if (pop) setPickerQuery("");
+        else {
+            searchBox.setText("");
+            if (pendingSearch != null) ui.removeCallbacks(pendingSearch); // the box's own delayed search
+            pendingSearch = null;
+        }
+        if (pop ? splitPickerRadio : radioMode) {
+            radioBrowse.clear();
+            if (pop) pickLang = "any";
+            prefs.edit().putString("set_broadcastLang", "any").apply();
+            changeRadioFilter(pop);
+        } else if (pop) {
             pickCountry = pickCategory = null;
             pickLang = "any";
             savePickerFilters();
@@ -4274,9 +4319,8 @@ public class MainActivity extends Activity {
             browseCountry = browseCategory = null;
             prefs.edit().putString("set_broadcastLang", "any").apply();
             saveBrowse();
-            runSearch(searchBox.getText().toString());
+            runSearch("");
         }
-        LinearLayout row = filterRow(pop);
         (row.getChildCount() > 0 ? row.getChildAt(0) : filterBox(pop)).requestFocus();
         row.post(() -> ((View) row.getParent()).scrollTo(0, 0));
     }
@@ -4521,13 +4565,8 @@ public class MainActivity extends Activity {
             chips[2] = browseChip(row, "lang", "🗣  " + (lang.equals("any") ? I18n.t("All languages")
                     : broadcastLangName(lang)) + "  ▾", !lang.equals("any"),
                     () -> showBroadcastLanguages(chips[2], false, pop));
-            if (country != null || genre != null || !lang.equals("any")) {
-                browseChip(row, "clear", "✕  " + I18n.t("Clear filters"), false, () -> {
-                    radioBrowse.clear();
-                    if (pop) pickLang = "any";
-                    prefs.edit().putString("set_broadcastLang", "any").apply();
-                    changeRadioFilter(pop);
-                });
+            if (country != null || genre != null || !lang.equals("any") || !filterQuery(pop).isEmpty()) {
+                browseChip(row, "clear", "✕  " + I18n.t("Clear"), false, () -> clearSearch(pop, row));
             }
             addRecentSearchesChip(row, pop);
         });
@@ -4549,7 +4588,7 @@ public class MainActivity extends Activity {
 
     private void showRadioGenres(View chip, boolean pop) {
         String now = radioBrowse.genre();
-        showListPicker("🏷  " + I18n.t("All categories"), radioGenreItems(), 1, now == null ? "*" : now, value -> {
+        showListPicker("🏷  " + I18n.t("Category"), radioGenreItems(), 1, now == null ? "*" : now, value -> {
             radioBrowse.genre(value.equals("*") ? null : value);
             changeRadioFilter(pop);
         }, chip);
@@ -6764,7 +6803,7 @@ public class MainActivity extends Activity {
         private void checkStall() {
             if (player == null) return;
             StallWatch.Step step = stall.check(SystemClock.elapsedRealtime(), player.getBufferedPosition(),
-                    settingInt("stallSecs", 10) * 1000L);
+                    settingInt("stallSecs", DEFAULT_STALL_SECS) * 1000L);
             if (step == StallWatch.Step.FAIL) {
                 log("No data arrives: giving up on this stream");
                 failover();
@@ -7632,7 +7671,7 @@ public class MainActivity extends Activity {
         splitPickerList = new ListView(this);
         splitPickerList.setDivider(new ColorDrawable(Color.TRANSPARENT));
         splitPickerList.setDividerHeight(dp(4));
-        splitPickerList.setSelector(round(0x453B82F6, ACCENT, dp(3)));
+        splitPickerList.setSelector(focusRing()); // as in Search & browse
         splitPickerList.setDrawSelectorOnTop(true);
         splitPickerList.setVerticalScrollBarEnabled(false);
         splitPickerEmpty = text(14, MUTED, false);
