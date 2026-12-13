@@ -24,10 +24,13 @@ final class ImageLoader {
     private static final int MAX_FAILED_CACHE = 500;
     private final Set<String> failed = Collections.synchronizedSet(new HashSet<>());
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
+    private final PendingImages<ImageView> pending = new PendingImages<>();
     private final Handler main = new Handler(Looper.getMainLooper());
 
     void load(final String url, final ImageView iv, final int maxPx) {
         final String key = url + "@" + maxPx;
+        Object previous = iv.getTag();
+        if (previous instanceof String) pending.detach((String) previous, iv);
         iv.setTag(key);
         if (url == null || url.isEmpty() || failed.contains(url)) {
             iv.setImageDrawable(null);
@@ -40,9 +43,10 @@ final class ImageLoader {
         }
         iv.setImageDrawable(null);
         if (pool.isShutdown()) return; // the screen is closing
+        if (!pending.attach(key, iv)) return;
         try {
             pool.execute(() -> {
-                if (!key.equals(iv.getTag())) return; // row was recycled before we started
+                if (!pending.start(key)) return;
                 Bitmap bmp = null;
                 try {
                     byte[] data = Http.getBytes(url, 3 * 1024 * 1024);
@@ -66,10 +70,15 @@ final class ImageLoader {
                     cache.put(key, result);
                 }
                 main.post(() -> {
-                    if (key.equals(iv.getTag())) iv.setImageBitmap(result);
+                    Set<ImageView> targets = pending.finish(key);
+                    if (pool.isShutdown()) return;
+                    for (ImageView target : targets) {
+                        if (key.equals(target.getTag())) target.setImageBitmap(result);
+                    }
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            pending.finish(key);
         }
     }
 

@@ -7,6 +7,9 @@ import org.json.JSONException;
 
 import java.io.IOException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -69,13 +72,27 @@ final class Customs {
         prefs.edit().putString("custom", a.toString()).apply();
     }
 
+    static String streamId(String url) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8));
+            StringBuilder id = new StringBuilder("custom:");
+            for (byte b : hash) {
+                id.append(Character.forDigit((b & 255) >>> 4, 16));
+                id.append(Character.forDigit(b & 15, 16));
+            }
+            return id.toString();
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
     static Channel make(boolean radio, String name, String url, String logo) {
         return make(radio, name, url, logo, null);
     }
 
     static Channel make(boolean radio, String name, String url, String logo, String group) {
         // The link identifies the entry, so adding the same link again just renames it.
-        Channel c = new Channel(radio, "custom:" + Integer.toHexString(url.hashCode()) + ":" + url.length(), name);
+        Channel c = new Channel(radio, streamId(url), name);
         c.logo = logo;
         c.tags = group != null && !group.isEmpty() ? group : hostName(url); // shown under the name
         c.sources.add(new Channel.Source(url, null, null, null, null, false));

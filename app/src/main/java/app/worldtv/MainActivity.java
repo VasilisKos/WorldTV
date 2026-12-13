@@ -1,5 +1,8 @@
 package app.worldtv;
 
+import static app.worldtv.Channel.norm;
+import static app.worldtv.RadioGenres.RADIO_GENRES;
+
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.PendingIntent;
@@ -80,7 +83,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -91,7 +93,6 @@ import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
-import java.util.regex.Pattern;
 import java.util.concurrent.Executors;
 
 /**
@@ -124,7 +125,8 @@ public class MainActivity extends Activity {
     private ExoPlayer player;
 
     private boolean radioMode, fullscreen, tvLoading, stopped, paused, failed, resumedLast, centerLongHandled;
-    private boolean restoringBackup, backupRestoringRemote;
+    private BackupRestore backupRestore;
+    private boolean backupRestoringRemote;
     private BroadcastReceiver installReceiver;
     private int activeInstallSessionId = -1;
     private Runnable pendingAutoSkip, pendingSplitSearch;
@@ -176,7 +178,7 @@ public class MainActivity extends Activity {
     private boolean splitMode;
     private int splitCount = 1; // 1 = normal, 2 = side-by-side, 3 = 3-pane, 4 = 2x2 quad
     private int splitActive;    // 0 = main playerBox, 1..3 = extraPanes[0..2]
-    private int splitLastTop;   // remembers top-left (0) vs top-right (1) when moving to bottom pane in 3-stream view
+    private final MultiLayout multiLayout = new MultiLayout();
     private final ExtraPane[] extraPanes = new ExtraPane[MAX_SPLIT - 1];
     private TextView splitMainBadge;
     private LinearLayout splitBar;
@@ -249,6 +251,7 @@ public class MainActivity extends Activity {
         recents = new Recents(prefs);
         customs = new Customs(prefs);
         stats = new Stats(prefs);
+        backupRestore = new BackupRestore(prefs, stats);
         images = new ImageLoader();
         I18n.set(setting("lang", "auto"));
         buildUi();
@@ -308,6 +311,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         stopped = true;
+        randomPlayback.cancel();
         ui.removeCallbacks(stallCheck);
         ui.removeCallbacks(radioStageTick);
         ui.removeCallbacks(hideInfo);
@@ -319,10 +323,8 @@ public class MainActivity extends Activity {
                 if (p.player != null) p.player.stop();
             }
         }
-        if (!restoringBackup) {
-            recordPlayTime();
-            stats.save();
-        }
+        recordPlayTime();
+        stats.save();
         countingSince = 0; // the player stops below; nothing to count until it plays again
         ui.removeCallbacks(statsTick);
         if (player != null) player.stop();
@@ -2081,8 +2083,7 @@ public class MainActivity extends Activity {
         backupStatusText.setVisibility(View.GONE);
         backupRemoteInput.setText("");
         if (backupServer == null) {
-            backupServer = new BackupServer(prefs, () -> postUi(() -> {
-                restoringBackup = true;
+            backupServer = new BackupServer(prefs, backupRestore, () -> postUi(() -> {
                 toast(I18n.t("Backup restored"));
                 hideBackup();
                 recreate();
@@ -2130,10 +2131,9 @@ public class MainActivity extends Activity {
         runBg(() -> {
             try {
                 String json = BackupServer.fetchFromTv(addr);
-                BackupServer.importBackup(prefs, json);
+                backupRestore.apply(json);
                 postUi(() -> {
                     backupRestoringRemote = false;
-                    restoringBackup = true;
                     toast(I18n.t("Backup restored"));
                     hideBackup();
                     recreate();
@@ -2887,6 +2887,7 @@ public class MainActivity extends Activity {
             focusLeft();
             return;
         }
+        randomPlayback.cancel();
         radioMode = toRadio;
         prefs.edit().putBoolean("radioMode", radioMode).apply();
         showMode();
@@ -3154,12 +3155,7 @@ public class MainActivity extends Activity {
         List<Channel> out = new ArrayList<>();
         if (d != null) {
             String nq = norm(q);
-            String[] names = searchNames(d);
-            for (int i = 0; i < names.length; i++) {
-                if (names[i].contains(nq)) {
-                    out.add(d.all.get(i));
-                }
-            }
+            for (Channel c : d.all) if (c.searchName().contains(nq)) out.add(c);
         }
         setResults(title, countries, out, I18n.f("No channels or countries match “%s”.", q));
     }
@@ -3185,29 +3181,6 @@ public class MainActivity extends Activity {
     private static String countryName(Group g) {
         int i = g.label.indexOf("  ");
         return i >= 0 ? g.label.substring(i + 2) : g.label;
-    }
-
-    private static final Pattern MARKS = Pattern.compile("\\p{M}+");
-    private TvRepository.Data searchNamesFor;
-    private String[] searchNames;
-
-    /** Lower-cases and strips accents, so "cote" finds "Côte". */
-    private static String norm(String s) {
-        boolean ascii = true;
-        for (int i = 0; i < s.length() && ascii; i++) ascii = s.charAt(i) < 128;
-        if (ascii) return s.toLowerCase(Locale.ROOT);
-        return MARKS.matcher(Normalizer.normalize(s, Normalizer.Form.NFD)).replaceAll("").toLowerCase(Locale.ROOT);
-    }
-
-    /** Normalized channel names, computed once per channel list rather than on every keystroke. */
-    private String[] searchNames(TvRepository.Data d) {
-        if (searchNamesFor != d || searchNames == null) {
-            String[] n = new String[d.all.size()];
-            for (int i = 0; i < n.length; i++) n[i] = norm(d.all.get(i).name);
-            searchNames = n;
-            searchNamesFor = d;
-        }
-        return searchNames;
     }
 
     private void setChannels(String title, List<Channel> list, String emptyMessage) {
@@ -3361,27 +3334,6 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ category filter
 
-    /** Category keys for a channel: iptv-org category ids for TV, genre tags for radio. */
-    private List<String> categoryKeys(Channel c) {
-        List<String> out = new ArrayList<>();
-        if (c.radio) {
-            // Radio tags are free-form ("ny", "new york", "top 40") so map them onto fixed genres.
-            for (String t : c.allTags.split(",")) {
-                t = t.trim();
-                if (t.isEmpty()) continue;
-                for (String[] g : RADIO_GENRES) {
-                    for (int i = 2; i < g.length; i++) {
-                        if (t.contains(g[i]) && !out.contains(g[0])) out.add(g[0]);
-                    }
-                }
-            }
-        } else {
-            for (String id : c.categories) if (id != null && !id.isEmpty()) out.add(id);
-        }
-        if (out.isEmpty()) out.add("");
-        return out;
-    }
-
     private static final String[] BROADCAST_LANG_CODES = {
             "ar", "bn", "zh", "cs", "da", "nl", "en", "fa", "fi", "fr", "de", "el", "he", "hi",
             "hu", "id", "it", "ja", "ko", "ms", "no", "pl", "pt", "ro", "ru", "es", "sv", "ta",
@@ -3483,35 +3435,16 @@ public class MainActivity extends Activity {
         return categoryLabel(key);
     }
 
-    /** Radio genre buckets: key, label, then tag fragments that belong to it. */
-    private static final String[][] RADIO_GENRES = {
-            {"news", "News", "news"},
-            {"talk", "Talk", "talk", "podcast", "comedy"},
-            {"sports", "Sports", "sport", "football", "soccer"},
-            {"pop", "Pop", "pop"},
-            {"hits", "Hits & top 40", "hits", "top 40", "top40", "chart", "contemporary"},
-            {"rock", "Rock", "rock", "alternative", "indie", "grunge"},
-            {"metal", "Metal", "metal"},
-            {"country", "Country music", "country", "bluegrass", "americana"},
-            {"oldies", "Oldies & classics", "oldies", "50s", "60s", "70s", "classic hits", "golden"},
-            {"80s", "80s", "80s", "80er"},
-            {"90s", "90s", "90s", "90er"},
-            {"dance", "Dance & electronic", "dance", "electronic", "edm", "house", "techno", "trance", "dubstep", "electro"},
-            {"hiphop", "Hip-hop & rap", "hip hop", "hiphop", "hip-hop", "rap"},
-            {"rnb", "R&B & soul", "r&b", "rnb", "soul", "funk", "motown"},
-            {"jazz", "Jazz", "jazz", "swing", "big band"},
-            {"blues", "Blues", "blues"},
-            {"classical", "Classical", "classical", "opera", "baroque", "symphon"},
-            {"latin", "Latin", "latin", "salsa", "bachata", "reggaeton", "cumbia", "tejano", "mexican", "banda", "merengue"},
-            {"reggae", "Reggae", "reggae", "dancehall", "ska"},
-            {"christian", "Christian & gospel", "christian", "gospel", "worship", "catholic", "praise", "religio"},
-            {"chill", "Chill & lounge", "chill", "lounge", "ambient", "relax", "easy listening", "smooth"},
-            {"world", "World & folk", "world", "folk", "celtic", "african", "traditional"},
-            {"kids", "Kids", "kids", "children"},
-    };
-
     private boolean inCategory(Channel c, String key) {
-        return key == null || categoryKeys(c).contains(key);
+        if (key == null) return true;
+        if (c.radio) return RadioGenres.matches(c.genreMask, key);
+        boolean other = true;
+        for (String id : c.categories) {
+            if (id == null || id.isEmpty()) continue;
+            if (id.equals(key)) return true;
+            other = false;
+        }
+        return other && key.isEmpty();
     }
 
     private String categoryLabel(String key) {
@@ -3541,7 +3474,28 @@ public class MainActivity extends Activity {
             return;
         }
         Map<String, Integer> counts = new HashMap<>();
-        for (Channel c : countryAll) for (String k : categoryKeys(c)) counts.merge(k, 1, Integer::sum);
+        int[] genres = new int[RADIO_GENRES.length];
+        int other = 0;
+        for (Channel c : countryAll) {
+            if (c.radio) {
+                if (c.genreMask == 0) other++;
+                for (int mask = c.genreMask; mask != 0; mask &= mask - 1) {
+                    genres[Integer.numberOfTrailingZeros(mask)]++;
+                }
+            } else {
+                boolean found = false;
+                for (String id : c.categories) {
+                    if (id == null || id.isEmpty()) continue;
+                    counts.merge(id, 1, Integer::sum);
+                    found = true;
+                }
+                if (!found) other++;
+            }
+        }
+        for (int i = 0; i < genres.length; i++) {
+            if (genres[i] > 0) counts.put(RADIO_GENRES[i][0], genres[i]);
+        }
+        if (other > 0) counts.put("", other);
         List<Map.Entry<String, Integer>> cats = new ArrayList<>(counts.entrySet());
         // Alphabetical by name, with "Other" always last.
         Collections.sort(cats, (a, b) -> a.getKey().isEmpty() != b.getKey().isEmpty()
@@ -3694,11 +3648,8 @@ public class MainActivity extends Activity {
     /** The last country opened in each mode, for random picks limited to "the country you're on". */
     private String lastTvCountry, lastRadioCountry;
 
-    /** Random picks so far for the current Random channel / station press; -1 when not picking. */
-    private int randomAttempts = -1;
+    private final RandomPlayback randomPlayback = new RandomPlayback();
     private boolean pickingRandom;
-    private final java.util.Set<String> randomTried = new java.util.HashSet<>();
-    private static final int RANDOM_MAX_ATTEMPTS = 25;
 
     /** A random index, skipping already-tried streams, recent failures and hidden region-locked ones. */
     private int randomPick(List<Channel> l) {
@@ -3707,7 +3658,7 @@ public class MainActivity extends Activity {
         boolean hideGeo = on("hideGeo", false);
         for (int i = 0; i < l.size(); i++) {
             Channel c = l.get(i);
-            if (randomTried.contains(c.key())) continue;
+            if (randomPlayback.tried.contains(c.key())) continue;
             if (hideGeo && c.allGeoBlocked()) continue;
             untried.add(i);
             if (!stats.recentlyFailed(c.key())) fresh.add(i);
@@ -3720,8 +3671,8 @@ public class MainActivity extends Activity {
     private void playRandomPick(List<Channel> l) {
         int pick = randomPick(l);
         if (pick < 0) {
-            randomAttempts = -1;
-            if (randomTried.isEmpty()) {
+            randomPlayback.cancel();
+            if (randomPlayback.tried.isEmpty()) {
                 toast(I18n.t(radioMode ? "No stations found." : "No channels here."));
             } else {
                 spinner.setVisibility(View.GONE);
@@ -3730,7 +3681,7 @@ public class MainActivity extends Activity {
             }
             return;
         }
-        randomTried.add(l.get(pick).key());
+        randomPlayback.tried.add(l.get(pick).key());
         pickingRandom = true;
         play(l, pick, true);
         pickingRandom = false;
@@ -3738,8 +3689,7 @@ public class MainActivity extends Activity {
 
     /** Random channel / station: keeps picking another one until a stream actually plays. */
     private void playRandom() {
-        randomAttempts = 0;
-        randomTried.clear();
+        randomPlayback.begin();
         playRandomNext();
     }
 
@@ -3766,6 +3716,7 @@ public class MainActivity extends Activity {
     }
 
     private void playRandomNext() {
+        int request = randomPlayback.token();
         String from = setting("randomFrom", "all");
         boolean chosenCountry = from.length() == 2;
         boolean oneCountry = from.equals("country") || chosenCountry;
@@ -3799,9 +3750,9 @@ public class MainActivity extends Activity {
                     }
                     final List<Channel> result = l;
                     postUi(() -> {
-                        if (randomAttempts < 0 || !radioMode) return;
+                        if (stopped || !radioMode || !randomPlayback.accepts(request)) return;
                         if (result == null || result.isEmpty()) {
-                            randomAttempts = -1;
+                            randomPlayback.cancel();
                             if (oneCountry && country.length() == 2) {
                                 toast(filterGenre
                                         ? I18n.f("No %s stations in %s", randomCategoryLabel(true, genre), countryDisplayName(country))
@@ -3818,7 +3769,8 @@ public class MainActivity extends Activity {
                     });
                 } catch (Exception e) {
                     postUi(() -> {
-                        randomAttempts = -1;
+                        if (stopped || !radioMode || !randomPlayback.accepts(request)) return;
+                        randomPlayback.cancel();
                         toast(I18n.t("Couldn't reach the radio directory"));
                     });
                 }
@@ -3827,7 +3779,7 @@ public class MainActivity extends Activity {
         }
         TvRepository.Data d = tv.data();
         if (d == null || d.all.isEmpty()) {
-            randomAttempts = -1;
+            randomPlayback.cancel();
             toast(I18n.t("The channel list is still loading"));
             return;
         }
@@ -3851,7 +3803,7 @@ public class MainActivity extends Activity {
         }
         if (filterLang) pool = filterByLanguage(pool, bLang);
         if (pool == null || pool.isEmpty()) {
-            randomAttempts = -1;
+            randomPlayback.cancel();
             if (oneCountry && country != null && country.length() == 2) {
                 toast(filterCat
                         ? I18n.f("No %s channels in %s", randomCategoryLabel(false, cat), countryDisplayName(country))
@@ -4009,7 +3961,7 @@ public class MainActivity extends Activity {
                     if (!recorded && current != null) {
                         recorded = true;
                         stats.worked(current);
-                        randomAttempts = -1;
+                        randomPlayback.cancel();
                         zapDirection = 0;
                         zapSkips = 0;
                         int limit = settingInt("recentCount", 10);
@@ -4083,7 +4035,7 @@ public class MainActivity extends Activity {
         current = next;
         nowPlayingTrack = null;
         stats.tried(current);
-        if (!pickingRandom) randomAttempts = -1;
+        if (!pickingRandom) randomPlayback.cancel();
         recorded = false;
         paused = false;
         cancelAutoSkip();
@@ -4185,18 +4137,18 @@ public class MainActivity extends Activity {
         stats.failed(current);
         stats.save();
         updateRadioStage();
-        if (randomAttempts >= 0 && randomAttempts < RANDOM_MAX_ATTEMPTS) {
-            randomAttempts++;
+        if (randomPlayback.retry()) {
+            int request = randomPlayback.token();
             player.stop();
             status(I18n.t(current.radio ? "That station isn't working. Trying another…" : "That channel isn't working. Trying another…"));
             pendingAutoSkip = () -> {
                 pendingAutoSkip = null;
-                if (randomAttempts >= 0) playRandomNext();
+                if (!stopped && randomPlayback.accepts(request)) playRandomNext();
             };
             ui.postDelayed(pendingAutoSkip, 600);
             return;
         }
-        randomAttempts = -1;
+        randomPlayback.cancel();
         if (fullscreen && !splitMode && zapDirection != 0 && zapSkips < MAX_ZAP_SKIPS
                 && on("skipBrokenZap", true) && playlist != null && playlist.size() > 1) {
             zapSkips++;
@@ -4244,6 +4196,7 @@ public class MainActivity extends Activity {
         if (keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE || (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && active)) {
             if (active) {
                 paused = true;
+                randomPlayback.cancel();
                 ui.removeCallbacks(stallCheck);
                 cancelAutoSkip();
                 player.stop();
@@ -4472,6 +4425,7 @@ public class MainActivity extends Activity {
                 sleepEndAt = 0;
                 sleepWarned = false;
                 paused = true;
+                randomPlayback.cancel();
                 ui.removeCallbacks(stallCheck);
                 cancelAutoSkip();
                 if (splitMode) exitSplitScreen(false);
@@ -4500,28 +4454,7 @@ public class MainActivity extends Activity {
         if (fullscreen && splitMode && splitCount >= 2) {
             int rw = Math.max(2, root.getWidth());
             int rh = Math.max(2, root.getHeight());
-            int halfW = rw / 2;
-            int halfH = rh / 2;
-            int[][] rects;
-            if (splitCount == 2) {
-                rects = new int[][]{
-                        {0, 0, halfW, rh},
-                        {halfW, 0, rw - halfW, rh},
-                };
-            } else if (splitCount == 3) {
-                rects = new int[][]{
-                        {0, 0, halfW, halfH},
-                        {halfW, 0, rw - halfW, halfH},
-                        {halfW / 2, halfH, halfW, rh - halfH},
-                };
-            } else {
-                rects = new int[][]{
-                        {0, 0, halfW, halfH},
-                        {halfW, 0, rw - halfW, halfH},
-                        {0, halfH, halfW, rh - halfH},
-                        {halfW, halfH, rw - halfW, rh - halfH},
-                };
-            }
+            int[][] rects = multiLayout.rects(rw, rh, splitCount);
             x = rects[0][0];
             y = rects[0][1];
             w = rects[0][2];
@@ -4878,6 +4811,23 @@ public class MainActivity extends Activity {
                         hideQuickMenu();
                         randomizeActiveMultiViewPane();
                     });
+            String grid = I18n.t("Grid"), focus = I18n.t("Focus");
+            String layouts = multiLayout.focus() ? grid + "    ✓ " + focus : "✓ " + grid + "    " + focus;
+            quickRow("▦  " + I18n.t("Layout"), layouts, () -> {
+                hideQuickMenu();
+                multiLayout.select(multiLayout.focus() ? -1 : splitActive);
+                prefs.edit().putString("set_multiFocus", multiLayout.focus() ? "on" : "off").apply();
+                layoutPlayer();
+                showSplitBar();
+            });
+            if (multiLayout.isSide(splitActive)) {
+                quickRow("★  " + I18n.t("Put in main view"), null, () -> {
+                    hideQuickMenu();
+                    multiLayout.select(splitActive);
+                    layoutPlayer();
+                    showSplitBar();
+                });
+            }
             if (splitCount < MAX_SPLIT) {
                 quickRow("➕  " + I18n.t("Add stream"),
                         I18n.f("%d of %d streams", splitCount, MAX_SPLIT), () -> {
@@ -5223,6 +5173,10 @@ public class MainActivity extends Activity {
                 new int[]{0xE6000000, 0x00000000}));
         splitHint = text(13, 0xFFD0D7DE, false);
         splitHint.setGravity(Gravity.CENTER);
+        splitHint.setText(bigArrows(I18n.t("◀ ▲ ▼ ▶  pick stream")
+                + "      " + I18n.t("OK  change stream")
+                + "      " + I18n.t("Hold OK  options")
+                + "      " + I18n.t("BACK  exit multi-view")));
         splitBar.addView(splitHint);
         splitBar.setVisibility(View.GONE);
         root.addView(splitBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
@@ -5284,6 +5238,7 @@ public class MainActivity extends Activity {
     private void enterMultiView(int count) {
         if (!fullscreen || current == null || current.radio) return;
         int target = Math.max(2, Math.min(count, MAX_SPLIT));
+        multiLayout.select(on("multiFocus", false) ? 0 : -1);
         splitMode = true;
         splitCount = 1;
         splitActive = 0;
@@ -5333,6 +5288,7 @@ public class MainActivity extends Activity {
             exitSplitScreen(true);
             return;
         }
+        multiLayout.remove(splitActive);
         if (splitActive == 0) {
             // Move pane 1 onto main player, then shift remaining extra panes down.
             ExtraPane first = extraPanes[0];
@@ -5369,32 +5325,7 @@ public class MainActivity extends Activity {
     private void moveSplitFocus(int dir) {
         if (!splitMode || splitCount < 2) return;
         int cur = splitActive;
-        int next = cur;
-        if (splitCount == 2) {
-            if (dir == 1) next = 1;
-            else if (dir == 3) next = 0;
-        } else if (splitCount == 3) {
-            // Layout: 0 (top-left), 1 (top-right), 2 (bottom-center)
-            if (cur == 0) {
-                if (dir == 1) next = 1;
-                else if (dir == 2) { splitLastTop = 0; next = 2; }
-            } else if (cur == 1) {
-                if (dir == 3) next = 0;
-                else if (dir == 2) { splitLastTop = 1; next = 2; }
-            } else {
-                if (dir == 0) next = splitLastTop;
-                else if (dir == 3) next = 0;
-                else if (dir == 1) next = 1;
-            }
-        } else {
-            // 2x2 grid: 0 (top-left), 1 (top-right), 2 (bottom-left), 3 (bottom-right)
-            int row = cur / 2, col = cur % 2;
-            if (dir == 0 && row == 1) row = 0;
-            else if (dir == 2 && row == 0) row = 1;
-            else if (dir == 3 && col == 1) col = 0;
-            else if (dir == 1 && col == 0) col = 1;
-            next = row * 2 + col;
-        }
+        int next = multiLayout.move(splitCount, cur, dir);
         if (next != cur) {
             setSplitActive(next);
         } else {
@@ -5404,8 +5335,12 @@ public class MainActivity extends Activity {
 
     private void setSplitActive(int slot) {
         if (!splitMode || splitCount < 2) return;
-        splitActive = ((slot % splitCount) + splitCount) % splitCount;
-        layoutPlayer();
+        // Moving the sound changes only two borders. Keep video surfaces and sizes intact.
+        View previous = splitActive == 0 ? playerBox : extraPanes[splitActive - 1].box;
+        splitActive = slot;
+        View selected = slot == 0 ? playerBox : extraPanes[slot - 1].box;
+        previous.setBackground(paneBgIdle);
+        selected.setBackground(paneBgActive);
         applyVolume();
         showSplitBar();
     }
@@ -5478,10 +5413,6 @@ public class MainActivity extends Activity {
             ExtraPane p = extraPanes[i];
             if (p != null) stylePaneBadge(p.badge, i + 1 < splitCount ? p.channel : null, splitActive == i + 1);
         }
-        splitHint.setText(bigArrows(I18n.t("◀ ▲ ▼ ▶  pick stream")
-                + "      " + I18n.t("OK  change stream")
-                + "      " + I18n.t("Hold OK  options")
-                + "      " + I18n.t("BACK  exit multi-view")));
         splitBar.setVisibility(View.VISIBLE);
         ui.removeCallbacks(hideSplitBar);
         ui.postDelayed(hideSplitBar, settingInt("infoSecs", 5) * 1000L);
@@ -5884,39 +5815,10 @@ public class MainActivity extends Activity {
         }
         splitPickerChoosing = what;
         splitPickerOptions.clear();
-        // Count against the other filter, so "Sports" under Japan shows Japan's sports channels.
-        java.util.Set<String> inCountry = null;
-        if (what == 1 && splitPickerCountryFilter != null) inCountry = keysOf(d.byCountry.get(splitPickerCountryFilter.id));
-        Map<String, Integer> counts = new HashMap<>();
-        int total = 0;
-        for (Channel c : d.all) {
-            if (what == 1) {
-                if (inCountry != null && !inCountry.contains(c.key())) continue;
-                for (String cat : c.categories) counts.put(cat, counts.getOrDefault(cat, 0) + 1);
-                total++;
-            } else {
-                if (splitPickerCat != null && !Arrays.asList(c.categories).contains(splitPickerCat)) continue;
-                total++;
-            }
-        }
-        if (what == 1) {
-            splitPickerOptions.add(new Group(Group.CATEGORY, "", I18n.t("All categories"), total));
-            for (Group g : d.categories) {
-                Integer n = counts.get(g.id);
-                if (n != null && n > 0) splitPickerOptions.add(new Group(Group.CATEGORY, g.id, g.label, n));
-            }
-        } else {
-            java.util.Set<String> inCat = splitPickerCat == null ? null : keysOf(d.byCategory.get(splitPickerCat));
-            splitPickerOptions.add(new Group(Group.COUNTRY, "", I18n.t("All countries"), total));
-            for (Group g : d.countries) {
-                List<Channel> l = d.byCountry.get(g.id);
-                if (l == null) continue;
-                int n = 0;
-                if (inCat == null) n = l.size();
-                else for (Channel c : l) if (inCat.contains(c.key())) n++;
-                if (n > 0) splitPickerOptions.add(new Group(Group.COUNTRY, g.id, g.label, n));
-            }
-        }
+        boolean categories = what == 1;
+        String other = categories ? (splitPickerCountryFilter == null ? null : splitPickerCountryFilter.id)
+                : splitPickerCat;
+        splitPickerOptions.addAll(d.filterOptions(categories, other));
         splitPickerAdapter.notifyDataSetChanged();
         // Start on the current choice.
         int sel = 0;
@@ -5926,12 +5828,6 @@ public class MainActivity extends Activity {
         }
         splitPickerList.setSelection(sel);
         splitPickerList.requestFocus();
-    }
-
-    private static java.util.Set<String> keysOf(List<Channel> list) {
-        java.util.Set<String> s = new java.util.HashSet<>();
-        if (list != null) for (Channel c : list) s.add(c.key());
-        return s;
     }
 
     private void refreshSplitPickerList() {
@@ -5948,21 +5844,23 @@ public class MainActivity extends Activity {
                 boolean hideFailed = on("hideFailed", false);
                 String bLang = setting("broadcastLang", "any");
                 boolean filterLang = !bLang.equals("any");
-                java.util.Set<String> inCountry = splitPickerCountryFilter == null ? null
-                        : keysOf(d.byCountry.get(splitPickerCountryFilter.id));
-                boolean useAll = splitPickerCat == null || d.byCategory.get(splitPickerCat) == null;
-                List<Channel> source = useAll ? d.all : d.byCategory.get(splitPickerCat);
-                String[] cachedNames = useAll ? searchNames(d) : null;
-                for (int i = 0; i < source.size(); i++) {
-                    Channel c = source.get(i);
+                String country = splitPickerCountryFilter == null ? null : splitPickerCountryFilter.id;
+                List<Channel> source = d.pickerSource(country, splitPickerCat);
+                Map<String, Boolean> countryMatches = new HashMap<>();
+                for (Channel c : source) {
+                    if (country != null && !country.equals(c.country)) continue;
                     if (hideGeo && c.allGeoBlocked()) continue;
                     if (hideFailed && stats.recentlyFailed(c.key())) continue;
                     if (filterLang && !c.hasLanguage(bLang)) continue;
-                    if (inCountry != null && !inCountry.contains(c.key())) continue;
-                    if (!nq.isEmpty()) {
-                        String cname = cachedNames != null ? cachedNames[i] : norm(c.name);
-                        if (!(cname.contains(nq) || norm(c.countryName).contains(nq)
-                                || norm(I18n.country(c.country, c.countryName)).contains(nq))) continue;
+                    if (!nq.isEmpty() && !c.searchName().contains(nq)) {
+                        // Unsorted entries can have different fallback names under the same code.
+                        Boolean match = countryMatches.get(c.country);
+                        if (match == null) {
+                            match = norm(c.countryName).contains(nq)
+                                    || norm(I18n.country(c.country, c.countryName)).contains(nq);
+                            if (!TvRepository.UNSORTED.equals(c.country)) countryMatches.put(c.country, match);
+                        }
+                        if (!match) continue;
                     }
                     splitPickerChannels.add(c);
                     if (splitPickerChannels.size() >= 500) break;

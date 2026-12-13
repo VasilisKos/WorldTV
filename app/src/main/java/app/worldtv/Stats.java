@@ -71,7 +71,15 @@ final class Stats {
                 for (int i = 0; i < a.length(); i++) {
                     try {
                         JSONObject e = a.getJSONObject(i);
-                        Entry en = new Entry(e.getString("k"), e.optString("n"), e.optString("c"),
+                        String key = e.getString("k");
+                        if ((key.startsWith("tv:custom:") || key.startsWith("radio:custom:")) && e.has("j")) {
+                            try {
+                                key = Channel.fromJson(new JSONObject(e.getString("j"))).key();
+                            } catch (JSONException ignored) {
+                                // Keep historical totals even when the stream snapshot is unreadable.
+                            }
+                        }
+                        Entry en = new Entry(key, e.optString("n"), e.optString("c"),
                                 e.optBoolean("r"), e.optLong("ms"));
                         en.json = e.optString("j", null);
                         JSONObject y = e.optJSONObject("y");
@@ -417,8 +425,18 @@ final class Stats {
         save();
     }
 
-    void save() {
-        if (!dirty) return;
+    private boolean restoring;
+
+    synchronized boolean beginRestore() {
+        if (restoring) return false;
+        restoring = true;
+        return true;
+    }
+
+    synchronized void resumeSaving() { restoring = false; }
+
+    synchronized void save() {
+        if (restoring || !dirty) return;
         dirty = false;
         // Keep the busiest channels and about a year of days so the stored data stays small.
         // (A recent failure is kept ahead of channels that were only flicked past, so hiding failed streams works.)

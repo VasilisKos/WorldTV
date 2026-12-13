@@ -4,6 +4,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.text.Normalizer;
+import java.util.Locale;
+import java.util.regex.Pattern;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -46,7 +49,7 @@ public class Channel {
     public String country = "";      // ISO code
     public String countryName = "";
     public String tags = "";         // category names (TV) or genre tags (radio), shortened for display
-    public String allTags = "";      // radio: every tag from the directory, used for genre filters
+    int genreMask;                  // RadioGenres membership for directory stations
     public String logo;              // may be null
     public String[] categories = new String[0];
     public String[] languages = new String[0]; // canonical ISO 639-1 codes (e.g. "en", "es", "ja")
@@ -56,6 +59,22 @@ public class Channel {
         this.radio = radio;
         this.id = id;
         this.name = name;
+    }
+
+    private static final Pattern MARKS = Pattern.compile("\\p{M}+");
+    private String normalizedName;
+
+    String searchName() {
+        if (normalizedName == null) normalizedName = norm(name);
+        return normalizedName;
+    }
+
+    /** Lower-cases and strips accents, so "cote" finds "Côte". */
+    static String norm(String s) {
+        boolean ascii = true;
+        for (int i = 0; i < s.length() && ascii; i++) ascii = s.charAt(i) < 128;
+        if (ascii) return s.toLowerCase(Locale.ROOT);
+        return MARKS.matcher(Normalizer.normalize(s, Normalizer.Form.NFD)).replaceAll("").toLowerCase(Locale.ROOT);
     }
 
     public String key() {
@@ -109,7 +128,13 @@ public class Channel {
     }
 
     public static Channel fromJson(JSONObject o) throws JSONException {
-        Channel c = new Channel(o.optBoolean("radio"), Util.opt(o, "id"), Util.opt(o, "name"));
+        String id = Util.opt(o, "id");
+        JSONArray a = o.optJSONArray("sources");
+        if (id.startsWith("custom:") && id.indexOf(':', 7) >= 0 && a != null && a.length() > 0) {
+            String url = Util.opt(a.getJSONObject(0), "url");
+            if (!url.isEmpty()) id = Customs.streamId(url);
+        }
+        Channel c = new Channel(o.optBoolean("radio"), id, Util.opt(o, "name"));
         c.country = Util.opt(o, "country");
         c.countryName = Util.opt(o, "countryName");
         c.tags = Util.opt(o, "tags");
@@ -119,7 +144,6 @@ public class Channel {
             c.languages = new String[la.length()];
             for (int i = 0; i < la.length(); i++) c.languages[i] = la.optString(i);
         }
-        JSONArray a = o.optJSONArray("sources");
         if (a != null) for (int i = 0; i < a.length(); i++) c.sources.add(Source.fromJson(a.getJSONObject(i)));
         return c;
     }

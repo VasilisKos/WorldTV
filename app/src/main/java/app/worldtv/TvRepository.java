@@ -49,6 +49,39 @@ final class TvRepository {
             this.countries = countries;
             this.categories = categories;
         }
+
+        // Category lists are already in catalog order. The caller checks the country
+        // on each candidate when both filters apply.
+        List<Channel> pickerSource(String country, String category) {
+            if (category != null) return byCategory.getOrDefault(category, Collections.emptyList());
+            if (country != null) return byCountry.getOrDefault(country, Collections.emptyList());
+            return all;
+        }
+
+        List<Group> filterOptions(boolean showCategories, String otherFilter) {
+            List<Group> groups = showCategories ? categories : countries;
+            List<Channel> subset = showCategories ? pickerSource(otherFilter, null) : pickerSource(null, otherFilter);
+            List<Group> options = new ArrayList<>();
+            options.add(new Group(showCategories ? Group.CATEGORY : Group.COUNTRY, "",
+                    I18n.t(showCategories ? "All categories" : "All countries"), subset.size()));
+            if (otherFilter == null) {
+                options.addAll(groups);
+                return options;
+            }
+            Map<String, Integer> counts = new HashMap<>();
+            for (Channel c : subset) {
+                if (showCategories) {
+                    for (String cat : c.categories) counts.merge(cat, 1, Integer::sum);
+                } else {
+                    counts.merge(c.country, 1, Integer::sum);
+                }
+            }
+            for (Group g : groups) {
+                Integer count = counts.get(g.id);
+                if (count != null) options.add(new Group(g.type, g.id, g.label, count));
+            }
+            return options;
+        }
     }
 
     private static final class Info {

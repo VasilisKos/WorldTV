@@ -21,7 +21,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Enumeration;
-import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -48,7 +47,10 @@ final class BackupServer {
     private volatile String pin = "";
     private int port = DEFAULT_PORT;
 
-    BackupServer(SharedPreferences prefs, Runnable onRestored) {
+    private final BackupRestore restore;
+
+    BackupServer(SharedPreferences prefs, BackupRestore restore, Runnable onRestored) {
+        this.restore = restore;
         this.prefs = prefs;
         this.onRestored = onRestored;
     }
@@ -237,12 +239,20 @@ final class BackupServer {
                 }
                 String json = new String(buf, StandardCharsets.UTF_8);
                 try {
-                    importBackup(prefs, json);
-                    writeResponse(out, "200 OK", "application/json", "", "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
-                    if (onRestored != null) onRestored.run();
+                    restore.apply(json);
+                } catch (IOException e) {
+                    writeResponse(out, "500 Internal Server Error", "application/json", "",
+                            "{\"ok\":false}".getBytes(StandardCharsets.UTF_8));
+                    return;
                 } catch (JSONException e) {
                     writeResponse(out, "400 Bad Request", "application/json", "",
                             "{\"ok\":false,\"error\":\"Invalid backup file\"}".getBytes(StandardCharsets.UTF_8));
+                    return;
+                }
+                try {
+                    writeResponse(out, "200 OK", "application/json", "", "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
+                } finally {
+                    if (onRestored != null) onRestored.run();
                 }
             } else if ("GET".equals(method) && "/".equals(path)) {
                 byte[] body = HTML_PAGE.getBytes(StandardCharsets.UTF_8);
@@ -329,44 +339,6 @@ final class BackupServer {
         } catch (JSONException e) {
             return root.toString();
         }
-    }
-
-    private static JSONArray sanitizeObjectArray(JSONArray src, int maxItems) {
-        JSONArray out = new JSONArray();
-        int limit = Math.min(src.length(), maxItems);
-        for (int i = 0; i < limit; i++) {
-            JSONObject obj = src.optJSONObject(i);
-            if (obj != null) out.put(obj);
-        }
-        return out;
-    }
-
-    /** Validates and restores settings, favorites, custom channels/stations, recents and stats. */
-    static void importBackup(SharedPreferences prefs, String raw) throws JSONException {
-        JSONObject root = new JSONObject(raw);
-        if (!"WorldTV".equals(root.optString("app"))) {
-            throw new JSONException("Not a WorldTV backup");
-        }
-        SharedPreferences.Editor ed = prefs.edit();
-        JSONObject settings = root.optJSONObject("settings");
-        if (settings != null) {
-            for (Iterator<String> it = settings.keys(); it.hasNext(); ) {
-                String k = it.next();
-                if (k.startsWith("set_") && k.length() <= 64 && settings.opt(k) instanceof String) {
-                    String val = settings.optString(k);
-                    if (val.length() <= 256) ed.putString(k, val);
-                }
-            }
-        }
-        JSONArray favs = root.optJSONArray("favorites");
-        if (favs != null) ed.putString("favorites", sanitizeObjectArray(favs, 1000).toString());
-        JSONArray custom = root.optJSONArray("custom");
-        if (custom != null) ed.putString("custom", sanitizeObjectArray(custom, 2000).toString());
-        JSONArray recents = root.optJSONArray("recents");
-        if (recents != null) ed.putString("recents", sanitizeObjectArray(recents, 100).toString());
-        JSONObject st = root.optJSONObject("stats");
-        if (st != null) ed.putString("stats", st.toString());
-        ed.commit();
     }
 
     /**
@@ -461,6 +433,7 @@ final class BackupServer {
             + "async function send(){const f=document.getElementById('f').files[0];const p=getPin();"
             + "const m=document.getElementById('msg');if(!p){m.textContent='Enter the 6-digit PIN shown on your TV.';return;}"
             + "if(!f){m.textContent='Choose a .json backup file first.';return;}"
+            + "if(f.size>" + MAX_BODY_BYTES + "){m.textContent='Backup exceeds the 4 MiB upload limit.';return;}"
             + "m.textContent='Uploading…';const t=await f.text();"
             + "const r=await fetch('/restore',{method:'POST',headers:{'Content-Type':'application/json','X-WorldTV-Pin':p},body:t});"
             + "m.textContent=r.ok?'Restored! WorldTV is reloading on your TV.':(r.status===403?'Wrong PIN.':'Could not restore that file.');}"

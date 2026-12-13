@@ -205,7 +205,8 @@ final class RadioRepository {
         c.logo = Util.optNull(o, "favicon");
         StringBuilder tags = new StringBuilder();
         int n = 0;
-        for (String t : Util.opt(o, "tags").split(",")) {
+        String rawTags = Util.opt(o, "tags");
+        for (String t : rawTags.split(",")) {
             t = t.trim();
             if (t.isEmpty()) continue;
             if (tags.length() > 0) tags.append(", ");
@@ -213,7 +214,7 @@ final class RadioRepository {
             if (++n == 2) break;
         }
         c.tags = tags.toString();
-        c.allTags = Util.opt(o, "tags").toLowerCase(java.util.Locale.ROOT);
+        c.genreMask = RadioGenres.classify(rawTags);
         Set<String> langs = new java.util.LinkedHashSet<>();
         for (String lc : Util.opt(o, "languagecodes").split(",")) {
             String iso2 = TvRepository.toIso2Language(lc);

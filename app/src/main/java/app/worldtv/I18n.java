@@ -257,6 +257,10 @@ final class I18n {
         m("◀ ▲ ▼ ▶  pick stream", "◀ ▲ ▼ ▶  elegir pantalla", "◀ ▲ ▼ ▶  choisir un flux", "◀ ▲ ▼ ▶  Stream wählen", "◀ ▲ ▼ ▶  escolher tela", "◀ ▲ ▼ ▶  scegli schermo");
         m("Quad view", "Vista cuádruple", "Vue quadruple", "4-fach-Ansicht", "Tela quádrupla", "Vista quadrupla");
         m("Watch 4 channels at once", "Ver 4 canales a la vez", "Regarder 4 chaînes à la fois", "4 Sender gleichzeitig ansehen", "Assistir a 4 canais ao mesmo tempo", "Guarda 4 canali contemporaneamente");
+        m("Layout", "Diseño", "Disposition", "Layout", "Layout", "Disposizione");
+        m("Grid", "Cuadrícula", "Grille", "Raster", "Grade", "Griglia");
+        m("Focus", "Enfoque", "Focus", "Fokus", "Foco", "Primo piano");
+        m("Put in main view", "Ampliar este canal", "Afficher en grand", "Als Hauptbild zeigen", "Exibir em destaque", "Mostra in primo piano");
         m("Add stream", "Añadir canal", "Ajouter un flux", "Stream hinzufügen", "Adicionar canal", "Aggiungi canale");
         m("%d of %d streams", "%d de %d canales", "%d sur %d flux", "%d von %d Streams", "%d de %d canais", "%d di %d canali");
         m("Remove this stream", "Quitar este canal", "Retirer ce flux", "Diesen Stream entfernen", "Remover este canal", "Rimuovi questo canale");

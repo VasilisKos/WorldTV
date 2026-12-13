@@ -117,6 +117,10 @@ final class I18nAsia {
         a("◀ ▲ ▼ ▶  pick stream", "◀ ▲ ▼ ▶  切换画面", "◀ ▲ ▼ ▶  画面を選択", "◀ ▲ ▼ ▶  화면 이동", "◀ ▲ ▼ ▶  स्ट्रीम चुनें", "◀ ▲ ▼ ▶  chọn khung", "◀ ▲ ▼ ▶  เลือกหน้าจอ", "◀ ▲ ▼ ▶  pilih layar");
         a("Quad view", "四分屏", "4 画面表示", "4분할 화면", "4-स्क्रीन व्यू", "Xem 4 màn hình", "มุมมอง 4 ช่อง", "Tampilan 4 layar");
         a("Watch 4 channels at once", "同时观看 4 个频道", "4 つのチャンネルを同時に視聴", "4개 채널을 동시에 시청", "4 चैनल एक साथ देखें", "Xem 4 kênh cùng lúc", "รับชม 4 ช่องพร้อมกัน", "Tonton 4 saluran sekaligus");
+        a("Layout", "布局", "レイアウト", "레이아웃", "लेआउट", "Bố cục", "เค้าโครง", "Tata letak");
+        a("Grid", "网格", "グリッド", "격자", "ग्रिड", "Lưới", "ตาราง", "Kisi");
+        a("Focus", "聚焦", "フォーカス", "집중", "फ़ोकस", "Tiêu điểm", "โฟกัส", "Fokus");
+        a("Put in main view", "设为主画面", "メインに表示", "주 화면으로 표시", "मुख्य स्क्रीन पर दिखाएँ", "Đưa lên màn hình chính", "แสดงเป็นจอหลัก", "Jadikan layar utama");
         a("Add stream", "添加频道", "ストリームを追加", "스트림 추가", "स्ट्रीम जोड़ें", "Thêm kênh", "เพิ่มช่อง", "Tambah siaran");
         a("%d of %d streams", "%d / %d 个频道", "%d / %d 画面", "%d / %d개 스트림", "%d में से %d स्ट्रीम", "%d / %d kênh", "%d จาก %d ช่อง", "%d dari %d siaran");
         a("Remove this stream", "移除此频道", "この画面を閉じる", "이 스트림 닫기", "यह स्ट्रीम हटाएँ", "Đóng kênh này", "ปิดช่องนี้", "Hapus siaran ini");

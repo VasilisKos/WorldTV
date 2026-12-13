@@ -29,6 +29,7 @@ public class WorldTVAuditTest {
     // ---- In-memory SharedPreferences fake for pure JVM unit tests ----
 
     private static final class MemoryPrefs implements SharedPreferences {
+        boolean failCommit;
         private final Map<String, Object> data = new HashMap<>();
 
         @Override public Map<String, ?> getAll() { return new HashMap<>(data); }
@@ -72,7 +73,7 @@ public class WorldTVAuditTest {
                 @Override public Editor putBoolean(String k, boolean v) { pending.put(k, v); return this; }
                 @Override public Editor remove(String k) { removed.add(k); pending.remove(k); return this; }
                 @Override public Editor clear() { cleared = true; pending.clear(); return this; }
-                @Override public boolean commit() { apply(); return true; }
+                @Override public boolean commit() { apply(); return !failCommit; }
                 @Override public void apply() {
                     if (cleared) data.clear();
                     for (String r : removed) data.remove(r);
@@ -163,7 +164,7 @@ public class WorldTVAuditTest {
         MemoryPrefs prefs = new MemoryPrefs();
         prefs.edit().putString("set_lang", "es").putString("favorites", "[]").commit();
         AtomicBoolean restored = new AtomicBoolean(false);
-        BackupServer srv = new BackupServer(prefs, () -> restored.set(true));
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), () -> restored.set(true));
         int port = srv.start();
         try {
             String pin = srv.pin();
@@ -245,7 +246,7 @@ public class WorldTVAuditTest {
 
         // Reject arbitrary non-WorldTV JSON
         try {
-            BackupServer.importBackup(prefs, "{\"settings\":{\"set_lang\":\"xx\"}}");
+            new BackupRestore(prefs, new Stats(prefs)).apply("{\"settings\":{\"set_lang\":\"xx\"}}");
             fail("Expected JSONException for non-WorldTV backup");
         } catch (JSONException expected) {
         }
@@ -301,5 +302,175 @@ public class WorldTVAuditTest {
         Stats st = new Stats(prefs);
         assertEquals(120000L, st.msFor("tv:ok1"));
         assertEquals(60000L, st.dayTotal("2026-12-10"));
+    }
+
+    @Test
+    public void focusLayoutSupportsEveryMainPaneAndRemoteNavigation() {
+        MultiLayout layout = new MultiLayout();
+        for (int n = 2; n <= 4; n++) {
+            for (int main = 0; main < n; main++) {
+                layout.select(main);
+                int[][] tiles = layout.rects(1921, 1081, n);
+                int left = Math.round(1921 * .72f);
+                assertArrayEquals(new int[]{0, 0, left, 1081}, tiles[main]);
+                int pane = layout.move(n, main, 1);
+                int y = 0;
+                for (int row = 0; row < n - 1; row++) {
+                    assertTrue(layout.isSide(pane));
+                    assertEquals(left, tiles[pane][0]);
+                    assertEquals(y, tiles[pane][1]);
+                    assertEquals(1921 - left, tiles[pane][2]);
+                    y += tiles[pane][3];
+                    assertEquals(main, layout.move(n, pane, 3));
+                    assertEquals(pane, layout.move(n, main, 1));
+                    int next = layout.move(n, pane, 2);
+                    if (row < n - 2) assertEquals(pane, layout.move(n, next, 0));
+                    pane = next;
+                }
+                assertEquals(1081, y);
+            }
+        }
+        layout.remove(1);
+        assertEquals(0, layout.rects(1920, 1080, 3)[2][0]);
+        layout.remove(2);
+        assertEquals(0, layout.rects(1920, 1080, 2)[0][0]);
+        layout.select(-1);
+        assertArrayEquals(new int[]{480, 540, 960, 540}, layout.rects(1920, 1080, 3)[2]);
+        assertEquals(3, layout.move(4, 1, 2));
+    }
+
+    @Test
+    public void staleRadioCallbacksCannotResumePlayback() {
+        RandomPlayback pick = new RandomPlayback();
+        pick.begin();
+        int old = pick.token();
+        pick.cancel();
+        assertFalse(pick.accepts(old));
+        pick.begin();
+        assertFalse(pick.accepts(old));
+        int current = pick.token();
+        assertTrue(pick.accepts(current));
+        assertTrue(pick.retry());
+        assertFalse(pick.accepts(current));
+    }
+
+    @Test
+    public void largeBackupReplacesSettingsAndBlocksStaleStats() throws Exception {
+        MemoryPrefs source = new MemoryPrefs(), target = new MemoryPrefs();
+        JSONArray channels = new JSONArray();
+        for (int i = 0; i < 2001; i++) channels.put(new JSONObject().put("id", "channel" + i));
+        source.edit().putString("custom", channels.toString()).putString("favorites", channels.toString())
+                .putString("set_multiFocus", "on").putString("stats", "{\"days\":{}}").apply();
+        target.edit().putString("set_lang", "fr").putString("other", "keep").apply();
+        Stats old = new Stats(target);
+        old.tried(new Channel(false, "a", "A"));
+        new BackupRestore(target, old).apply(BackupServer.exportBackup(source));
+        old.save();
+        assertEquals("{\"days\":{}}", target.getString("stats", ""));
+        assertFalse(target.contains("set_lang"));
+        assertEquals("on", target.getString("set_multiFocus", ""));
+        assertEquals("keep", target.getString("other", ""));
+        assertEquals(2001, new Customs(target).list(false).size());
+        assertEquals(2001, new Favorites(target).size());
+    }
+
+    @Test
+    public void failedRestoreRollsBackAndResumesStats() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("set_lang", "fr").apply();
+        prefs.failCommit = true;
+        Stats stats = new Stats(prefs);
+        try {
+            new BackupRestore(prefs, stats).apply("{\"app\":\"WorldTV\",\"settings\":{}}");
+            fail("Expected write failure");
+        } catch (IOException expected) {
+            assertEquals("fr", prefs.getString("set_lang", ""));
+        }
+        stats.tried(new Channel(false, "a", "A"));
+        stats.save();
+        assertTrue(prefs.contains("stats"));
+    }
+
+    @Test
+    public void legacyCustomIdsMigrateAcrossCollectionsAndStats() throws Exception {
+        String a = "https://example.org/Aa", b = "https://example.org/BB";
+        assertEquals(a.hashCode(), b.hashCode());
+        Channel first = Customs.make(false, "First", a, null);
+        Channel second = Customs.make(false, "Second", b, null);
+        assertNotEquals(first.key(), second.key());
+        String id = "custom:" + Integer.toHexString(a.hashCode()) + ":" + a.length();
+        JSONObject legacy = first.toJson().put("id", id);
+        String list = new JSONArray().put(legacy).toString();
+        JSONObject entry = new JSONObject().put("k", "tv:" + id).put("ms", 123).put("j", legacy.toString());
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("custom", list).putString("favorites", list).putString("recents", list)
+                .putString("stats", new JSONObject().put("ch", new JSONArray().put(entry)).toString()).apply();
+        Customs customs = new Customs(prefs);
+        customs.addAll(Collections.singletonList(second));
+        assertEquals(2, customs.list(false).size());
+        assertTrue(new Favorites(prefs).contains(first.key()));
+        assertEquals(first.key(), new Recents(prefs).list(false, 1).get(0).key());
+        assertEquals(123, new Stats(prefs).msFor(first.key()));
+    }
+
+    @Test
+    public void recycledLogoTargetsShareWorkAndSkipAbandonedRequests() {
+        PendingImages<String> pending = new PendingImages<>();
+        assertTrue(pending.attach("logo", "preview"));
+        assertFalse(pending.attach("logo", "fullscreen"));
+        assertTrue(pending.start("logo"));
+        pending.detach("logo", "preview");
+        assertEquals(Collections.singleton("fullscreen"), pending.finish("logo"));
+        assertTrue(pending.attach("next", "row"));
+        pending.detach("next", "row");
+        assertFalse(pending.start("next"));
+        assertTrue(pending.attach("next", "row"));
+    }
+
+    @Test
+    public void radioGenreMatchingKeepsMultipleGenresAndOther() {
+        assertTrue(RadioGenres.RADIO_GENRES.length <= Integer.SIZE);
+        for (String[] genre : RadioGenres.RADIO_GENRES) {
+            for (int i = 2; i < genre.length; i++) {
+                assertFalse(genre[i].contains(","));
+                assertTrue(RadioGenres.matches(RadioGenres.classify(genre[i]), genre[0]));
+            }
+        }
+        int mask = RadioGenres.classify("Local, Indie Rock, TOP 40, ROCK, podcast");
+        assertTrue(RadioGenres.matches(mask, "rock"));
+        assertTrue(RadioGenres.matches(mask, "hits"));
+        assertTrue(RadioGenres.matches(mask, "talk"));
+        assertFalse(RadioGenres.matches(mask, ""));
+        assertTrue(RadioGenres.matches(RadioGenres.classify("ro,ck"), ""));
+    }
+
+    @Test
+    public void indexedPickerPreservesCountsAndAccentedSearch() {
+        Channel a = new Channel(false, "a", "Télé Côte");
+        Channel b = new Channel(false, "b", "Sports");
+        a.country = "FR";
+        b.country = "US";
+        a.categories = new String[]{"sports", "news"};
+        b.categories = new String[]{"sports"};
+        List<Channel> all = java.util.Arrays.asList(a, b);
+        Map<String, List<Channel>> countries = new HashMap<>(), categories = new HashMap<>();
+        countries.put("FR", Collections.singletonList(a));
+        countries.put("US", Collections.singletonList(b));
+        categories.put("sports", all);
+        categories.put("news", Collections.singletonList(a));
+        TvRepository.Data data = new TvRepository.Data(all, countries, categories,
+                java.util.Arrays.asList(new Group(Group.COUNTRY, "FR", "France", 1),
+                        new Group(Group.COUNTRY, "US", "USA", 1)),
+                java.util.Arrays.asList(new Group(Group.CATEGORY, "sports", "Sports", 2),
+                        new Group(Group.CATEGORY, "news", "News", 1)));
+        assertEquals("tele cote", a.searchName());
+        assertSame(a.searchName(), a.searchName());
+        assertSame(countries.get("FR"), data.pickerSource("FR", null));
+        assertSame(categories.get("news"), data.pickerSource(null, "news"));
+        assertEquals(2, data.filterOptions(true, null).get(1).count);
+        assertEquals(1, data.filterOptions(true, "FR").get(1).count);
+        assertEquals(2, data.filterOptions(true, "US").size());
+        assertEquals("FR", data.filterOptions(false, "news").get(1).id);
+        assertEquals(2, data.filterOptions(false, "news").size());
     }
 }
