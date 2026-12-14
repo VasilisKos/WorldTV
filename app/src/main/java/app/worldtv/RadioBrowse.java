@@ -70,8 +70,27 @@ final class RadioBrowse {
             return out;
         }
 
+        /** The same search, country and language with another genre (null: all). */
+        Query withGenre(String other) {
+            return new Query(country, other, search, language);
+        }
+
+        /** What the directory is asked for: the genre and a search within a country are applied here. */
+        String source() {
+            return country != null ? "c:" + country : !search.isEmpty() ? "s:" + search : "l:" + language;
+        }
+
         void load(RadioRepository radio, RadioRepository.PageListener listener) throws IOException {
-            RadioRepository.PageListener page = added -> listener.onPage(filter(added));
+            load(radio, listener, added -> { });
+        }
+
+        /** {@code raw} also gets each page before the genre and name are applied, for the genre counts. */
+        void load(RadioRepository radio, RadioRepository.PageListener listener,
+                  java.util.function.Consumer<List<Channel>> raw) throws IOException {
+            RadioRepository.PageListener page = added -> {
+                raw.accept(added);
+                return listener.onPage(filter(added));
+            };
             if (country != null) radio.byCountry(country, page);
             else if (!search.isEmpty()) radio.search(search, page);
             else page.onPage(language.equals("any") ? radio.popular() : radio.byLanguage(language));

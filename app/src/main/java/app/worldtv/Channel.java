@@ -101,12 +101,6 @@ public class Channel {
         return nameAndQuality(stream) + site(stream);
     }
 
-    /** A stream's name as Switch stream lists it, without the quality (the playback overlay has a badge for it). */
-    String streamName(int stream) {
-        String label = sources.get(stream).label;
-        return (label == null || label.isEmpty() ? name : label) + site(stream);
-    }
-
     /** "  ·  site" when another stream has the same name and quality, to tell them apart; else nothing. */
     private String site(int stream) {
         String text = nameAndQuality(stream);
@@ -118,7 +112,8 @@ public class Channel {
         return "";
     }
 
-    private String nameAndQuality(int stream) {
+    /** A stream's name and quality, without its site: for where the stream number already says which. */
+    String nameAndQuality(int stream) {
         Source s = sources.get(stream);
         String text = s.label == null || s.label.isEmpty() ? name : s.label;
         return s.quality == null || s.quality.isEmpty() ? text : text + "  ·  " + s.quality;
@@ -215,7 +210,8 @@ public class Channel {
         StringBuilder sb = about();
         if (sources.size() > 1) {
             sep(sb).append(streamNumber(stream));
-            return locked(sep(sb).append(streamText(stream)), s.geoBlocked);
+            // The stream number already tells it apart; a web address is noise here.
+            return locked(sep(sb).append(nameAndQuality(stream)), s.geoBlocked);
         }
         if (s.label != null && !s.label.isEmpty() && !s.label.equals(name)) sep(sb).append(s.label);
         if (s.quality != null && !s.quality.isEmpty()) sep(sb).append(s.quality);
@@ -229,7 +225,8 @@ public class Channel {
     String playbackDescription(int stream) {
         StringBuilder sb = about();
         if (stream >= 0 && stream < sources.size() && sources.size() > 1) {
-            sep(sb).append(streamName(stream));
+            String label = sources.get(stream).label;
+            sep(sb).append(label == null || label.isEmpty() ? name : label); // the badge shows its number
         } else if (stream >= 0 && stream < sources.size()) {
             String label = sources.get(stream).label;
             if (label != null && !label.isEmpty() && !label.equals(name)) sep(sb).append(label);

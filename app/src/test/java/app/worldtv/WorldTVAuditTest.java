@@ -598,7 +598,8 @@ public class WorldTVAuditTest {
         c.sources.add(new Channel.Source("https://x.example/y", null, null, "576p", "X West", false));
         assertEquals("News / Business  ·  X West", c.playbackDescription(5));
         assertEquals("News / Business  ·  X", c.playbackDescription(0)); // unnamed streams still say which one is on
-        assertEquals("News / Business  ·  X  ·  x.example", c.playbackDescription(1)); // as Switch stream tells them apart
+        assertEquals("News / Business  ·  X", c.playbackDescription(1)); // the Stream N of M badge tells them apart, not a web address
+        assertTrue(c.streamText(1).endsWith("x.example")); // the stream choices still show it
         Channel one = new Channel(false, "y", "Y");
         one.sources.add(new Channel.Source("https://y.example/", null, null, "720p", null, false));
         assertEquals("", one.playbackDescription(0)); // one stream: the title already names it
@@ -786,7 +787,15 @@ public class WorldTVAuditTest {
         news.genreMask = RadioGenres.classify("news");
         assertEquals(Collections.singletonList(music), restored.query("cafe", "any").filter(java.util.Arrays.asList(music, news)));
         assertTrue(restored.query("news", "any").filter(Collections.singletonList(music)).isEmpty());
+        // Genre counts: the same stations, country and search, with each genre in turn.
+        RadioBrowse.Query inCanada = restored.query("cafe", "any");
+        assertEquals("c:CA", inCanada.source()); // the genre and the search are applied on the device
+        assertEquals(inCanada.source(), inCanada.withGenre("news").source());
+        assertEquals(Collections.singletonList(news), inCanada.withGenre("news").filter(java.util.Arrays.asList(music, news)));
+        assertEquals(2, inCanada.withGenre(null).filter(java.util.Arrays.asList(music, news)).size());
         restored.clear();
+        assertEquals("s:cafe", restored.query("cafe", "any").source());
+        assertEquals("l:fr", restored.query("", "fr").source());
         assertNull(new RadioBrowse(prefs).country());
         restored.country("CA");
         assertNull(restored.genre());
@@ -1542,6 +1551,12 @@ public class WorldTVAuditTest {
         assertEquals("I'm really constipated.", MainActivity.joinCues(java.util.Arrays.asList(line, again)).toString());
         assertEquals("You know what?\nI'm really constipated.", MainActivity.joinCues(java.util.Arrays.asList(next, line, again)).toString());
         assertEquals("", MainActivity.joinCues(Collections.emptyList()).toString());
+        // Copies that differ only in spacing or line breaks, and a line repeated within one cue, show once.
+        androidx.media3.common.text.Cue wrapped = new androidx.media3.common.text.Cue.Builder().setText("We got about an hour\nand a half left.").build();
+        androidx.media3.common.text.Cue rewrapped = new androidx.media3.common.text.Cue.Builder().setText("We got about an hour and a half left. ").build();
+        assertEquals("We got about an hour\nand a half left.", MainActivity.joinCues(java.util.Arrays.asList(wrapped, rewrapped)).toString());
+        androidx.media3.common.text.Cue twice = new androidx.media3.common.text.Cue.Builder().setText("I gotta go talk to Harlan.\nI gotta go talk to Harlan. ").build();
+        assertEquals("I gotta go talk to Harlan.", MainActivity.joinCues(Collections.singletonList(twice)).toString());
     }
 
     @Test

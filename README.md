@@ -72,11 +72,12 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **Quality and audio track** can be changed while watching when the stream offers a choice.
 - **Automatic quality** adapts to the connection and steps down after buffering when possible. Choose a resolution or bitrate under Quality to set it manually.
 - **Sleep timer:** stops playback after 15 to 90 minutes.
-- **Stream health:** optional resolution, bitrate, buffer and other readings in a corner.
+- **Stream health:** optional resolution, bitrate, buffer and other readings in a corner you choose, while watching or in Settings.
 - **Opens where you left off,** or always in TV or Radio.
 
 ### Finding things
 - **🔍 Search & browse:** by name, country, category and broadcast language, in any combination.
+- **Filter counts:** each country, category and radio genre shows how many channels or stations it would list.
 - **📅 Guide (TV)** shows what’s on now and next, with program descriptions when available. Full-screen channel info also shows the current program’s description and stays up long enough to read it.
 - **Guide filters** show only channels with current or upcoming listings. Counts update as schedules load.
 - **🌍 Globe:** hop from country to country on a 3D globe, with the same filters.

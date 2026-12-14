@@ -158,7 +158,9 @@ public class MainActivity extends Activity {
     private FrameLayout quickMenuOverlay;
     private LinearLayout quickMenuRows;
     private TextView quickMenuTitle;
-    private int choiceReturnRow = -1, captionReturnRow = -1;
+    private int choiceReturnRow = -1, subMenuReturnRow = -1;
+    /** The options submenu open (Closed Captions, Stream health), to go back to from one of its choices. */
+    private java.util.function.IntConsumer subMenu;
 
     // Multi-view (2 to 4 channels playing simultaneously)
     private static final int MAX_SPLIT = 4;
@@ -969,11 +971,24 @@ public class MainActivity extends Activity {
         liftCaptions();
     }
 
+    /** Captions at the bottom move up while the info (one pane) or the multi-view hints cover them. */
     private void liftCaptions() {
+        View bar = multiView() ? splitBar : infoBar;
+        boolean up = bar != null && bar.isShown() && bar.getHeight() > 0;
+        int[] at = new int[2];
+        int barTop = 0;
+        if (up) {
+            bar.getLocationInWindow(at);
+            barTop = at[1];
+        }
         for (Pane pane : panes) {
             boolean bottom = ((FrameLayout.LayoutParams) pane.captions.getLayoutParams()).gravity == (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            boolean lift = bottom && pane == active() && !multiView() && infoBar.isShown();
-            pane.captions.setTranslationY(lift ? -infoBar.getHeight() : 0);
+            int lift = 0;
+            if (up && bottom && pane.box.isShown() && (multiView() || pane == active())) {
+                pane.box.getLocationInWindow(at);
+                lift = Math.max(0, at[1] + pane.box.getHeight() - barTop);
+            }
+            pane.captions.setTranslationY(-lift);
         }
     }
 
@@ -2950,7 +2965,7 @@ public class MainActivity extends Activity {
         String place = place(en.country);
         if (s == null) return place;
         int at = c == null ? -1 : c.groupStream();
-        String stream = at < 0 ? s.name : c.streamNumber(at) + "  ·  " + c.streamText(at);
+        String stream = at < 0 ? s.name : c.streamNumber(at) + "  ·  " + c.nameAndQuality(at);
         return place.isEmpty() ? stream : place + "  ·  " + stream;
     }
 
@@ -3695,7 +3710,7 @@ public class MainActivity extends Activity {
         if (radioMode) {
             if (country == null) return;
             String now = radioBrowse.genreOf(country.id);
-            showFilterPicker("🏷  " + I18n.t("Category"), radioGenreItems(), 1, now == null ? "*" : now, value -> {
+            showFilterPicker("🏷  " + I18n.t("Category"), radioGenreItems(null, null), 1, now == null ? "*" : now, value -> {
                 radioBrowse.genre(country.id, value.equals("*") ? null : value);
                 if (country.id.equals(radioBrowse.country())) reopenCurrentGroup();
                 refreshGlobe();
@@ -4709,22 +4724,77 @@ public class MainActivity extends Activity {
 
     private void showRadioGenres(View chip, boolean pop) {
         String now = radioBrowse.genre();
-        showFilterPicker("🏷  " + I18n.t("Category"), radioGenreItems(), 1, now == null ? "*" : now, value -> {
+        List<String[]> items = radioGenreItems(radioBrowse.query(filterQuery(pop), broadcastLang()),
+                pop ? pickerRadioBase : browseRadioBase);
+        showFilterPicker("🏷  " + I18n.t("Category"), items, 1, now == null ? "*" : now, value -> {
             radioBrowse.genre(value.equals("*") ? null : value);
             changeRadioFilter(pop);
         }, chip);
     }
 
-    /** {value, label, name}: All categories, then the genres A to Z. */
-    private static List<String[]> radioGenreItems() {
+    /**
+     * The stations a radio list has loaded before its genre and name search are applied, so the genre
+     * picker can count what each genre would show. One for Search & browse and one for the pop-up.
+     */
+    private static final class RadioBase {
+        String source = "";
+        boolean complete;
+        final Map<String, Channel> stations = new java.util.LinkedHashMap<>();
+
+        void start(String from) {
+            if (from.equals(source)) return; // a reload of the same stations keeps what is known
+            source = from;
+            stations.clear();
+            complete = false;
+        }
+
+        void add(String from, List<Channel> page) {
+            if (!from.equals(source)) return;
+            for (Channel c : page) stations.putIfAbsent(c.key(), c);
+        }
+
+        void done(String from) {
+            if (from.equals(source)) complete = true;
+        }
+    }
+
+    private final RadioBase browseRadioBase = new RadioBase(), pickerRadioBase = new RadioBase();
+
+    private java.util.function.Consumer<List<Channel>> feed(RadioBase base, String from) {
+        return added -> {
+            List<Channel> copy = new ArrayList<>(added);
+            postUi(() -> base.add(from, copy));
+        };
+    }
+
+    /**
+     * {value, label, name}: All categories, then the genres A to Z. Once the list in use has loaded completely,
+     * each genre shows how many stations it would list, and genres with none are left out.
+     */
+    private List<String[]> radioGenreItems(RadioBrowse.Query query, RadioBase base) {
+        boolean counted = query != null && base != null && base.complete && query.source().equals(base.source);
+        List<Channel> all = counted ? new ArrayList<>(base.stations.values()) : null;
+        String now = radioBrowse.genre();
         List<String[]> items = new ArrayList<>();
         for (String[] genre : RADIO_GENRES) {
             String label = I18n.t(genre[1]);
-            items.add(new String[]{genre[0], label, label});
+            if (!counted) {
+                items.add(new String[]{genre[0], label, label});
+                continue;
+            }
+            int n = countStations(query.withGenre(genre[0]), all);
+            if (n == 0 && !genre[0].equals(now)) continue;
+            items.add(new String[]{genre[0], label + "  ·  " + n, label});
         }
-        items.sort((a, b) -> I18n.compare(a[1], b[1]));
-        items.add(0, new String[]{"*", "🏷  " + I18n.t("All categories"), ""});
+        items.sort((a, b) -> I18n.compare(a[2], b[2]));
+        items.add(0, new String[]{"*", "🏷  " + I18n.t("All categories")
+                + (counted ? "  ·  " + countStations(query.withGenre(null), all) : ""), ""});
         return items;
+    }
+
+    /** As many as the list would show: the same filters Settings and the broadcast language apply. */
+    private int countStations(RadioBrowse.Query query, List<Channel> all) {
+        return filterChannels(query.filter(all), true, query.language, current()).size();
     }
 
     /** Shows the recent searches again after one was added or removed. */
@@ -4869,6 +4939,8 @@ public class MainActivity extends Activity {
         runBg(() -> {
             String err = null;
             try {
+                String from = job.source();
+                postUi(() -> browseRadioBase.start(from));
                 job.load(radio, added -> {
                     if (token != loadToken) return false; // user moved on; stop downloading
                     final List<Channel> page = added;
@@ -4899,13 +4971,14 @@ public class MainActivity extends Activity {
                         }
                     });
                     return true;
-                });
+                }, feed(browseRadioBase, from));
             } catch (Exception e) {
                 err = I18n.t("Couldn't load this list.\nCheck the internet connection and try again.");
             }
             final String fe = err;
             postUi(() -> {
                 if (token != loadToken) return;
+                if (fe == null) browseRadioBase.done(job.source());
                 if (first[0]) {
                     first[0] = false;
                     setResults(title, countries, new ArrayList<>(), fe != null ? fe : emptyMessage);
@@ -6159,10 +6232,23 @@ public class MainActivity extends Activity {
             previewFullscreen();
             return;
         }
+        // The list marks the row it was clicked on; until something else plays (the stream question can be
+        // cancelled), the mark stays on the channel that is playing.
+        markPlayingRow();
         chooseStream(list.get(position), channelList, () -> {
             tieToGroup(list, position, false);
             play(list, position, false);
         });
+    }
+
+    private void markPlayingRow() {
+        Pane p = active();
+        int countries = shownCountries.size();
+        channelList.clearChoices();
+        if (p.playlist == shown && p.playIndex >= 0 && p.playIndex < shown.size()) {
+            channelList.setItemChecked(p.playIndex + countries, true);
+        }
+        channelList.requestLayout();
     }
 
     /** Plays a channel in the active pane. */
@@ -6576,17 +6662,30 @@ public class MainActivity extends Activity {
     }
 
     private void addHealthRows() {
+        quickRow("📊  " + I18n.t("Stream health"), I18n.t(healthShown() ? "Shown" : "Hidden"), () -> showHealthMenu(0));
+    }
+
+    /** Stream health's own submenu, like Closed Captions: the same rows as in Settings. */
+    private void showHealthMenu(int focus) {
+        openSubMenu(I18n.t("Stream health"), this::showHealthMenu);
         boolean shown = healthShown();
-        quickRow("📊  " + I18n.t("Stream health"), I18n.t(shown ? "Shown" : "Hidden"), () -> {
+        quickRow(I18n.t("Stream health"), I18n.t(shown ? "Shown" : "Hidden"), () -> {
             prefs.edit().putString("set_health", shown ? "off" : "on").apply();
             syncHealth();
             refreshSettingsRows();
-            populateQuickMenu(-1);
+            showHealthMenu(0);
         });
-        if (shown) {
-            quickRow("📍  " + I18n.t("Stream health position"), I18n.t(StreamHealth.cornerName(healthCorner())),
-                    this::chooseHealthCorner);
-        }
+        quickRow(I18n.t("Stream health position"), I18n.t(StreamHealth.cornerName(healthCorner())), this::chooseHealthCorner);
+        quickMenuRows.getChildAt(Math.min(focus, quickMenuRows.getChildCount() - 1)).requestFocus();
+    }
+
+    /** Opens a submenu of the options pop-up; BACK goes back to the row it was opened from. */
+    private void openSubMenu(String title, java.util.function.IntConsumer reopen) {
+        if (subMenuReturnRow < 0) subMenuReturnRow = Math.max(0, quickMenuRows.indexOfChild(getCurrentFocus()));
+        choiceReturnRow = -1;
+        subMenu = reopen;
+        quickMenuTitle.setText(title);
+        quickMenuRows.removeAllViews();
     }
 
     private void previewFullscreen() {
@@ -7035,8 +7134,8 @@ public class MainActivity extends Activity {
     }
 
     private void backFromQuickMenu() {
-        if (captionReturnRow >= 0 && choiceReturnRow >= 0) showCaptionMenu(choiceReturnRow);
-        else if (captionReturnRow >= 0) populateQuickMenu(captionReturnRow);
+        if (subMenuReturnRow >= 0 && choiceReturnRow >= 0 && subMenu != null) subMenu.accept(choiceReturnRow);
+        else if (subMenuReturnRow >= 0) populateQuickMenu(subMenuReturnRow);
         else if (choiceReturnRow >= 0) populateQuickMenu(choiceReturnRow);
         else hideQuickMenu();
     }
@@ -7066,7 +7165,10 @@ public class MainActivity extends Activity {
 
     private String streamSourceLabel(Channel ch, int index) {
         index = Math.min(index, ch.sources.size() - 1);
-        return ch.streamNumber(index) + "  ·  " + streamDescription(ch, index);
+        // The number tells it apart here; the web address that the stream lists add is left out.
+        String text = ch.nameAndQuality(index);
+        if (ch.sources.get(index).geoBlocked) text += "  ·  🔒 " + I18n.t("region-locked");
+        return ch.streamNumber(index) + "  ·  " + text;
     }
 
     /** What sets a stream apart from the channel's others: its title or edition, quality and, if need be, its site. */
@@ -7146,10 +7248,7 @@ public class MainActivity extends Activity {
     }
 
     private void showCaptionMenu(int focus) {
-        if (captionReturnRow < 0) captionReturnRow = Math.max(0, quickMenuRows.indexOfChild(getCurrentFocus()));
-        choiceReturnRow = -1;
-        quickMenuTitle.setText(I18n.t("Closed Captions"));
-        quickMenuRows.removeAllViews();
+        openSubMenu(I18n.t("Closed Captions"), this::showCaptionMenu);
         quickRow(I18n.t("Show captions"), I18n.t(active().options.captions(captionsOn()) ? "On" : "Off"), this::toggleCaptionsQuick);
         for (CaptionChoice c : CaptionChoice.values()) {
             quickRow(I18n.t(c.title), I18n.t(c.labels[captionChoice(c)]), () -> {
@@ -7196,7 +7295,8 @@ public class MainActivity extends Activity {
         }
         quickMenuRows.removeAllViews();
 
-        choiceReturnRow = captionReturnRow = -1;
+        choiceReturnRow = subMenuReturnRow = -1;
+        subMenu = null;
         Channel ch = current();
         if (ch == null) { hideQuickMenu(); return; }
         quickMenuTitle.setText(ch.name);
@@ -7304,7 +7404,8 @@ public class MainActivity extends Activity {
 
     private void hideQuickMenu() {
         if (!quickMenuShowing()) return;
-        choiceReturnRow = captionReturnRow = -1;
+        choiceReturnRow = subMenuReturnRow = -1;
+        subMenu = null;
         quickMenuOverlay.setVisibility(View.GONE);
         if (fullscreen) playerFocus.requestFocus();
     }
@@ -7793,7 +7894,7 @@ public class MainActivity extends Activity {
                 showFailedMarks();
                 if (this == active()) {
                     updateNowPlaying();
-                    if (quickMenuShowing() && choiceReturnRow < 0 && captionReturnRow < 0) populateQuickMenu(-1); // "Switch stream" shows the new one
+                    if (quickMenuShowing() && choiceReturnRow < 0 && subMenuReturnRow < 0) populateQuickMenu(-1); // "Switch stream" shows the new one
                 }
                 return;
             }
@@ -8254,16 +8355,23 @@ public class MainActivity extends Activity {
      * Caption lines to show, one per cue. HLS subtitle segments repeat a cue that crosses into the next
      * segment (Pluto does), so the player can hold the same line twice at once: show it only once.
      */
+    private static String words(CharSequence text) {
+        return text.toString().replaceAll("\\s+", " ").trim();
+    }
+
     static CharSequence joinCues(List<Cue> cues) {
         StringBuilder lines = new StringBuilder();
-        List<String> seen = new ArrayList<>(cues.size());
+        java.util.Set<String> seenCues = new java.util.HashSet<>(), linesSeen = new java.util.HashSet<>();
         for (Cue cue : cues) {
             if (cue.text == null || cue.text.length() == 0) continue;
-            String plain = cue.text.toString();
-            if (seen.contains(plain)) continue;
-            seen.add(plain);
-            if (lines.length() > 0) lines.append('\n');
-            lines.append(cue.text);
+            // Copies can differ in spacing or where the line breaks: compare the words only.
+            if (!seenCues.add(words(cue.text))) continue;
+            for (String line : cue.text.toString().split("\n")) {
+                String key = words(line);
+                if (key.isEmpty() || !linesSeen.add(key)) continue; // a line already on screen shows once
+                if (lines.length() > 0) lines.append('\n');
+                lines.append(line.trim());
+            }
         }
         return lines;
     }
@@ -8291,6 +8399,7 @@ public class MainActivity extends Activity {
         splitHint.setText(KeyHints.row(I18n.t("◀ ▲ ▼ ▶  pick stream"), I18n.t("OK  change stream"),
                 I18n.t("Hold OK  options"), I18n.t("BACK  exit multi-view")));
         splitBar.addView(splitHint);
+        splitBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> liftCaptions());
         splitBar.setVisibility(View.GONE);
         root.addView(splitBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
         buildSplitPicker();
@@ -8414,6 +8523,7 @@ public class MainActivity extends Activity {
         splitOutline.show(active().box);
         for (Pane p : panes) stylePaneBadge(p.badge, p.channel, p == active());
         splitBar.setVisibility(View.VISIBLE);
+        liftCaptions();
         ui.removeCallbacks(hideSplitBar);
         ui.postDelayed(hideSplitBar, settingInt("infoSecs", 5) * 1000L);
     }
@@ -8421,6 +8531,7 @@ public class MainActivity extends Activity {
     private void hideSplitHud() {
         if (splitBar != null) splitBar.setVisibility(View.GONE);
         for (Pane p : panes) p.badge.setVisibility(View.GONE);
+        liftCaptions();
     }
 
     /** The picker's Random tab: one of the channels its search and filters leave, for the active pane. */
@@ -8901,6 +9012,8 @@ public class MainActivity extends Activity {
         String lang = broadcastLang();
         if (splitPickerTab == TAB_BROWSE) {
             RadioBrowse.Query query = radioBrowse.query(q, lang);
+            String from = query.source();
+            pickerRadioBase.start(from);
             splitPickerCountries.addAll(matchCountries(q));
             splitPickerEmpty.setText(I18n.t("Loading…"));
             splitPickerAdapter.notifyDataSetChanged();
@@ -8931,13 +9044,18 @@ public class MainActivity extends Activity {
                     });
                     return true;
                 };
+                boolean loaded = false;
                 try {
-                    query.load(radio, page);
+                    query.load(radio, page, feed(pickerRadioBase, from));
+                    loaded = true;
                 } catch (IOException ignored) {
                     // Keep pages already shown if the directory becomes unavailable.
                 }
+                boolean complete = loaded;
                 postUi(() -> {
-                    if (load == splitPickerLoad && splitPickerShowing()) splitPickerEmpty.setText(I18n.t("No stations here."));
+                    if (load != splitPickerLoad) return;
+                    if (complete) pickerRadioBase.done(from);
+                    if (splitPickerShowing()) splitPickerEmpty.setText(I18n.t("No stations here."));
                 });
             });
             return;
