@@ -37,7 +37,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.jpg" alt="Settings, with its sections on the left and Playback open" width="100%"><br><b>Settings,</b> grouped into sections</td>
-<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br><b>14 menu languages</b>, with translated country names</td>
+<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br><b>13 menu languages</b>, with translated country names</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/captions.jpg" alt="Closed captions in full screen" width="100%"><br><b>Closed captions</b> when a channel includes them</td>
@@ -60,64 +60,40 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 ## Features
 
 ### Watching and listening
-- **Live TV:** thousands of public channels from the [iptv-org](https://github.com/iptv-org/iptv) community list, by country or category.
-- **Radio:** every station in the [radio-browser.info](https://www.radio-browser.info) directory, tens of thousands in all. Big countries load in pages, so the first stations appear within a second or two while the rest fill in.
-- **Live preview** in the guide; press ▶ for full screen.
-- **TV-style channel surfing:** in full screen, ▲/▼ or CH+/CH− change channel, with the channel name and details shown for a few seconds. Broken channels are skipped while surfing (you can turn this off).
-- **Full-screen options (`Hold OK` or `Menu`):** **add a stream** (up to 4 at once), **change channel** with the same search, filters, groups and recent list as the guide, **switch stream**, put the channel in a **group**, go back to the **previous channel**, set the **sleep timer**, and choose **captions**, **quality**, **audio track** and **stream health**. BACK goes back one screen at a time.
-- **Multi-view (up to 4 streams at once):** in full screen, hold `OK` → **Add stream** and pick a channel; repeat for a third and fourth.
-  - `◀ ▲ ▼ ▶` moves the sound and the outline between streams, `OK` changes the channel of the active one, and `BACK` keeps only the active stream, without reloading it.
-  - **Layout** switches between **Grid** (equal tiles) and **Focus** (one large stream with the others beside it). **Put in main view** enlarges a side stream.
-  - Each stream has its own captions and quality. With several on screen, WorldTV plays a lower quality of the same stream where there is one, and goes back up if that doesn't work.
-- **Radio "Now Playing" screen:** full-screen radio shows the station logo, live song/artist metadata (ICY/Shoutcast when broadcast), local clock and sleep timer countdown, with gentle pixel shift to protect OLED screens.
-- **Sleep timer:** stop playback automatically after 15, 30, 45, 60 or 90 minutes, with a 1-minute warning and countdown badge.
-- **Channels with several streams:** they can carry different programs or languages, so WorldTV asks which one to play each time you choose the channel (even the one already playing), with each one's name and quality. Your pick plays in the preview. While it plays, the info shown with OK names the stream on screen. Change it later with **Switch stream**. If a stream fails, the next one is tried, starting with those that worked the last time. Failed ones are marked, or left out of the choices and the count with **Hide streams that failed** on.
-- **Fewer endless spinners:** a stream that is still loading after 15 seconds is given up (change this with **Give up on a stream after**). With the default or a longer wait, WorldTV moves on sooner when no data arrives at all: after 12 seconds, or half the wait if that is longer. A stream that stalls or breaks after it has been playing (for example when its live playlist stops updating for a moment) is reloaded at the live edge, up to three times in three minutes, before WorldTV gives up. The same happens when the picture freezes while the sound goes on.
-- **Smoother live streams:** many live streams carry wrong clock stamps or number their programs inconsistently. WorldTV corrects both, so streams no longer stutter or jump when one program hands over to the next.
-- **Stream health:** optional readings in a corner of each stream: playback state, resolution, frame rate, bitrate, codecs, audio, buffer, live delay, dropped frames and time spent buffering. Only values the stream reports are shown. Turn it on and pick the corner from the full-screen options or in Settings.
-- **Closed captions:** shown over the picture when a channel's stream carries them (CEA-608/708 broadcast captions or subtitle tracks), larger in full screen. Off, on, or the same as the TV's own caption setting. The full-screen options offer the captions switch only on streams that have captions.
-- **Opens where you left off:** the same list, channel, and multi-view streams. Or choose to start in TV or Radio.
+- **Live TV:** thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv).
+- **Radio:** tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info), with song info when the station sends it.
+- **Live preview:** OK plays a channel beside the list; ▶ opens it in full screen.
+- **Channel surfing:** ▲ / ▼ or CH+ / CH− in full screen, skipping broken channels.
+- **Multi-view:** up to 4 channels at once, as a grid or with one large. Sound follows the one you select.
+- **Several streams per channel:** choose which one to play, and switch at any time.
+- **Automatic recovery:** stalled or frozen streams are reloaded, and failed ones are replaced by the channel's next stream.
+- **Hide streams that failed:** leave out what didn't work the last time.
+- **Closed captions, quality and audio track:** chosen while you watch, when the stream offers them.
+- **Sleep timer:** stops playback after 15 to 90 minutes.
+- **Stream health:** optional resolution, bitrate, buffer and other readings in a corner.
+- **Opens where you left off,** or always in TV or Radio.
 
 ### Finding things
-- **🌍 Globe:** a 3D globe you steer with the arrow keys. Each press hops to the next country in that direction, and the globe turns and zooms to fit it, so even Malta or Luxembourg is easy to reach. Countries without channels are dimmed and skipped. Hold **▲** to reach the filters at the top: the country follows the globe (choose one and the globe turns to it), and a category or broadcast language lights up only the countries that have some.
-- **📅 Guide (TV):** a full-screen program guide. Channels run down the side and their programs along a time line, with the part already shown filled in. The highlighted program's full title, times and minutes left are at the top, beside a small picture of what's playing. Filter it by country, category and language. OK plays the channel in the preview and OK again opens it in full screen; leaving full screen brings you back to where you were. Only streams with a published program guide are listed, about one channel in ten, most of them from the United States.
-- **🔍 Search & browse (TV):** type a name, or leave the box empty and browse. Narrow the list by country, category and broadcast language, each with channel counts, in any combination: "bbc" in News, or Sports in Argentina. Typing a country or category name offers it as a filter. **Clear** empties the search box and every filter at once. Recent searches are in a drop-down; hold OK on one to remove it. The keyboard opens only when you press OK on the search box.
-- **Search (radio):** by station or country name. Countries appear above the stations; open one to see all its stations.
-- Accents are ignored, and codes and common names work too ("uk", "usa", "u.s.a.", "gbr", "turkey", "holland", "deutschland"), as do English country names in any menu language.
-- **Radio genres & broadcast language:** choose a country and a genre such as Rock, Jazz or Talk. Choose **Broadcast language** in Search & browse or the playback picker. Filters persist between sessions, including radio genres by country.
-- **Sort lists:** most popular (listener counts for radio, your own viewing for TV), most played by you, or A–Z.
-- **📁 Groups:** hold OK on a channel or station to put it in one or more groups. A group remembers which of a channel's streams you added.
-- **🕘 Recent:** the last channels and stations that actually played, five of each by default.
-- **🎲 Random:** plays something from the list you're looking at, with its search and filters, and keeps picking until a stream plays.
-- **TV and Radio** share the same menu, starting with Search & browse (the Guide is for TV only). Radio shows popular stations worldwide when no country or search is selected. Country and genre choices are in the filters above the results.
-
-### Your own channels and stations
-- **➕ My channels / My stations:** add a stream link (HLS `.m3u8`, `.mp3`, `.aac`…) or import a whole `.m3u` playlist, which brings in every channel with its name, logo and group. Radio `.pls` and `.m3u` files work too. Hold OK on one of your entries to remove it. You can also add them on the companion website, where typing is easier.
+- **🔍 Search & browse:** by name, country, category and broadcast language, in any combination.
+- **📅 Guide (TV):** what's on now and next along a time line, for channels with a published program guide (most are in the United States).
+- **🌍 Globe:** hop from country to country on a 3D globe, with the same filters.
+- **📁 Groups:** sort channels and stations into your own lists.
+- **🕘 Recent:** the last channels and stations you played.
+- **🎲 Random:** plays something from the list you're looking at.
+- **➕ My channels / My stations:** add stream links or import whole `.m3u` playlists.
+- **Sorting:** most popular, most played by you, or A–Z.
 
 ### Made for a remote
-- **Full-width browsing:** the left menu folds away when you move into a list, so the list and a bigger preview fill the screen. Press ◀ to bring it back.
-- **Nothing changes until you press OK:** moving through the menu only highlights entries; OK opens one, and ▶ goes into the list already showing.
-- **Straight to full screen and back:** ▶ in a list goes full screen when something is playing, and ◀ returns to the list. ◀ again opens the menu.
-- **On-screen help:** the keys listed under the preview change with where you are (menu, list, category chips, TV / Radio switch, search, My channels).
-- **Playback badges** show the selected stream number, quality, region lock and sleep timer when available. They disappear with the controls.
-- **Remote navigation** remembers your highlighted row when you move between the menu, channel list and preview or switch tabs in Change channel.
-- **Clear cues:** solid blue marks what is active (TV or Radio, the chosen filter) and a ring marks where you are, so there is only ever one focus mark.
-- **Hold ▲** in the menu to jump to the TV / Radio switch, or in a list to jump to its top.
-- **Long names scroll** across when they don't fit, in lists, titles, Settings and the player.
+- **Key hints** on screen show what each button does where you are.
+- **Nothing changes by accident:** moving only highlights; OK chooses.
+- **More room for the list:** the menu folds away while you browse.
 
-### Stats, languages and updates
-- **📊 Stats:**
-  - a chart of the last 14 days, TV and radio stacked; your current and longest streak, daily average, and how your time splits between TV and radio
-  - total and last-7-day time, and your most-watched channels and most-played stations: press OK on one to play it. Each stream of a channel is counted by itself
-  - **Countries explored:** how many, your top countries, and OK shows them on the globe, ranked by combined TV and radio time. ▲ / ▼ goes through the list and turns the globe, and ▲ from the top chooses TV, radio or both; OK lists every stream and station you played in that country, and OK on one plays it
-  - **Your year in WorldTV:** time tuned in, days you tuned in, longest streak, month by month, busiest month and day, and what you played most
-  - **Streams that failed most**, with how often (press OK to try one again)
-
-  Stats are stored on the TV. You can view them from the companion website and clear them in Settings.
-- **14 menu languages:** English, Español, Français, Deutsch, Português, Italiano, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย, Bahasa Indonesia, or the device language. Country names are translated for every country and the lists re-sort in the new language.
-- **Companion website:** while WorldTV is open, go to the address shown in **Settings → About & updates** (`http://<TV address>:8765/worldtv`) on a phone or computer on your home network. See your TV and radio stats, yearly recap, groups and Recent. Select a chart bar to see the times for one day or month. Change every setting, add your own channels and stations, download or restore a backup, and export diagnostics (crash reports, device information and a playback log with channel names, but never stream addresses).
-- **Sync with another TV:** open **Backup & sync** on the companion website or **Sync & data** on the TV. Choose a TV on your home network and which setup to copy. The destination’s settings, groups, channels, Recent and stats are replaced. Choose **Allow** or **Decline** on the other TV before anything is copied.
-- **Updates:** WorldTV checks GitHub a few seconds after it opens and shows a pop-up when a newer version is out. **Check for updates** in Settings does the same on demand. The prompt shows the release notes when available. Use **▲ / ▼** to scroll, **◀ / ▶** to choose **Install now** or **Later**, and **OK** to confirm. Installing downloads the new version and hands it to Android's installer, which asks you to confirm (and, the first time, to allow WorldTV to install apps). Updates keep your settings, groups, Recent, stats and your own channels.
+### Stats, languages and more
+- **📊 Stats:** a 14-day chart, streaks, most-played channels, countries explored and a recap of your year, all kept on the TV.
+- **13 menu languages:** English, Español, Français, Deutsch, Português, Italiano, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
+- **Companion website:** stats, groups, settings, your own channels and backups, from a phone or computer on your home network. The address is in **Settings → About & updates**.
+- **Sync with another TV:** copy your whole setup to or from another TV on your home network, once the other TV allows it.
+- **Updates:** WorldTV tells you when a new version is out and installs it when you choose. Your settings and lists are kept.
 
 ## Install
 
@@ -226,7 +202,7 @@ Open **⚙ Settings** near the top of the left menu (hold ▲ in the menu, then 
 | Setting | Choices | Default |
 |---|---|---|
 | **Language** | | |
-| Menu language | Device language, or one of the 14 languages above | Device language |
+| Menu language | Device language, or one of the 13 languages above | Device language |
 | **Start-up** | | |
 | Start in | Where you left off, TV, Radio | Where you left off |
 | **Browsing** | | |
