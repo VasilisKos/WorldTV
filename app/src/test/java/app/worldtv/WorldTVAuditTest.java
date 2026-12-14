@@ -1862,4 +1862,114 @@ public class WorldTVAuditTest {
             VolumeLeveler.enabled = false; // the default
         }
     }
+
+    @Test
+    public void lifetimeSurvivesTrimmingReloadAndClear() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        Stats stats = new Stats(prefs);
+        for (int i = 0; i < 350; i++) stats.add(new Channel(false, "demo" + i, "Demo"), null, null, Stats.MINUTE);
+        Channel station = new Channel(true, "station", "Radio");
+        stats.add(station, null, null, 5000);
+        stats.save();
+        assertEquals(300, new JSONObject(prefs.getString("stats", "")).getJSONArray("ch").length());
+        assertEquals(350 * Stats.MINUTE, stats.total(false));
+        // Simulate the daily records aging out, so only the independent totals can recover this time.
+        JSONObject saved = new JSONObject(prefs.getString("stats", ""));
+        saved.remove("days");
+        prefs.edit().putString("stats", saved.toString()).apply();
+        Stats restored = new Stats(prefs);
+        assertEquals(350 * Stats.MINUTE, restored.total(false));
+        assertEquals(5000, restored.total(true));
+        restored.add(station, null, null, 1000);
+        restored.save();
+        assertEquals(6000, new Stats(prefs).total(true));
+        restored.clear();
+        assertTrue(new Stats(prefs).isEmpty());
+    }
+
+    @Test
+    public void olderStatsUseBestSurvivingTotalPerModeWithoutDoubleCounting() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        Stats stats = new Stats(prefs);
+        stats.add(new Channel(false, "a", "A"), null, null, 3000);
+        stats.add(new Channel(true, "b", "B"), null, null, 5000);
+        stats.save();
+        JSONObject old = new JSONObject(prefs.getString("stats", ""));
+        old.remove("lifetime");
+        old.put("days", new JSONObject().put(Stats.day(new java.util.Date()), new JSONArray().put(4000).put(2000)));
+        prefs.edit().putString("stats", old.toString()).apply();
+        Stats loaded = new Stats(prefs);
+        assertEquals(4000, loaded.total(false));
+        assertEquals(5000, loaded.total(true));
+        loaded.add(new Channel(false, "a", "A"), null, null, 1000);
+        loaded.save();
+        assertEquals(5000, new Stats(prefs).total(false));
+    }
+
+    @Test
+    public void dayFollowsTimezoneChangesOnTheSameThread() {
+        java.util.TimeZone original = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("GMT+14"));
+            assertEquals("1970-01-01", Stats.day(new java.util.Date(0)));
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("GMT-10"));
+            assertEquals("1969-12-31", Stats.day(new java.util.Date(0)));
+        } finally {
+            java.util.TimeZone.setDefault(original);
+        }
+    }
+
+    @Test
+    public void liveEdgeRetriesShareTheBudgetAndExpire() {
+        StallWatch watch = new StallWatch();
+        watch.start(0);
+        assertEquals(-1, watch.retryAfterError(0));
+        assertTrue(watch.retryLiveEdge(1));
+        assertTrue(watch.retryLiveEdge(2));
+        watch.ready();
+        assertEquals(3 * StallWatch.RETRY_STEP_MS, watch.retryAfterError(3));
+        assertFalse(watch.retryLiveEdge(4));
+        assertEquals(-1, watch.retryAfterError(5));
+        assertTrue(watch.retryLiveEdge(1 + StallWatch.RELOAD_WINDOW_MS));
+        watch.start(2 + StallWatch.RELOAD_WINDOW_MS);
+        assertTrue(watch.retryLiveEdge(3 + StallWatch.RELOAD_WINDOW_MS));
+    }
+
+    @Test
+    public void levelerChangesFrameSizeOnlyOnFlush() throws Exception {
+        VolumeLeveler.enabled = true;
+        try {
+            VolumeLeveler l = leveler();
+            l.configure(new androidx.media3.common.audio.AudioProcessor.AudioFormat(48000, 6,
+                    androidx.media3.common.C.ENCODING_PCM_16BIT));
+            java.nio.ByteBuffer input = java.nio.ByteBuffer.allocateDirect(4096);
+            l.queueInput(input);
+            assertEquals(4096, l.getOutput().remaining());
+            assertEquals(0, input.remaining());
+            l.flush();
+            input.rewind();
+            l.queueInput(input);
+            assertEquals(4092, l.getOutput().remaining());
+            assertEquals(4, input.remaining());
+        } finally {
+            VolumeLeveler.enabled = false;
+        }
+    }
+
+    @Test
+    public void disabledLevelerCopiesOnlyWholeFramesWithoutChangingSamples() throws Exception {
+        VolumeLeveler.enabled = false;
+        VolumeLeveler l = leveler();
+        java.nio.ByteBuffer input = java.nio.ByteBuffer.allocateDirect(12);
+        for (int i = 0; i < 12; i++) input.put((byte) (i * 23));
+        input.flip();
+        input.position(2);
+        l.queueInput(input);
+        assertEquals(10, input.position());
+        assertEquals(12, input.limit());
+        java.nio.ByteBuffer output = l.getOutput();
+        assertEquals(8, output.remaining());
+        for (int i = 2; i < 10; i++) assertEquals(input.get(i), output.get());
+        assertEquals(0, l.gainDb(), 0);
+    }
 }

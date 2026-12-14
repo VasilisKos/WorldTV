@@ -95,7 +95,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **More room for the list:** the menu folds away while you browse.
 
 ### Stats, languages and more
-- **📊 Stats:** a 14-day chart, streaks, most-played channels, countries explored and a recap of your year, all kept on the TV.
+- **📊 Stats:** lifetime TV and radio totals, a 14-day chart, streaks, most-played channels, countries explored and a recap of your year, all kept on the TV.
 - **13 menu languages:** English, Español, Français, Deutsch, Português, Italiano, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
 - **Companion website:** stats, groups, settings, your own channels and backups, from a phone or computer on your home network. The address is in **Settings → About & updates**.
 - **Sync with another TV:** copy your whole setup to or from another TV on your home network, once the other TV allows it.

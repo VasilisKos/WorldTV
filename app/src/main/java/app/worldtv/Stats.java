@@ -107,12 +107,15 @@ final class Stats {
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     /** "yyyy-MM-dd" → {TV ms, radio ms}. */
     private final Map<String, long[]> days = new HashMap<>();
+    // Independent of the bounded channel and day histories. TV first, radio second.
+    private final long[] lifetime = new long[2];
     private boolean dirty;
 
     Stats(SharedPreferences prefs) {
         this.prefs = prefs;
         try {
             JSONObject o = new JSONObject(prefs.getString("stats", "{}"));
+            JSONArray totals = o.optJSONArray("lifetime");
             JSONArray a = o.optJSONArray("ch");
             if (a != null) {
                 for (int i = 0; i < a.length(); i++) {
@@ -164,6 +167,14 @@ final class Stats {
                     }
                 }
             }
+            // Older saves may have dropped channels or days. The two histories overlap,
+            // so use the larger surviving total for each mode, never their sum.
+            for (Entry e : entries.values()) lifetime[e.radio ? 1 : 0] += e.ms;
+            for (int i = 0; i < lifetime.length; i++) {
+                long recent = 0;
+                for (long[] times : days.values()) recent += times[i];
+                lifetime[i] = Math.max(lifetime[i], Math.max(recent, totals == null ? 0 : totals.optLong(i)));
+            }
         } catch (JSONException ignored) {
         }
     }
@@ -195,8 +206,14 @@ final class Stats {
         }
     };
 
+    private static SimpleDateFormat dayFormat() {
+        SimpleDateFormat format = DAY_FMT.get();
+        format.setTimeZone(java.util.TimeZone.getDefault());
+        return format;
+    }
+
     static String day(Date d) {
-        return DAY_FMT.get().format(d);
+        return dayFormat().format(d);
     }
 
     private static int thisYear() {
@@ -223,6 +240,7 @@ final class Stats {
         if (c == null || ms <= 0) return;
         Entry e = entry(c);
         e.ms += ms;
+        lifetime[c.radio ? 1 : 0] += ms;
         int y = thisYear();
         if (stream != null) {
             Stream s = e.streams.get(stream);
@@ -357,14 +375,11 @@ final class Stats {
     }
 
     boolean isEmpty() {
-        for (Entry e : entries.values()) if (e.ms > 0) return false;
-        return true;
+        return lifetime[0] == 0 && lifetime[1] == 0;
     }
 
     long total(boolean radio) {
-        long sum = 0;
-        for (Entry e : entries.values()) if (e.radio == radio) sum += e.ms;
-        return sum;
+        return lifetime[radio ? 1 : 0];
     }
 
     private long[] dayTotals(Calendar cal) {
@@ -428,7 +443,7 @@ final class Stats {
             boolean follows = false;
             if (prev != null) {
                 try {
-                    Date parsed = DAY_FMT.get().parse(prev);
+                    Date parsed = dayFormat().parse(prev);
                     if (parsed != null) {
                         cal.setTime(parsed);
                         cal.add(Calendar.DAY_OF_YEAR, 1);
@@ -641,6 +656,7 @@ final class Stats {
     void clear() {
         entries.clear();
         days.clear();
+        lifetime[0] = lifetime[1] = 0;
         dirty = true;
         save();
     }
@@ -700,6 +716,7 @@ final class Stats {
                 a.put(j);
             }
             o.put("ch", a);
+            o.put("lifetime", new JSONArray().put(lifetime[0]).put(lifetime[1]));
             JSONObject d = new JSONObject();
             for (Map.Entry<String, long[]> x : days.entrySet()) {
                 d.put(x.getKey(), new JSONArray().put(x.getValue()[0]).put(x.getValue()[1]));

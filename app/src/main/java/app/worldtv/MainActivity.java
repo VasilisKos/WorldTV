@@ -7858,7 +7858,8 @@ public class MainActivity extends Activity {
             ExoPlayer p = player;
             if (p == null) return false;
             if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-                // Fell behind the live window (a slow moment): rejoin the live edge at once, as often as needed.
+                // Rejoin immediately, but let a persistently stale stream fail over.
+                if (!stall.retryLiveEdge(SystemClock.elapsedRealtime())) return false;
                 p.seekToDefaultPosition();
                 p.prepare();
                 return true;

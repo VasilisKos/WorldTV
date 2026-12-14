@@ -46,12 +46,6 @@ final class VolumeLeveler extends BaseAudioProcessor {
     @Override
     protected AudioFormat onConfigure(AudioFormat format) throws UnhandledAudioFormatException {
         if (format.encoding != C.ENCODING_PCM_16BIT) return AudioFormat.NOT_SET; // passed through untouched
-        channels = format.channelCount;
-        rate = format.sampleRate;
-        lastIn = new double[channels];
-        lastOut = new double[channels];
-        double rc = 1 / (2 * Math.PI * 150), dt = 1.0 / rate; // leaves out what's below about 150 Hz
-        filter = rc / (rc + dt);
         return format;
     }
 
@@ -61,6 +55,18 @@ final class VolumeLeveler extends BaseAudioProcessor {
         if (frames == 0) return;
         int start = in.position(), samples = frames * channels;
         ByteBuffer out = replaceOutputBuffer(samples * 2);
+        boolean on = enabled;
+        if (!on && gain == 1) {
+            // No gain ramp left. Copy complete frames without filtering or measuring.
+            wasEnabled = false;
+            int limit = in.limit();
+            in.limit(start + samples * 2);
+            out.put(in);
+            in.limit(limit);
+            out.flip();
+            return;
+        }
+        if (on && !wasEnabled) clearFilter();
         ByteBuffer read = in.duplicate().order(ByteOrder.nativeOrder());
 
         double sum = 0;
@@ -75,7 +81,7 @@ final class VolumeLeveler extends BaseAudioProcessor {
             sum += y * y;
         }
         double seconds = frames / (double) rate, from = gain;
-        double next = nextGain(sum / samples, seconds);
+        double next = nextGain(sum / samples, seconds, on);
         // A peak turned up past the ceiling is held back; never below the sound as sent.
         double limit = peak == 0 ? Double.MAX_VALUE : Math.max(1, CEILING * 32767 / peak);
         next = Math.min(next, limit);
@@ -92,17 +98,17 @@ final class VolumeLeveler extends BaseAudioProcessor {
                 }
             }
         }
-        in.position(in.limit());
+        in.position(start + samples * 2);
         out.flip();
     }
 
     /** Where the gain goes after this much sound with this mean square. */
-    double nextGain(double meanSquare, double seconds) {
-        if (enabled && !wasEnabled) quickLeft = QUICK_FOR_SECONDS; // just turned on: settle quickly
-        wasEnabled = enabled;
-        boolean quick = quickLeft > 0 || !enabled; // turned off: back to the sound as sent within a second
+    private double nextGain(double meanSquare, double seconds, boolean on) {
+        if (on && !wasEnabled) quickLeft = QUICK_FOR_SECONDS; // just turned on: settle quickly
+        wasEnabled = on;
+        boolean quick = quickLeft > 0 || !on; // turned off: back to the sound as sent within a second
         double want = 1;
-        if (enabled) {
+        if (on) {
             if (meanSquare > Math.pow(10, GATE_DB / 10)) {
                 double k = 1 - Math.exp(-seconds / (quick ? QUICK_SECONDS : STEADY_SECONDS));
                 loudness = loudness < 0 ? meanSquare : loudness + k * (meanSquare - loudness);
@@ -121,15 +127,26 @@ final class VolumeLeveler extends BaseAudioProcessor {
     protected void onFlush() {
         // Another channel, or a jump in this one: listen quickly again, starting from the gain there is.
         quickLeft = QUICK_FOR_SECONDS;
-        if (lastIn != null) {
-            java.util.Arrays.fill(lastIn, 0);
-            java.util.Arrays.fill(lastOut, 0);
-        }
+        // Media3 may still deliver the old format between configure() and flush().
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) return;
+        rate = inputAudioFormat.sampleRate;
+        channels = inputAudioFormat.channelCount;
+        if (lastIn == null || lastIn.length != channels) {
+            lastIn = new double[channels];
+            lastOut = new double[channels];
+        } else clearFilter();
+        filter = rate / (rate + 2 * Math.PI * 150);
+    }
+
+    private void clearFilter() {
+        java.util.Arrays.fill(lastIn, 0);
+        java.util.Arrays.fill(lastOut, 0);
     }
 
     @Override
     protected void onReset() {
         gain = 1;
+        wasEnabled = false;
         loudness = -1;
         quickLeft = QUICK_FOR_SECONDS;
     }

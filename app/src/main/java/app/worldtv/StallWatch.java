@@ -94,8 +94,13 @@ final class StallWatch {
 
     /** Takes one reload from the budget, or returns false when the stream has used it up. */
     private boolean takeReload(long now) {
+        return played && retryLiveEdge(now);
+    }
+
+    /** Behind the live window can occur even before the first picture. Share the same retry budget. */
+    boolean retryLiveEdge(long now) {
         while (!reloads.isEmpty() && now - reloads.peekFirst() >= RELOAD_WINDOW_MS) reloads.pollFirst();
-        if (!played || reloads.size() >= MAX_RELOADS) return false;
+        if (reloads.size() >= MAX_RELOADS) return false;
         reloads.addLast(now);
         return true;
     }
