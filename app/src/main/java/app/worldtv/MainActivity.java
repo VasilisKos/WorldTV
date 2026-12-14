@@ -69,6 +69,7 @@ import androidx.media3.common.Tracks;
 import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DecoderCounters;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -123,6 +124,7 @@ public class MainActivity extends Activity {
     private String countedStream, countedStreamName;
     private long countingSince;
     private ImageLoader images;
+    private Guide guide;
     private boolean radioMode, fullscreen, tvLoading, stopped, paused, resumedLast, centerLongHandled;
     private BackupRestore backupRestore;
     private BroadcastReceiver installReceiver;
@@ -252,9 +254,17 @@ public class MainActivity extends Activity {
         recents = new Recents(prefs);
         customs = new Customs(prefs);
         stats = new Stats(prefs);
+        SharedPreferences settings = prefs; // static from here on: without holding on to this screen
+        Stats failures = stats;
+        Channel.hidden = (c, stream) -> "on".equals(settings.getString("set_hideFailed", "off")) && failures.streamFailing(c, stream);
         backupRestore = new BackupRestore(prefs, stats);
         prefs.registerOnSharedPreferenceChangeListener(prefsWatch);
         images = new ImageLoader(new File(getCacheDir(), "logos"));
+        File guideDir = new File(getFilesDir(), "guide");
+        //noinspection ResultOfMethodCallIgnored
+        guideDir.mkdirs();
+        guide = new Guide(guideDir);
+        applyGuideAhead();
         buildUi();
         setContentView(root);
         leftOff = takeLeftOff();
@@ -298,6 +308,10 @@ public class MainActivity extends Activity {
         syncHealth();
         ui.removeCallbacks(statsTick);
         ui.postDelayed(statsTick, 30_000);
+        if (guideShowing()) {
+            ui.removeCallbacks(guideTick);
+            guideTick.run(); // programs have moved on while WorldTV was away
+        }
     }
 
     @Override
@@ -318,6 +332,7 @@ public class MainActivity extends Activity {
         for (Pane p : panes) p.halt(null);
         countingSince = 0; // nothing to count until it plays again
         ui.removeCallbacks(statsTick);
+        ui.removeCallbacks(guideTick);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (backupShowing()) hideBackup();
         hideSyncQuestion(null);
@@ -402,6 +417,7 @@ public class MainActivity extends Activity {
         prefs.unregisterOnSharedPreferenceChangeListener(prefsWatch);
         ui.removeCallbacksAndMessages(null);
         bg.shutdownNow();
+        guide.shutdown();
         images.shutdown();
         for (Pane p : panes) p.release();
         if (backupServer != null) backupServer.stop();
@@ -600,6 +616,7 @@ public class MainActivity extends Activity {
             if (position < 0 || position >= groups.size()) return;
             Group g = groups.get(position);
             if (g.type == Group.REFRESH) { refresh(); return; }
+            if (g.type == Group.GUIDE) { showGuide(); return; }
             if (g.type == Group.GLOBE) { showGlobe(); return; }
             if (g.type == Group.SETTINGS) { showSettings(); return; }
             if (g.type == Group.STATS) { showStats(); return; }
@@ -664,6 +681,7 @@ public class MainActivity extends Activity {
             return true;
         });
 
+        buildGuide();
         buildGlobe();
         buildSettings();
         buildStats();
@@ -727,19 +745,19 @@ public class MainActivity extends Activity {
         } else {
             // The channel / station list (also the default before anything has focus).
             boolean custom = currentGroup != null && currentGroup.type == Group.CUSTOM;
-            h.add("OK  ·  play, then full screen");
-            if (current() != null) h.add("▶  ·  full screen");
-            h.add(custom ? "Hold OK  ·  remove from this list" : "Hold OK  ·  add to a group");
+            h.add("OK  ·  play in the preview");
+            if (current() != null) h.add("▶  ·  watch full screen");
+            h.add(custom ? "Hold OK  ·  remove from this list" : "Hold OK  ·  add to or remove from a group");
             if (browseBar.getVisibility() == View.VISIBLE) {
-                h.add(currentGroup != null && currentGroup.type == Group.GROUPS ? "▲ at the top  ·  choose a group" : "▲ at the top  ·  category filters");
+                h.add(currentGroup != null && currentGroup.type == Group.GROUPS ? "▲ at the top  ·  choose a group" : "▲ at the top  ·  go to the filters");
             }
-            h.add("Hold ▲  ·  top of the list");
+            h.add("Hold ▲  ·  jump to the top of the list");
             h.add("◀  ·  show the menu");
             // ↑ ↓ to change channel is shown on the full-screen info bar itself.
         }
-        StringBuilder sb = new StringBuilder();
-        for (String line : h) sb.append(sb.length() > 0 ? "\n" : "").append(I18n.t(line));
-        hintsView.setText(sb);
+        String[] lines = new String[h.size()];
+        for (int i = 0; i < lines.length; i++) lines[i] = I18n.t(h.get(i));
+        hintsView.setText(KeyHints.lines(lines));
     }
 
     private static boolean isInside(View v, View parent) {
@@ -796,7 +814,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean anyOverlayShowing() {
-        return settingsShowing() || statsShowing() || globeShowing() || updatePopupShowing()
+        return settingsShowing() || statsShowing() || globeShowing() || guideShowing() || updatePopupShowing()
                 || addCustomShowing() || backupShowing() || listPickerShowing()
                 || quickMenuShowing() || splitPickerShowing() || syncQuestionShowing();
     }
@@ -817,7 +835,6 @@ public class MainActivity extends Activity {
     private final List<LinearLayout> settingsSections = new ArrayList<>();
     private final List<TextView> settingsNavItems = new ArrayList<>();
     /** Rows where ← and → change the value; elsewhere ← goes back to the section list. */
-    private final java.util.Set<View> settingsValueRows = new java.util.HashSet<>();
     private int settingsSectionIndex;
     private final List<View> settingsFocusRows = new ArrayList<>();
     private int settingsFocusIndex;
@@ -935,7 +952,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(10), 0, 0, dp(4));
         nav.addView(title);
         TextView sub = text(13, MUTED, false);
-        sub.setText(I18n.t("OK or ◀ ▶ to change  ·  BACK to go back"));
+        sub.setText(KeyHints.row(I18n.t("OK  choose  ·  ◀ or BACK  go back")));
         sub.setPadding(dp(10), 0, 0, dp(14));
         nav.addView(sub);
         settingsNav = vbox();
@@ -973,6 +990,7 @@ public class MainActivity extends Activity {
                         currentGroup = null;
                         openGroup(g);
                     }
+                    if (guideShowing()) fillGuide();
                 });
 
         choice("hideFailed", "Hide streams that failed", "Channels and stations that didn't play the last time; they're tried again after a week",
@@ -982,6 +1000,17 @@ public class MainActivity extends Activity {
                         currentGroup = null;
                         openGroup(g);
                     }
+                    updateNowPlaying(); // counts the streams
+                    if (guideShowing()) fillGuide();
+                });
+        clearAction("Clear failed streams", () -> I18n.t(stats.hasFailing() ? "Brings back channels and stations that were hidden because they failed"
+                : "No failed streams"), stats::hasFailing, () -> {
+                    stats.forgetFailing();
+                    radioCounts.clear(); // counted without the ones that failed
+                    toast(I18n.t("Failed streams cleared"));
+                    reopenCurrentGroup();
+                    updateNowPlaying();
+                    if (guideShowing()) fillGuide(); // cleared from the website
                 });
 
         header("Playback");
@@ -1027,6 +1056,10 @@ public class MainActivity extends Activity {
                 new String[]{"6", "12", "24", "72", "168"},
                 new String[]{I18n.f("Every %d hours", 6), I18n.f("Every %d hours", 12), I18n.t("Daily"),
                         I18n.f("Every %d days", 3), I18n.t("Weekly")}, "168", this::applyRefreshInterval);
+        choice("guideHours", "Download the guide ahead", "How far ahead the Guide lists programs; some channels publish less",
+                new String[]{"6", "12", "24", "48", "72"},
+                new String[]{I18n.f("%d hours", 6), I18n.f("%d hours", 12), I18n.t("1 day"), I18n.f("%d days", 2), I18n.f("%d days", 3)},
+                String.valueOf(Guide.DEFAULT_AHEAD_HOURS), this::applyGuideAhead);
         action("Refresh lists now", () -> I18n.t("Download the latest TV channels and radio stations"),
                 () -> I18n.t("Refresh"), () -> {
                     if (settingsShowing()) hideSettings();
@@ -1071,7 +1104,8 @@ public class MainActivity extends Activity {
         subheader("Privacy");
         notes("No accounts, ads or tracking", "WorldTV collects no data about you.",
                 "Kept on this TV", "Your settings, groups, own channels, Recent, stats and diagnostics stay here unless you back up, sync or download them.",
-                "Over the internet", "Channel lists come from iptv-org and radio-browser.info, which also receives your radio searches. Streams and logos come from their own servers, updates from GitHub. Like any website, they can see your internet address.",
+                "Over the internet", "Channel lists come from iptv-org and radio-browser.info, which also receives your radio searches. Streams and logos come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.",
+                "Program guide", "The Guide downloads program listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io while you use it.",
                 "On your home network", "While WorldTV is open, any device at home can use the companion website, including its backups.");
 
         settingsScroll.addView(col);
@@ -1836,13 +1870,12 @@ public class MainActivity extends Activity {
 
     /**
      * A setting with a fixed set of values. With two (On / Off), OK flips it; with more, OK opens a list of
-     * them all, as in Rewind. ← and → step through the values either way.
+     * them all, as in Rewind. ← and → never change anything.
      */
     private void choice(String key, String title, String desc, String[] values, String[] labels, String def,
                         Runnable onChange) {
         TextView[] t = new TextView[3];
         LinearLayout row = settingRow(t);
-        settingsValueRows.add(row);
         t[0].setText(I18n.t(title));
         java.util.function.Supplier<String> about = () -> I18n.t(key.equals("startMode") && startsWhereLeft()
                 ? "The same list, channel, full screen and multi-view as when you left" : desc);
@@ -1851,7 +1884,7 @@ public class MainActivity extends Activity {
             t[1].setText(about.get());
             int i = Arrays.asList(values).indexOf(setting(key, def));
             String label = I18n.t(labels[Math.max(i, 0)]);
-            t[2].setText(list ? label + "  ›" : "‹  " + label + "  ›");
+            t[2].setText(list ? label + "  ›" : label);
         };
         refresh.run();
         settingsRefreshers.add(refresh);
@@ -1871,21 +1904,15 @@ public class MainActivity extends Activity {
         };
         settingsModel.row(key, I18n.t(title), about).choices(items, now, set);
         row.setOnKeyListener((v, code, ev) -> {
-            boolean left = code == KeyEvent.KEYCODE_DPAD_LEFT;
-            if (!left && code != KeyEvent.KEYCODE_DPAD_RIGHT && !isOk(code)) return false;
-            if (list && isOk(code)) {
-                if (ev.getAction() == KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0) {
-                    showListPicker(I18n.t(title), items.get(), 0, now.get(), val -> {
-                        if (!val.equals(now.get())) set.accept(val);
-                    }, row);
-                }
-                return true;
-            }
-            boolean allowRepeat = values.length > 5 && !isOk(code);
-            if (ev.getAction() == KeyEvent.ACTION_DOWN && (ev.getRepeatCount() == 0 || allowRepeat)) {
-                int i = Math.max(Arrays.asList(values).indexOf(setting(key, def)), 0);
-                i = (i + (left ? values.length - 1 : 1)) % values.length;
-                set.accept(values[i]);
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) return true; // ← goes back to the sections
+            if (!isOk(code)) return false;
+            if (ev.getAction() != KeyEvent.ACTION_DOWN || ev.getRepeatCount() > 0) return true;
+            if (list) {
+                showListPicker(I18n.t(title), items.get(), 0, now.get(), val -> {
+                    if (!val.equals(now.get())) set.accept(val);
+                }, row);
+            } else {
+                set.accept(values[values.length - 1 - Math.max(Arrays.asList(values).indexOf(setting(key, def)), 0)]);
             }
             return true;
         });
@@ -1950,6 +1977,8 @@ public class MainActivity extends Activity {
     private java.util.function.Consumer<String> listPickerLongPick;
     /** A line above the rows, instead of the key hints (set just before showing the list). */
     private String listPickerNote;
+    /** Start on the current row without marking it ✓ (set just before showing the list): the stream question. */
+    private boolean listPickerUnmarked;
     /** Runs when the list closes, by choice or BACK (set just after showing it). */
     private Runnable listPickerOnHide;
     /** Goes up each time a list opens, so slow work can tell whether its list is still the one showing. */
@@ -2051,16 +2080,17 @@ public class MainActivity extends Activity {
                                 java.util.function.Consumer<String> pick, View returnTo) {
         listPickerTitle.setText(title);
         boolean letters = items.size() - fixed > 12;
-        listPickerHint.setText((letters ? I18n.t("◀ ▶  jump by letter") + "  ·  " : "")
-                + I18n.t("OK  select  ·  BACK  cancel")
-                + (listPickerLongPick != null ? "  ·  " + I18n.t("Hold OK  ·  remove") : ""));
+        listPickerHint.setText(KeyHints.row(letters ? I18n.t("◀ ▶  jump by letter") : null,
+                I18n.t("OK  select  ·  BACK  cancel"),
+                listPickerLongPick != null ? I18n.t("Hold OK  ·  remove") : null));
         if (listPickerNote != null) listPickerHint.setText(listPickerNote);
         listPickerNote = null;
         listPickerSerial++;
         listPickerItems.clear();
         listPickerItems.addAll(items);
         listPickerFixed = letters ? fixed : -1;
-        listPickerCurrent = current;
+        listPickerCurrent = listPickerUnmarked ? null : current;
+        listPickerUnmarked = false;
         listPickerPick = pick;
         listPickerReturn = returnTo;
         // A few choices show as a pop-up over the screen; a long list gets the whole page.
@@ -2493,6 +2523,8 @@ public class MainActivity extends Activity {
         if (backupShowing()) hideBackup();
         if (statsShowing()) hideStats();
         if (globeShowing()) hideGlobe();
+        guideReturn = false;
+        if (guideShowing()) hideGuide();
         if (fullscreen) exitFullscreen();
         if (!settingsShowing()) showSettings();
         selectSettingsSection(settingsSections.indexOf((LinearLayout) row.getParent()));
@@ -2842,7 +2874,7 @@ public class MainActivity extends Activity {
         String place = place(en.country);
         if (s == null) return place;
         int at = c == null ? -1 : c.groupStream();
-        String stream = at < 0 ? s.name : I18n.f("Stream %d of %d", at + 1, c.sources.size()) + "  ·  " + c.streamText(at);
+        String stream = at < 0 ? s.name : c.streamNumber(at) + "  ·  " + c.streamText(at);
         return place.isEmpty() ? stream : place + "  ·  " + stream;
     }
 
@@ -3177,8 +3209,8 @@ public class MainActivity extends Activity {
         TextView keys = text(10, MUTED, false);
         keys.setPadding(dp(4), dp(10), 0, 0);
         keys.setLineSpacing(dp(2), 1f);
-        keys.setText(I18n.t("▲ ▼  next country") + "\n" + I18n.t("▲ at the top  ·  TV or radio") + "\n"
-                + I18n.t("OK  what you played there   ·   BACK  close"));
+        keys.setText(KeyHints.lines(I18n.t("▲ ▼  next country"), I18n.t("▲ at the top  ·  TV or radio"),
+                I18n.t("OK  what you played there   ·   BACK  close")));
         exploredPanel.addView(keys);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(330), MATCH, Gravity.START);
         lp.setMargins(dp(20), dp(18), dp(20), dp(18));
@@ -3518,9 +3550,9 @@ public class MainActivity extends Activity {
 
     private void showGlobeKeys(boolean filters) {
         globeKeys.setText(filters
-                ? I18n.t("OK  ·  choose") + "\n" + I18n.t("◀ ▶  ·  other filters") + "\n" + I18n.t("▼  back to the globe")
-                : I18n.t("◀ ▲ ▼ ▶  next country") + (globeFromStats ? "" : "\n" + I18n.t("Hold ▲  filters"))
-                        + "\n" + I18n.t("OK  open   ·   BACK  close"));
+                ? KeyHints.lines(I18n.t("OK  ·  choose"), I18n.t("◀ ▶  ·  other filters"), I18n.t("▼  back to the globe"))
+                : KeyHints.lines(I18n.t("◀ ▲ ▼ ▶  next country"), globeFromStats ? null : I18n.t("Hold ▲  filters"),
+                        I18n.t("OK  open   ·   BACK  close")));
     }
 
     /**
@@ -3880,7 +3912,7 @@ public class MainActivity extends Activity {
         }
         JSONObject left = resumedLast ? null : leftOff;
         if (left != null && left.optBoolean("radio") == radioMode) {
-            for (Group g : list) if (g.id != null && g.id.equals(left.optString("list"))) preferredId = g.id;
+            for (Group g : list) if (g.id != null && g.id.equals(left.optString("list")) && g.type != Group.GUIDE) preferredId = g.id;
             if ("search".equals(preferredId)) {
                 searchBox.setText(left.optString("search"));
                 ui.removeCallbacks(pendingSearch); // openGroup searches at once
@@ -3895,8 +3927,15 @@ public class MainActivity extends Activity {
         if (!resumedLast) {
             resumedLast = true;
             resumeLastChannel();
-            if (left != null) reopenRow(left);
+            if (left != null && left.optBoolean("guide") && !radioMode) {
+                if (fullscreen) guideReturn = true;
+                else if (!reopeningSettings) showGuide();
+            } else if (left != null) {
+                reopenRow(left);
+            }
             leftOff = null;
+        } else if (guideShowing()) {
+            fillGuide(); // the channel list has arrived
         }
     }
 
@@ -4669,11 +4708,15 @@ public class MainActivity extends Activity {
         setResults(title, null, list, emptyMessage);
     }
 
+    /** Groups, Recent and your own channels: they always show everything. */
+    private boolean userList() {
+        return currentGroup != null && (currentGroup.type == Group.GROUPS
+                || currentGroup.type == Group.RECENT || currentGroup.type == Group.CUSTOM);
+    }
+
     private List<Channel> filterDisplayChannels(List<Channel> list) {
         if (list == null) return null;
-        boolean userList = currentGroup != null && (currentGroup.type == Group.GROUPS
-                || currentGroup.type == Group.RECENT || currentGroup.type == Group.CUSTOM);
-        if (userList) return list;
+        if (userList()) return list;
         return filterChannels(list, radioMode, broadcastLang(), current());
     }
 
@@ -4686,7 +4729,7 @@ public class MainActivity extends Activity {
         List<Channel> matching = new ArrayList<>();
         for (Channel c : list) {
             if (hideGeo && c.allGeoBlocked()) continue;
-            if (c != keep && ((language && !c.hasLanguage(bLang)) || (hideFailed && stats.recentlyFailed(c.key())))) continue;
+            if (c != keep && ((language && !c.hasLanguage(bLang)) || (hideFailed && stats.recentlyFailed(c)))) continue;
             matching.add(c);
         }
         return matching;
@@ -4870,32 +4913,43 @@ public class MainActivity extends Activity {
         prefs.edit().putString("set_broadcastLang", val).apply();
         reopenCurrentGroup();
         refreshGlobe();
+        if (guideShowing()) listGuide();
     }
 
     /** {value, label, name}: any, the TV's, the menu's, then every language. */
     private List<String[]> broadcastLanguages(boolean browse, boolean pop) {
-        TvRepository.Data d = browse ? tv.data() : null;
+        String value = pop ? pickLang : setting("broadcastLang", "any");
+        if (!browse) return languageItems(null, value);
+        TvRepository.Data d = tv.data();
+        List<Channel> matching = new ArrayList<>(), source = d == null ? null
+                : filterCountry(pop) != null ? d.byCountry.get(filterCountry(pop)) : d.all;
+        if (source == null) return languageItems(matching, value);
+        boolean hideGeo = on("hideGeo", false), hideFailed = on("hideFailed", false);
+        String nq = norm(filterBox(pop).getText().toString().trim());
+        java.util.Set<String> playing = pop && splitPickerAdding ? channelsOnScreen() : null;
+        for (Channel c : source) {
+            if (playing != null && !canAddStream(c, playing)) continue;
+            if (!inCategory(c, filterCategory(pop)) || (!nq.isEmpty() && !c.searchName().contains(nq))) continue;
+            if (hideGeo && c.allGeoBlocked()) continue;
+            if (hideFailed && stats.recentlyFailed(c)) continue;
+            matching.add(c);
+        }
+        return languageItems(matching, value);
+    }
+
+    /** @param counted the channels to count by language, leaving out languages without any; null for all languages, without counts */
+    private List<String[]> languageItems(List<Channel> counted, String value) {
+        boolean browse = counted != null;
+        int total = browse ? counted.size() : 0;
         Map<String, Integer> counts = new HashMap<>();
-        int total = 0;
-        if (d != null) {
-            List<Channel> source = browse && filterCountry(pop) != null ? d.byCountry.get(filterCountry(pop)) : d.all;
-            boolean hideGeo = on("hideGeo", false), hideFailed = on("hideFailed", false);
-            String nq = browse ? norm(filterBox(pop).getText().toString().trim()) : "";
-            java.util.Set<String> playing = pop && splitPickerAdding ? channelsOnScreen() : null;
-            if (source != null) {
-                for (Channel c : source) {
-                    if (playing != null && !canAddStream(c, playing)) continue;
-                    if (browse && (!inCategory(c, filterCategory(pop)) || (!nq.isEmpty() && !c.searchName().contains(nq)))) continue;
-                    if (hideGeo && c.allGeoBlocked()) continue;
-                    if (hideFailed && stats.recentlyFailed(c.key())) continue;
-                    total++;
-                    for (String l : c.languages) if (l != null && !l.isEmpty()) counts.merge(l.toLowerCase(Locale.ROOT), 1, Integer::sum);
-                }
+        if (browse) {
+            for (Channel c : counted) {
+                for (String l : c.languages) if (l != null && !l.isEmpty()) counts.merge(l.toLowerCase(Locale.ROOT), 1, Integer::sum);
             }
         }
         java.util.Set<String> codes = new java.util.HashSet<>(counts.keySet());
         if (!browse) codes.addAll(Arrays.asList(BROADCAST_LANG_CODES));
-        String value = pop ? pickLang : setting("broadcastLang", "any"), resolved = resolveBroadcastLang(value);
+        String resolved = resolveBroadcastLang(value);
         if (!resolved.equals("any")) codes.add(resolved);
         List<String[]> langs = new ArrayList<>();
         for (String code : codes) {
@@ -5044,7 +5098,7 @@ public class MainActivity extends Activity {
             if (tried.contains(c.key()) || (onScreen != null && !canAddStream(c, onScreen))) continue;
             if (hideGeo && c.allGeoBlocked()) continue;
             untried.add(i);
-            if (!stats.recentlyFailed(c.key())) fresh.add(i);
+            if (!stats.recentlyFailed(c)) fresh.add(i);
         }
         if (!fresh.isEmpty()) return fresh.get(random.nextInt(fresh.size()));
         // With Hide streams that failed on, a recent failure is never picked.
@@ -5116,6 +5170,7 @@ public class MainActivity extends Activity {
         if (currentGroup == null || !resumedLast) return; // still starting: there is nothing new to note
         try {
             JSONObject o = new JSONObject().put("list", currentGroup.id).put("radio", radioMode).put("full", fullscreen)
+                    .put("guide", guideShowing() || guideReturn)
                     .put("playing", current() != null);
             if (currentGroup.type == Group.SEARCH) o.put("search", searchBox.getText().toString().trim());
             int row = channelList.getSelectedItemPosition() - shownCountries.size();
@@ -5204,6 +5259,507 @@ public class MainActivity extends Activity {
             statePrefs.edit().putString("group", name).apply();
             showGroupPage();
         }
+    }
+
+    // ------------------------------------------------------------------ the program guide
+
+    /**
+     * The Guide is a page of its own: channels down the side, their programs along a time line, what's highlighted
+     * at the top and what's playing in the corner (the panes lie behind this page, which has no background there).
+     */
+    private LinearLayout guidePage, guideFilters;
+    private View guideSlot;
+    private TextView guideProgram, guideWhen, guideDay, guideEmpty;
+    private android.graphics.drawable.ClipDrawable guideDone;
+    private View guideBar;
+    private GuideTimeline guideTimes;
+    private ListView guideList;
+    private List<Channel> guideChannels = new ArrayList<>();
+    /** Every channel with a guide, before the filters. */
+    private List<Channel> guideAll = new ArrayList<>();
+    /**
+     * The Guide's own country and category, kept between sessions: with Search & browse's it would be empty
+     * after browsing a country without guides. The language is the one chosen everywhere.
+     */
+    private String guideCountry, guideCategory;
+    /** The Guide's rows → the guide of the stream each one plays. */
+    private final java.util.IdentityHashMap<Channel, Guide.Ref> guideRefs = new java.util.IdentityHashMap<>();
+    private java.text.DateFormat guideClock;
+    /** The time at the left edge, and the one whose programs are highlighted (never in the past). */
+    private long guideFrom, guideCursor;
+    /** Leaving full screen goes back to the Guide, where the channel was chosen. */
+    private boolean guideReturn;
+    private boolean guideToList; // just opened: the highlight goes to the list, not to a filter
+    /** OK went down on this page, so letting go of it counts. */
+    private boolean guideOk;
+    /** A guide file arrived: the rows on screen show it, and channels it has nothing for use another, or leave. */
+    private final Runnable guideLoaded = () -> postUi(() -> {
+        if (!guideShowing()) return;
+        for (Guide.Ref ref : guideRefs.values()) {
+            if (!guide.knownEmpty(ref)) continue;
+            fillGuide(); // perhaps another guide has it, or another of the channel's streams
+            return;
+        }
+        refreshGuide();
+    });
+    /** Moves the time on while the Guide is open. */
+    private final Runnable guideTick = new Runnable() {
+        @Override
+        public void run() {
+            ui.removeCallbacks(this);
+            if (!guideShowing() || stopped) return;
+            refreshGuide();
+            ui.postDelayed(this, 30_000);
+        }
+    };
+
+    private static final class GuideHolder {
+        ImageView logo;
+        TextView name, meta;
+        GuideTimeline programs;
+        Guide.Ref ref;
+    }
+
+    private final BaseAdapter guideAdapter = new BaseAdapter() {
+        @Override public int getCount() { return guideChannels.size(); }
+        @Override public Object getItem(int position) { return guideChannels.get(position); }
+        @Override public long getItemId(int position) { return position; }
+
+        @Override
+        public View getView(int position, View row, ViewGroup parent) {
+            if (row == null) row = guideRow();
+            GuideHolder h = (GuideHolder) row.getTag();
+            Channel c = guideChannels.get(position), now = current();
+            h.ref = guideRefs.get(c);
+            h.name.setText(now != null && c.key().equals(now.key()) ? "▶  " + c.name : c.name);
+            h.meta.setText(c.meta());
+            images.load(c.logo, h.logo, 160);
+            bindGuide(h);
+            return row;
+        }
+    };
+
+    private boolean guideShowing() {
+        return guidePage != null && guidePage.getVisibility() == View.VISIBLE;
+    }
+
+    private boolean anyOverlayOverGuide() {
+        return listPickerShowing() || addCustomShowing() || syncQuestionShowing() || updatePopupShowing();
+    }
+
+    private static final int GUIDE_NAMES = 230; // dp, the channel column
+
+    private void buildGuide() {
+        guideClock = android.text.format.DateFormat.getTimeFormat(this);
+        guidePage = vbox();
+        guidePage.setPadding(dp(40), dp(22), dp(40), dp(14));
+        guidePage.setVisibility(View.GONE);
+
+        LinearLayout top = new LinearLayout(this);
+        LinearLayout info = vbox();
+        TextView title = text(22, TEXT, true);
+        title.setText("📅  " + I18n.t("Guide"));
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(title);
+        LinearLayout chips = vbox();
+        guideFilters = browseChipRow(chips);
+        setChipRowVisible(guideFilters, true);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, WRAP, 1);
+        hlp.leftMargin = dp(20);
+        head.addView(chips, hlp);
+        info.addView(head);
+        guideCountry = statePrefs.getString("guideCountry", null);
+        guideCategory = statePrefs.getString("guideCategory", null);
+        guideProgram = marquee(text(18, TEXT, true), true);
+        guideProgram.setPadding(0, dp(5), 0, dp(2));
+        info.addView(guideProgram);
+        guideWhen = marquee(text(13, MUTED, false), true);
+        info.addView(guideWhen);
+        guideBar = new View(this);
+        GradientDrawable track = round(0x33FFFFFF, 0, 0), done = round(ACCENT, 0, 0);
+        track.setCornerRadius(dp(2));
+        done.setCornerRadius(dp(2));
+        guideDone = new android.graphics.drawable.ClipDrawable(done, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        guideBar.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[]{track, guideDone}));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(360), dp(4));
+        blp.topMargin = dp(7);
+        info.addView(guideBar, blp);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, MATCH, 1);
+        ilp.rightMargin = dp(24);
+        top.addView(info, ilp);
+        guideSlot = new View(this);
+        top.addView(guideSlot, new LinearLayout.LayoutParams(dp(192), dp(108)));
+        guideSlot.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (guideShowing() && !fullscreen) v.post(this::layoutPlayer);
+        });
+        guidePage.addView(top, new LinearLayout.LayoutParams(MATCH, dp(108)));
+
+        LinearLayout times = new LinearLayout(this);
+        times.setGravity(Gravity.CENTER_VERTICAL);
+        guideDay = text(13, MUTED, true);
+        times.addView(guideDay, new LinearLayout.LayoutParams(dp(GUIDE_NAMES + 6), WRAP));
+        guideTimes = new GuideTimeline(this, true, guideClock);
+        times.addView(guideTimes, new LinearLayout.LayoutParams(0, dp(22), 1));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        tlp.topMargin = dp(10);
+        tlp.bottomMargin = dp(4);
+        guidePage.addView(times, tlp);
+
+        FrameLayout rows = new FrameLayout(this);
+        guideList = list();
+        guideList.setPadding(0, 0, 0, 0);
+        guideList.setSelector(new ColorDrawable(Color.TRANSPARENT)); // the program has the ring, not the row
+        guideList.setChoiceMode(ListView.CHOICE_MODE_NONE);
+        guideList.setAdapter(guideAdapter);
+        guideList.setOnItemClickListener((parent, view, position, id) -> playFromGuide(position));
+        guideList.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) { showGuideDetails(); }
+            @Override public void onNothingSelected(AdapterView<?> parent) { showGuideDetails(); }
+        });
+        rows.addView(guideList, new FrameLayout.LayoutParams(MATCH, MATCH));
+        guideEmpty = text(16, MUTED, false);
+        guideEmpty.setGravity(Gravity.CENTER);
+        rows.addView(guideEmpty, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
+        guideList.setEmptyView(guideEmpty);
+        guidePage.addView(rows, new LinearLayout.LayoutParams(MATCH, 0, 1));
+
+        TextView hint = text(12, MUTED, false);
+        hint.setLineSpacing(dp(4), 1f);
+        hint.setText(TextUtils.concat(
+                KeyHints.row(I18n.t("▲ ▼  change channel"), I18n.t("◀ ▶  ·  earlier or later programs"),
+                        I18n.t("OK  ·  play in the preview"), I18n.t("OK again  ·  watch full screen")), "\n",
+                KeyHints.row(I18n.t("Hold OK  ·  add to or remove from a group"), I18n.t("▲ at the top  ·  go to the filters"),
+                        I18n.t("BACK  ·  close the Guide"), I18n.t("Only streams with a published program guide are listed."))));
+        hint.setPadding(0, dp(8), 0, 0);
+        guidePage.addView(hint);
+        root.addView(guidePage, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    private View guideRow() {
+        GuideHolder h = new GuideHolder();
+        LinearLayout row = new LinearLayout(this);
+        row.setLayoutParams(new android.widget.AbsListView.LayoutParams(MATCH, dp(48)));
+        LinearLayout channel = new LinearLayout(this);
+        channel.setGravity(Gravity.CENTER_VERTICAL);
+        channel.setPadding(dp(8), 0, dp(8), 0);
+        StateListDrawable back = new StateListDrawable();
+        back.addState(new int[]{android.R.attr.state_selected}, round(PANEL2, 0, 0));
+        back.addState(new int[]{}, round(PANEL, 0, 0));
+        channel.setBackground(back);
+        h.logo = new ImageView(this);
+        h.logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        h.logo.setPadding(dp(3), dp(3), dp(3), dp(3));
+        GradientDrawable lb = round(LOGO_BG, 0, 0);
+        lb.setCornerRadius(dp(6));
+        h.logo.setBackground(lb);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(50), dp(32));
+        llp.rightMargin = dp(10);
+        channel.addView(h.logo, llp);
+        LinearLayout names = vbox();
+        h.name = marquee(text(14, TEXT, true), false);
+        h.meta = marquee(text(11, MUTED, false), false);
+        names.addView(h.name);
+        names.addView(h.meta);
+        channel.addView(names, new LinearLayout.LayoutParams(0, WRAP, 1));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(GUIDE_NAMES), MATCH);
+        clp.rightMargin = dp(6);
+        row.addView(channel, clp);
+        h.programs = new GuideTimeline(this, false, guideClock);
+        row.addView(h.programs, new LinearLayout.LayoutParams(0, MATCH, 1));
+        row.setTag(h);
+        return row;
+    }
+
+    private void showGuide() {
+        guideOk = false;
+        int row = guideList.getSelectedItemPosition();
+        // Back from full screen on the same channel: the same row, program and scroll position.
+        boolean same = guideReturn && current() != null && row >= 0 && row < guideChannels.size()
+                && guideChannels.get(row).key().equals(current().key());
+        if (!same) guideCursor = guideFrom = 0; // from now
+        guideReturn = false;
+        guideToList = true;
+        guidePage.setVisibility(View.VISIBLE);
+        browse.setVisibility(View.INVISIBLE); // this page is see-through, for the picture in its corner
+        if (!same) guideChannels = new ArrayList<>(); // the highlight starts on what's playing
+        fillGuide();
+        layoutPlayer();
+        guideTick.run();
+    }
+
+    private void hideGuide() {
+        ui.removeCallbacks(guideTick);
+        guidePage.setVisibility(View.GONE);
+        browse.setVisibility(View.VISIBLE);
+        layoutPlayer();
+        channelAdapter.notifyDataSetChanged();
+        focusLeft();
+    }
+
+    /**
+     * The TV channels whose streams have a published guide, each tied to the stream its guide is for. Nothing
+     * is downloaded for a row until it is on screen.
+     */
+    private void fillGuide() {
+        TvRepository.Data d = tv.data();
+        guideEmpty.setText(I18n.t("Loading the guide…"));
+        if (d == null) return; // filled when the channel list is ready
+        if (!guide.hasIndex()) {
+            guide.loadIndex(() -> postUi(() -> {
+                if (guideShowing()) fillGuide();
+            }), e -> postUi(() -> {
+                Diagnostics.log("The guide index couldn't be loaded: " + e);
+                guideEmpty.setText(I18n.t("Couldn't load this list.\nCheck the internet connection and try again."));
+            }));
+            return;
+        }
+        guide.loadIndex(() -> { }, e -> { }); // downloaded again in the background once the lists are due
+        guideRefs.clear();
+        guideAll = new ArrayList<>();
+        boolean hideFailed = on("hideFailed", false);
+        Channel playing = current();
+        // With a filter on, a channel that was counted and listed stays, even if its guide turns out to be empty.
+        java.util.Set<String> listed = new java.util.HashSet<>();
+        if (guideFiltered()) for (Channel c : guideChannels) listed.add(c.key());
+        for (Channel c : d.all) {
+            List<Guide.Ref> refs = guide.refs(c.id);
+            if (refs.isEmpty()) continue;
+            // One row a channel: its first stream with a guide that didn't fail the last time. With Hide streams
+            // that failed on, the channel is left out when they all did (unless it's what's on screen).
+            int stream = -1;
+            Guide.Ref streamRef = null;
+            int emptyStream = -1;
+            Guide.Ref emptyRef = null;
+            for (int i = 0; i < c.sources.size(); i++) {
+                boolean failing = c.sources.size() > 1 && stats.streamFailing(c, i);
+                if (failing && (streamRef != null || hideFailed && !(playing != null && c.key().equals(playing.key())))) continue;
+                String feed = c.sources.get(i).feed;
+                Guide.Ref ref = null;
+                Guide.Ref empty = null;
+                for (Guide.Ref r : refs) {
+                    if (!r.feed.equals(feed != null ? feed : "")) continue;
+                    if (!guide.knownEmpty(r)) {
+                        ref = r;
+                        break;
+                    }
+                    if (empty == null) empty = r;
+                }
+                if (ref == null) {
+                    if (empty != null && emptyRef == null) {
+                        emptyStream = i;
+                        emptyRef = empty;
+                    }
+                    continue;
+                }
+                stream = i;
+                streamRef = ref;
+                if (!failing) break;
+            }
+            if (streamRef == null) {
+                if (emptyRef == null || !listed.contains(c.key())) continue;
+                stream = emptyStream;
+                streamRef = emptyRef;
+            }
+            Channel row = c.sources.size() > 1 ? c.withStream(c.sources.get(stream).url) : c;
+            guideRefs.put(row, streamRef);
+            guideAll.add(row);
+        }
+        listGuide();
+    }
+
+    private boolean guideFiltered() {
+        return guideCountry != null || guideCategory != null || !broadcastLang().equals("any");
+    }
+
+    /** The Guide's channels in a country and category (null = all), with the other filters as given. */
+    private List<Channel> guideMatching(String country, String category, String lang) {
+        List<Channel> out = new ArrayList<>();
+        for (Channel c : filterChannels(guideAll, false, lang, current())) {
+            if ((country == null || country.equals(c.country)) && inCategory(c, category)) out.add(c);
+        }
+        return out;
+    }
+
+    /** Lists what the filters leave. The highlight stays on its channel, or the next one that is still listed. */
+    private void listGuide() {
+        List<Channel> list = guideMatching(guideCountry, guideCategory, broadcastLang()), before = guideChannels;
+        sortForDisplay(list, false);
+        int row = guideList.getSelectedItemPosition(), at = -1;
+        View line = guideList.getSelectedView();
+        int top = line != null ? line.getTop() : 0;
+        for (int i = Math.max(0, row); i < before.size() && at < 0; i++) at = indexOf(list, before.get(i));
+        if (before.isEmpty()) at = indexOf(list, current());
+        if (at <= 0) top = 0;
+        else if (before.isEmpty() || top < dp(51)) top = dp(51); // with the one before in view
+        guideChannels = list;
+        guideEmpty.setText(I18n.t(guideFiltered() ? "No channels match these filters" : "No channels with a guide right now."));
+        guideAdapter.notifyDataSetChanged();
+        guideList.setSelectionFromTop(Math.max(0, at), top);
+        fillGuideFilters();
+        if (!anyOverlayOverGuide() && (guideToList || !isInside(getCurrentFocus(), guideFilters))) {
+            if (list.isEmpty()) focusGuideFilters(); // an empty list can't have the highlight
+            else guideList.requestFocus();
+        }
+        if (!list.isEmpty()) guideToList = false;
+        refreshGuide();
+    }
+
+    private void applyGuideAhead() {
+        try {
+            guide.ahead(Integer.parseInt(setting("guideHours", String.valueOf(Guide.DEFAULT_AHEAD_HOURS))));
+        } catch (NumberFormatException ignored) { // a damaged backup
+        }
+        refreshGuide();
+    }
+
+    private void fillGuideFilters() {
+        TvRepository.Data d = tv.data();
+        LinearLayout row = guideFilters;
+        rebuildChips(row, () -> {
+            String lang = broadcastLang();
+            View[] chips = new View[3];
+            chips[0] = browseChip(row, "country", (guideCountry == null || d == null ? "🌍  " + I18n.t("All countries")
+                    : browseCountryLabel(d, guideCountry)) + "  ▾", guideCountry != null, () -> showGuideCountries(chips[0]));
+            chips[1] = browseChip(row, "category", "🏷  " + (guideCategory == null ? I18n.t("All categories")
+                    : categoryLabel(guideCategory)) + "  ▾", guideCategory != null, () -> showGuideCategories(chips[1]));
+            chips[2] = browseChip(row, "lang", "🗣  " + (lang.equals("any") ? I18n.t("All languages")
+                    : broadcastLangName(lang)) + "  ▾", !lang.equals("any"), () -> showGuideLanguages(chips[2]));
+            if (guideFiltered()) {
+                browseChip(row, "clear", "✕  " + I18n.t("Clear"), false, () -> {
+                    setGuideFilters(null, null);
+                    setBroadcastLanguage("any"); // lists the Guide again
+                });
+            }
+        });
+    }
+
+    private void setGuideFilters(String country, String category) {
+        guideCountry = country;
+        guideCategory = category;
+        statePrefs.edit().putString("guideCountry", country).putString("guideCategory", category).apply();
+    }
+
+    private void showGuideCountries(View chip) {
+        TvRepository.Data d = tv.data();
+        if (d == null) return;
+        Map<String, Integer> counts = new HashMap<>();
+        List<Channel> all = guideMatching(null, guideCategory, broadcastLang());
+        for (Channel c : all) counts.merge(c.country, 1, Integer::sum);
+        List<String[]> items = new ArrayList<>();
+        items.add(new String[]{"*", "🌍  " + I18n.t("All countries") + "  ·  " + all.size(), ""});
+        for (Group g : d.countries) {
+            Integer n = counts.get(g.id);
+            if (n != null || g.id.equals(guideCountry)) items.add(new String[]{g.id, g.label + "  ·  " + (n == null ? 0 : n), countryName(g)});
+        }
+        showListPicker("🌍  " + I18n.t("Country"), items, 1, guideCountry == null ? "*" : guideCountry, val -> {
+            setGuideFilters(val.equals("*") ? null : val, guideCategory);
+            listGuide();
+        }, chip);
+    }
+
+    private void showGuideCategories(View chip) {
+        BrowseResult found = new BrowseResult();
+        for (Channel c : guideMatching(guideCountry, null, broadcastLang())) countCategories(found, c);
+        showListPicker("🏷  " + I18n.t("Category"), categoryItems(found, guideCategory), 1, guideCategory == null ? "*" : guideCategory, val -> {
+            setGuideFilters(guideCountry, val.equals("*") ? null : val);
+            listGuide();
+        }, chip);
+    }
+
+    private void showGuideLanguages(View chip) {
+        String value = setting("broadcastLang", "any");
+        showListPicker("🗣  " + I18n.t("Broadcast language"), languageItems(guideMatching(guideCountry, guideCategory, "any"), value), 3, value, val -> {
+            if (!val.equals(value)) setBroadcastLanguage(val);
+        }, chip);
+    }
+
+    /** ▲ from the first channel: to the filter that is set, else the country. */
+    private void focusGuideFilters() {
+        View chip = selectedChip(guideFilters);
+        if (chip == null) chip = guideFilters.getChildAt(0);
+        if (chip != null) chip.requestFocus();
+    }
+
+    /** The time has moved on, the highlight has, or programs have arrived: the rows on screen are drawn again. */
+    private void refreshGuide() {
+        if (!guideShowing()) return;
+        long now = System.currentTimeMillis();
+        boolean live = guideCursor <= now;
+        if (live) guideCursor = now;
+        guideFrom = Guide.window(guideFrom, live ? now : guideCursor, now, GuideTimeline.SPAN);
+        guideTimes.times(guideFrom, now, guideCursor);
+        guideDay.setText(new java.text.SimpleDateFormat(
+                android.text.format.DateFormat.getBestDateTimePattern(I18n.locale(), "EEEdMMM"), I18n.locale()).format(new java.util.Date(guideFrom)));
+        for (int i = 0; i < guideList.getChildCount(); i++) bindGuide((GuideHolder) guideList.getChildAt(i).getTag());
+        showGuideDetails();
+    }
+
+    private void bindGuide(GuideHolder h) {
+        h.programs.times(guideFrom, System.currentTimeMillis(), guideCursor);
+        Guide.Program[] p = h.ref != null ? guide.programs(h.ref, guideLoaded) : null;
+        h.programs.programs(p, I18n.t(p == null ? "Loading the guide…" : "No guide information for this time"));
+    }
+
+    private Guide.Program[] guidePrograms(int row) {
+        Guide.Ref ref = row >= 0 && row < guideChannels.size() ? guideRefs.get(guideChannels.get(row)) : null;
+        return ref != null ? guide.programs(ref, guideLoaded) : null;
+    }
+
+    /** The highlighted program, at the top: its whole title, when it's on and how far it has got. */
+    private void showGuideDetails() {
+        int row = guideList.getSelectedItemPosition();
+        Channel c = row >= 0 && row < guideChannels.size() ? guideChannels.get(row) : null;
+        Guide.Program[] all = guidePrograms(row);
+        Guide.Program p = Guide.now(all, guideCursor);
+        long now = System.currentTimeMillis();
+        boolean on = p != null && p.start <= now && p.stop > now;
+        setIfChanged(guideProgram, c == null ? "" : p != null ? p.title : I18n.t(all == null ? "Loading the guide…" : "No guide information for this time"));
+        StringBuilder when = new StringBuilder();
+        if (p != null) when.append(clock(p.start)).append("–").append(clock(p.stop)).append("  ·  ");
+        if (on) when.append(I18n.f("%d min left", (int) ((p.stop - now + 59_999) / 60_000))).append("  ·  ");
+        if (c != null) when.append(c.name);
+        setIfChanged(guideWhen, when.toString());
+        guideBar.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        if (on) guideDone.setLevel(Math.round(p.progress(now) * 10000));
+    }
+
+    /** Setting the same text again would start a scrolling title over. */
+    private static void setIfChanged(TextView t, String s) {
+        if (!s.contentEquals(t.getText())) t.setText(s);
+    }
+
+    private String clock(long t) {
+        return guideClock.format(new java.util.Date(t));
+    }
+
+    private void moveGuide(int dir) {
+        long now = System.currentTimeMillis();
+        guideCursor = Guide.move(guidePrograms(guideList.getSelectedItemPosition()), guideCursor, dir, now, now + guide.aheadMs());
+        refreshGuide();
+    }
+
+    /**
+     * Plays the channel in the corner (what's on now, whichever program is highlighted). OK again, on the one
+     * that's playing, opens it full screen; BACK returns to the Guide.
+     */
+    private void playFromGuide(int at) {
+        if (at < 0 || at >= guideChannels.size()) return;
+        Channel c = guideChannels.get(at);
+        Pane p = active();
+        int tied = c.groupStream();
+        boolean same = p.channel != null && c.key().equals(p.channel.key()) && !p.failed && !paused
+                && (tied < 0 || tied == p.sourceIndex || stats.streamFailing(c, tied)); // a backup may stand in
+        if (!same) {
+            play(guideChannels, at, false);
+            return;
+        }
+        p.playlist = guideChannels;
+        p.playIndex = at;
+        guideReturn = true;
+        ui.removeCallbacks(guideTick);
+        guidePage.setVisibility(View.GONE);
+        enterFullscreen();
     }
 
     private void showGroupPage() {
@@ -5304,7 +5860,7 @@ public class MainActivity extends Activity {
             if (in.contains(name)) {
                 Channel added = channelGroups.get(name, c.key());
                 label = "☑  " + name + (added.groupStream() < 0 ? ""
-                        : "  ·  " + I18n.f("Stream %d of %d", added.groupStream() + 1, added.sources.size()));
+                        : "  ·  " + added.streamNumber(added.groupStream()));
             }
             items.add(new String[]{String.valueOf(i), label, name});
         }
@@ -5312,7 +5868,11 @@ public class MainActivity extends Activity {
         if (names.isEmpty()) items.add(new String[]{"first", "＋  " + I18n.t("Favorites"), ""});
         items.add(new String[]{"new", "＋  " + I18n.t("New group"), ""});
         Runnable done = after == null ? () -> { } : after;
-        showListPicker("📁  " + c.name, items, 0, "", val -> {
+        // Inside a group it starts on that one.
+        String open = splitPickerShowing() ? splitPickerTab == TAB_GROUPS ? openGroupName(true) : null
+                : currentGroup != null && currentGroup.type == Group.GROUPS && !guideShowing() && !fullscreen ? openGroupName(false) : null;
+        listPickerUnmarked = true; // ☑ says which ones it is in
+        showListPicker("📁  " + c.name, items, 0, String.valueOf(names.indexOf(open)), val -> {
             String name = val.equals("first") ? I18n.t("Favorites") : val.equals("new") ? null : names.get(Integer.parseInt(val));
             if (name != null && in.contains(name)) {
                 channelGroups.toggle(name, c, -1);
@@ -5333,7 +5893,9 @@ public class MainActivity extends Activity {
                 addToGroup(name, c, chosen);
                 done.run();
             };
+            List<Integer> streams = c.streams(-1);
             if (stream >= 0 || c.sources.size() < 2) add.accept(stream);
+            else if (streams.size() == 1) add.accept(streams.get(0));
             else pickStream(c, returnTo, add);
         }, returnTo);
     }
@@ -5434,8 +5996,12 @@ public class MainActivity extends Activity {
                 && (tied < 0 || tied == pane.sourceIndex || stats.streamFailing(c, tied))) {
             pane.playlist = shown;
             pane.playIndex = position;
-            if (pane.failed) chooseStream(c, channelList, pane::retry);
-            else enterFullscreen();
+            // Asks again: the streams can show different programs. OK never goes to full screen here, only ▶ does.
+            chooseStream(c, channelList, () -> {
+                int pick = chosenStream(c);
+                if (pane.failed || paused) pane.retry();
+                else if (c.groupStream() < 0 && pick != pane.sourceIndex) pane.switchTo(pick);
+            });
         } else {
             List<Channel> list = shown;
             chooseStream(c, channelList, () -> {
@@ -5453,6 +6019,7 @@ public class MainActivity extends Activity {
 
     /** A pane went on to another channel, because somebody chose it or because the last one didn't work. */
     private void paneChanged(Pane p) {
+        dropFailedRows();
         if (p == panes[0]) saveLast();
         if (multiView() && (p == active() || splitBar.getVisibility() == View.VISIBLE)) showSplitBar();
         if (p != active()) return;
@@ -5461,7 +6028,39 @@ public class MainActivity extends Activity {
         updateHints(getCurrentFocus());
         if (p.playlist == shown) channelList.setItemChecked(p.playIndex + shownCountries.size(), true);
         channelAdapter.notifyDataSetChanged();
+        if (guideShowing()) fillGuide(); // the ▶ moves, and what failed leaves the list
         if (fullscreen && !multiView()) showInfo();
+    }
+
+    /**
+     * With Hide streams that failed on, what failed leaves the open list as soon as something else plays. The
+     * row in focus stays, and so does everything on screen.
+     */
+    private void dropFailedRows() {
+        if (!on("hideFailed", false) || shown.isEmpty() || userList()) return;
+        int countries = shownCountries.size(), selected = channelList.getSelectedItemPosition() - countries;
+        Channel focused = selected >= 0 && selected < shown.size() ? shown.get(selected) : null;
+        java.util.Set<String> onScreen = channelsOnScreen();
+        List<Channel> left = new ArrayList<>(shown.size());
+        for (Channel c : shown) {
+            if (c == focused || !stats.recentlyFailed(c) || onScreen.contains(c.key())) left.add(c);
+            else if (c.radio) radioCounts.computeIfPresent(radioCountKey(c.country), (k, n) -> n - 1);
+        }
+        if (left.size() == shown.size()) return;
+        View row = channelList.getSelectedView();
+        int top = row != null ? row.getTop() - channelList.getPaddingTop() : 0;
+        for (Pane p : panes) {
+            if (p.playlist != shown) continue;
+            p.playlist = left;
+            p.playIndex = indexOf(left, p.channel);
+        }
+        shown = left; // never changed in place: it can be the repository's own list
+        updateTitle();
+        channelAdapter.notifyDataSetChanged();
+        if (focused != null) channelList.setSelectionFromTop(left.indexOf(focused) + countries, top);
+        channelList.clearChoices();
+        int playing = indexOf(left, current());
+        if (playing >= 0) channelList.setItemChecked(playing + countries, true);
     }
 
     /** The channel to start with the next time. */
@@ -5519,6 +6118,11 @@ public class MainActivity extends Activity {
     /** Without a network nothing plays, and that isn't the channel's fault. */
     private static boolean online() {
         return BackupServer.localIp() != null;
+    }
+
+    /** The rows count the streams, without the failed ones when those are hidden. */
+    private void showFailedMarks() {
+        if (!fullscreen && on("hideFailed", false)) channelAdapter.notifyDataSetChanged();
     }
 
     private void noteStreamFailed(Channel c, int stream) {
@@ -5774,9 +6378,10 @@ public class MainActivity extends Activity {
                 p.place(0, 0, MATCH, MATCH, 26);
             } else {
                 int[] a = new int[2], b = new int[2];
-                previewSlot.getLocationInWindow(a);
+                View slot = guideShowing() ? guideSlot : previewSlot;
+                slot.getLocationInWindow(a);
                 root.getLocationInWindow(b);
-                p.place(a[0] - b[0], a[1] - b[1], Math.max(1, previewSlot.getWidth()), Math.max(1, previewSlot.getHeight()), 15);
+                p.place(a[0] - b[0], a[1] - b[1], Math.max(1, slot.getWidth()), Math.max(1, slot.getHeight()), guideShowing() ? 10 : 15);
             }
         }
         syncHealth();
@@ -5877,6 +6482,7 @@ public class MainActivity extends Activity {
             else focusLeft();
         }
         playerFocus.setVisibility(View.GONE);
+        if (guideReturn) showGuide();
         if (updateState == UPDATE_AVAILABLE && !updateOffered) {
             ui.postDelayed(() -> {
                 if (!fullscreen && !stopped && !updateOffered && !anyOverlayShowing()) showUpdatePopup();
@@ -5929,7 +6535,7 @@ public class MainActivity extends Activity {
         infoBadges.setGravity(healthShown() && healthCorner().equals("top-left") ? Gravity.END : Gravity.START);
         if (p.sourceIndex >= 0 && p.sourceIndex < current.sources.size()) {
             Channel.Source source = current.sources.get(p.sourceIndex);
-            if (current.sources.size() > 1) infoBadge(I18n.f("Stream %d of %d", p.sourceIndex + 1, current.sources.size()));
+            if (current.sources.size() > 1) infoBadge(current.streamNumber(p.sourceIndex));
             infoBadge(p.videoH > 0 ? p.videoH + "p" : source.quality);
             if (source.geoBlocked) infoBadge("🔒 " + I18n.t("region-locked"));
         }
@@ -5940,9 +6546,8 @@ public class MainActivity extends Activity {
         }
         infoMeta.setText(meta);
         infoMeta.setVisibility(meta.isEmpty() ? View.GONE : View.VISIBLE);
-        infoHint.setText(I18n.t(current.radio ? "▲ ▼  change station" : "▲ ▼  change channel")
-                + "      " + I18n.t("Hold OK  options")
-                + "      " + I18n.t("◀ or BACK  list"));
+        infoHint.setText(KeyHints.row(I18n.t(current.radio ? "▲ ▼  change station" : "▲ ▼  change channel"),
+                I18n.t("Hold OK  options"), I18n.t("◀ or BACK  list")));
     }
 
     // ------------------------------------------------------------------ full-screen quick menu
@@ -5960,7 +6565,7 @@ public class MainActivity extends Activity {
         marquee(quickMenuTitle, true);
         panel.addView(quickMenuTitle);
         TextView sub = text(12, MUTED, false);
-        sub.setText(I18n.t("OK  choose  ·  ◀ or BACK  go back"));
+        sub.setText(KeyHints.row(I18n.t("OK  choose  ·  ◀ or BACK  go back")));
         sub.setPadding(0, dp(3), 0, dp(14));
         panel.addView(sub);
 
@@ -6088,12 +6693,18 @@ public class MainActivity extends Activity {
      * press picks any of them. BACK, ← or a choice returns to the options on the same row.
      */
     private void showQuickChoices(String title, List<String> labels, int selected, java.util.function.IntConsumer pick) {
+        showQuickChoices(title, labels, selected, true, pick);
+    }
+
+    /** @param mark ✓ on the selected row; without it the list only starts there (Switch stream). */
+    private void showQuickChoices(String title, List<String> labels, int selected, boolean mark,
+                                  java.util.function.IntConsumer pick) {
         choiceReturnRow = Math.max(0, quickMenuRows.indexOfChild(getCurrentFocus()));
         quickMenuTitle.setText(title);
         quickMenuRows.removeAllViews();
         for (int i = 0; i < labels.size(); i++) {
             final int index = i;
-            quickRow((i == selected ? "✓  " : "      ") + labels.get(i), null, () -> {
+            quickRow((!mark ? "" : i == selected ? "✓  " : "      ") + labels.get(i), null, () -> {
                 int back = choiceReturnRow;
                 pick.accept(index);
                 populateQuickMenu(back);
@@ -6144,8 +6755,8 @@ public class MainActivity extends Activity {
         toast(I18n.t("Audio track") + ": " + option.label);
     }
 
-    private String streamRow(Channel ch, int i) {
-        return (i + 1) + "  ·  " + streamDescription(ch, i) + (stats.streamFailing(ch, i) ? "  ·  ⚠ " + I18n.t("didn't work last time") : "");
+    private String streamRow(Channel ch, int i, int number) {
+        return number + "  ·  " + streamDescription(ch, i) + (stats.streamFailing(ch, i) ? "  ·  ⚠ " + I18n.t("didn't work last time") : "");
     }
 
     private void chooseStreamSource() {
@@ -6153,9 +6764,10 @@ public class MainActivity extends Activity {
         if (ch == null || ch.sources.size() < 2) return;
         // Always a list, even for two: the description shows what a stream is before switching to it.
         List<String> labels = new ArrayList<>();
-        for (int i = 0; i < ch.sources.size(); i++) labels.add(streamRow(ch, i));
-        int cur = active().sourceIndex;
-        showQuickChoices(I18n.t("Switch stream"), labels, cur, this::selectStreamSource);
+        List<Integer> streams = ch.streams(active().sourceIndex);
+        for (int i : streams) labels.add(streamRow(ch, i, labels.size() + 1));
+        showQuickChoices(I18n.t("Switch stream"), labels, Math.max(0, streams.indexOf(active().sourceIndex)), false,
+                at -> selectStreamSource(streams.get(at)));
     }
 
     private void chooseSleepTimer() {
@@ -6210,7 +6822,7 @@ public class MainActivity extends Activity {
 
     private String streamSourceLabel(Channel ch, int index) {
         index = Math.min(index, ch.sources.size() - 1);
-        return I18n.f("Stream %d of %d", index + 1, ch.sources.size()) + "  ·  " + streamDescription(ch, index);
+        return ch.streamNumber(index) + "  ·  " + streamDescription(ch, index);
     }
 
     /** What sets a stream apart from the channel's others: its title or edition, quality and, if need be, its site. */
@@ -6224,7 +6836,7 @@ public class MainActivity extends Activity {
      * chosen before is highlighted; BACK plays nothing.
      */
     private void chooseStream(Channel ch, View returnTo, Runnable play) {
-        if (ch.sources.size() < 2 || ch.groupStream() >= 0) { // a group knows which one
+        if (ch.streams(-1).size() < 2 || ch.groupStream() >= 0) { // a group knows which one
             play.run();
             return;
         }
@@ -6236,8 +6848,9 @@ public class MainActivity extends Activity {
 
     private void pickStream(Channel ch, View returnTo, java.util.function.IntConsumer done) {
         List<String[]> items = new ArrayList<>();
-        for (int i = 0; i < ch.sources.size(); i++) items.add(new String[]{String.valueOf(i), streamRow(ch, i), ""});
+        for (int i : ch.streams(-1)) items.add(new String[]{String.valueOf(i), streamRow(ch, i, items.size() + 1), ""});
         listPickerNote = I18n.f("%d streams. They can show different programs.", items.size());
+        listPickerUnmarked = true; // starts on the one chosen before, without a ✓
         // Numbered rows, not names: no letter jumps.
         showListPicker("📡  " + ch.name, items, items.size(), String.valueOf(chosenStream(ch)),
                 val -> done.accept(Integer.parseInt(val)), returnTo);
@@ -6250,8 +6863,9 @@ public class MainActivity extends Activity {
         if (ch.sources.size() < 2) return 0;
         if (ch.groupStream() >= 0) return ch.groupStream();
         String url = streamChoices().optString(ch.key());
-        for (int i = 0; i < ch.sources.size() && !url.isEmpty(); i++) if (url.equals(ch.sources.get(i).url)) return i;
-        // Nobody chose one: start with one that didn't fail the last time.
+        List<Integer> streams = ch.streams(-1);
+        for (int i : streams) if (url.equals(ch.sources.get(i).url)) return i;
+        // Nobody chose one (or it's hidden, as it failed): start with one that didn't fail the last time.
         for (int i = 0; i < ch.sources.size(); i++) if (!stats.streamFailing(ch, i)) return i;
         return 0;
     }
@@ -6336,7 +6950,7 @@ public class MainActivity extends Activity {
                     I18n.t("Search, groups, recent, or by country"), () -> openPickerFromMenu(false));
         }
         // The channel's other streams (many channels have several): near the top, so it's easy to find.
-        if (ch.sources.size() > 1) {
+        if (ch.streams(active().sourceIndex).size() > 1) {
             quickRow("📡  " + I18n.t("Switch stream"), streamSourceLabel(), this::chooseStreamSource);
         }
         final View[] groupsRow = {null};
@@ -6461,7 +7075,8 @@ public class MainActivity extends Activity {
         Channel channel;
         List<Channel> playlist = new ArrayList<>();
         int playIndex = -1, sourceIndex;
-        private int sourcesFailed; // streams of this channel that didn't work in a row
+        private final java.util.BitSet streamsFailed = new java.util.BitSet(); // this channel's, since somebody chose it
+        private long playingSince; // when the stream first played, or 0
         boolean failed;
         private boolean recorded; // whether the channel has been added to Recent yet
         String track; // the stream's own title, such as a radio station's song
@@ -6576,7 +7191,7 @@ public class MainActivity extends Activity {
             cancelTimers();
             if (stream != sourceIndex) track = null;
             sourceIndex = stream;
-            sourcesFailed = 0;
+            streamsFailed.clear();
             failed = false;
             options.uncapped = false;
             status(null);
@@ -6623,6 +7238,7 @@ public class MainActivity extends Activity {
             spinner.setVisibility(View.VISIBLE);
             player.setMediaSource(source);
             stall.start(SystemClock.elapsedRealtime());
+            playingSince = 0;
             player.prepare();
             player.setPlayWhenReady(true);
             armStall();
@@ -6632,7 +7248,7 @@ public class MainActivity extends Activity {
             if (player != null && smallBuffer == multiView()) return;
             dropPlayer();
             smallBuffer = multiView();
-            ExoPlayer.Builder b = new ExoPlayer.Builder(MainActivity.this).setAudioAttributes(AUDIO, false).setHandleAudioBecomingNoisy(true);
+            ExoPlayer.Builder b = new ExoPlayer.Builder(MainActivity.this, new WholePictures(MainActivity.this)).setAudioAttributes(AUDIO, false).setHandleAudioBecomingNoisy(true);
             if (smallBuffer) {
                 b.setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(2500, 12000, 1500, 2500).build());
             }
@@ -6739,7 +7355,7 @@ public class MainActivity extends Activity {
                 int i = Math.floorMod(playIndex + delta * step, n);
                 Channel c = playlist.get(i);
                 if (onScreen != null && !canAddStream(c, onScreen)) continue;
-                if (skipping && (i == playIndex || stats.recentlyFailed(c.key()))) continue;
+                if (skipping && (i == playIndex || stats.recentlyFailed(c))) continue;
                 change(playlist, i);
                 return;
             }
@@ -6789,9 +7405,13 @@ public class MainActivity extends Activity {
 
         // -------------------------------------------------------------- when a stream doesn't work
 
-        /** Starts (or keeps) the once-a-second buffering check. */
+        /** Starts (or keeps) the once-a-second check, for a stream that buffers. */
         private void armStall() {
             stall.buffering(SystemClock.elapsedRealtime());
+            watch();
+        }
+
+        private void watch() {
             ui.removeCallbacks(stallCheck);
             ui.postDelayed(stallCheck, 1000);
         }
@@ -6802,6 +7422,10 @@ public class MainActivity extends Activity {
          */
         private void checkStall() {
             if (player == null) return;
+            if (player.getPlaybackState() == Player.STATE_READY) {
+                checkFrozen();
+                return;
+            }
             StallWatch.Step step = stall.check(SystemClock.elapsedRealtime(), player.getBufferedPosition(),
                     settingInt("stallSecs", DEFAULT_STALL_SECS) * 1000L);
             if (step == StallWatch.Step.FAIL) {
@@ -6820,6 +7444,30 @@ public class MainActivity extends Activity {
             }
             ui.removeCallbacks(stallCheck);
             ui.postDelayed(stallCheck, 1000);
+        }
+
+        /** While a stream plays: one whose picture (or everything) has stopped is reloaded at the live edge. */
+        private void checkFrozen() {
+            if (player.isPlaying()) {
+                DecoderCounters video = player.getVideoDecoderCounters();
+                int pictures = -1;
+                if (video != null && player.getVideoFormat() != null) {
+                    video.ensureUpdated();
+                    // Not only the ones shown: a picture that is too late or has nowhere to go still came out.
+                    pictures = video.renderedOutputBufferCount + video.skippedOutputBufferCount + video.droppedBufferCount;
+                }
+                StallWatch.Step step = stall.playing(SystemClock.elapsedRealtime(), pictures, player.getCurrentPosition());
+                if (step == StallWatch.Step.FAIL) {
+                    log("Frozen: giving up on this stream");
+                    failover();
+                    return;
+                }
+                if (step == StallWatch.Step.RELOAD) {
+                    log("The picture froze: reloading");
+                    reloadAtLiveEdge(player);
+                }
+            }
+            watch();
         }
 
         /**
@@ -6864,12 +7512,18 @@ public class MainActivity extends Activity {
                 return;
             }
             noteStreamFailed(channel, sourceIndex);
-            if (++sourcesFailed < channel.sources.size()) {
-                sourceIndex = (sourceIndex + 1) % channel.sources.size();
+            // This one played for a while before it broke: the others, also those that failed back then, get their turn.
+            if (playingSince > 0 && SystemClock.elapsedRealtime() - playingSince >= 60_000) streamsFailed.clear();
+            streamsFailed.set(sourceIndex);
+            int backup = nextStream();
+            if (backup >= 0) {
+                sourceIndex = backup;
                 track = null;
                 options.uncapped = false;
-                status(I18n.f("Trying backup stream %d of %d…", sourceIndex + 1, channel.sources.size()));
+                List<Integer> streams = channel.streams(sourceIndex);
+                status(I18n.f("Trying backup stream %d of %d…", streams.indexOf(sourceIndex) + 1, streams.size()));
                 load();
+                showFailedMarks();
                 if (this == active()) {
                     updateNowPlaying();
                     if (quickMenuShowing() && choiceReturnRow < 0) populateQuickMenu(-1); // "Switch stream" shows the new one
@@ -6879,6 +7533,7 @@ public class MainActivity extends Activity {
             failed = true;
             log("None of its streams worked");
             if (online()) stats.failed(channel);
+            showFailedMarks();
             if (this == active()) updateRadioStage();
             if (player != null) player.stop();
             spinner.setVisibility(View.GONE);
@@ -6903,6 +7558,18 @@ public class MainActivity extends Activity {
             }
             zapDirection = zapSkips = 0;
             status(failedMessage());
+        }
+
+        /** The next stream to try, those that worked the last time first, or -1 when all have failed now. */
+        private int nextStream() {
+            int n = channel.sources.size(), marked = -1;
+            for (int k = 1; k < n; k++) {
+                int i = (sourceIndex + k) % n;
+                if (streamsFailed.get(i)) continue;
+                if (!stats.streamFailing(channel, i)) return i;
+                if (marked < 0) marked = i;
+            }
+            return marked;
         }
 
         private String failedMessage() {
@@ -6934,14 +7601,17 @@ public class MainActivity extends Activity {
                 case Player.STATE_READY:
                     if (!logPlayed) {
                         log("Plays after " + (now - loadingSince) + " ms");
+                        boolean marked = stats.streamFailing(channel, sourceIndex);
                         stats.worked(channel, sourceIndex);
+                        if (marked) showFailedMarks();
                     } else if (bufferingSince > 0 && now - bufferingSince >= 1000) {
                         log("Buffered for " + (now - bufferingSince) + " ms");
                     }
                     logPlayed = true;
                     bufferingSince = 0;
+                    if (playingSince == 0) playingSince = now;
                     stall.ready();
-                    ui.removeCallbacks(stallCheck);
+                    watch();
                     spinner.setVisibility(View.GONE);
                     failed = false;
                     status(null);
@@ -7301,10 +7971,8 @@ public class MainActivity extends Activity {
                 new int[]{0xE6000000, 0x00000000}));
         splitHint = text(13, 0xFFD0D7DE, false);
         splitHint.setGravity(Gravity.CENTER);
-        splitHint.setText(I18n.t("◀ ▲ ▼ ▶  pick stream")
-                + "      " + I18n.t("OK  change stream")
-                + "      " + I18n.t("Hold OK  options")
-                + "      " + I18n.t("BACK  exit multi-view"));
+        splitHint.setText(KeyHints.row(I18n.t("◀ ▲ ▼ ▶  pick stream"), I18n.t("OK  change stream"),
+                I18n.t("Hold OK  options"), I18n.t("BACK  exit multi-view")));
         splitBar.addView(splitHint);
         splitBar.setVisibility(View.GONE);
         root.addView(splitBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
@@ -7610,8 +8278,8 @@ public class MainActivity extends Activity {
         panel.addView(titleRow);
 
         TextView sub = text(12, MUTED, false);
-        sub.setText(I18n.t("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back")
-                + "      " + I18n.t("Hold ▲  ·  top of the list"));
+        sub.setText(KeyHints.row(I18n.t("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back"),
+                I18n.t("Hold ▲  ·  jump to the top of the list")));
         sub.setPadding(0, dp(3), 0, dp(12));
         panel.addView(sub);
 
@@ -8006,6 +8674,50 @@ public class MainActivity extends Activity {
             return true;
         }
 
+        if (guideShowing() && !listPickerShowing() && !addCustomShowing()) {
+            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+                if (up && isInside(getCurrentFocus(), guideFilters) && !guideChannels.isEmpty()) guideList.requestFocus();
+                else if (up) hideGuide();
+                return true;
+            }
+            if (isInside(getCurrentFocus(), guideFilters)) {
+                if (!isArrow(k)) return super.dispatchKeyEvent(e); // OK chooses
+                if (down && k == KeyEvent.KEYCODE_DPAD_DOWN && !guideChannels.isEmpty()) guideList.requestFocus();
+                if (down && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                    View next = guideFilters.getChildAt(guideFilters.indexOfChild(getCurrentFocus()) + (k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1));
+                    if (next != null) next.requestFocus();
+                }
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_UP && down && e.getRepeatCount() == 0 && guideList.getSelectedItemPosition() <= 0) {
+                focusGuideFilters();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (down) moveGuide(k == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
+                return true;
+            }
+            // Holding ▲ jumps to the top, as in every list.
+            if (k == KeyEvent.KEYCODE_DPAD_UP && down && e.getRepeatCount() > 0) {
+                if (e.getRepeatCount() == 1) guideList.setSelection(0);
+                return true;
+            }
+            if (isOk(k)) { // OK plays (again: full screen), holding it shows the channel's groups
+                int at = guideList.getSelectedItemPosition();
+                if (down && e.getRepeatCount() == 0) {
+                    guideOk = true;
+                } else if (down && guideOk && (e.isLongPress() || e.getRepeatCount() >= 2)) {
+                    guideOk = false;
+                    if (at >= 0 && at < guideChannels.size()) showGroupsOf(guideChannels.get(at), guideChannels.get(at).groupStream(), guideList, null);
+                } else if (up && guideOk) {
+                    guideOk = false;
+                    playFromGuide(at);
+                }
+                return true;
+            }
+            return super.dispatchKeyEvent(e);
+        }
+
         if (globeShowing() && !listPickerShowing() && globeFromStats && exploredFilterRow.hasFocus()) {
             switch (k) {
                 case KeyEvent.KEYCODE_DPAD_LEFT:
@@ -8205,7 +8917,7 @@ public class MainActivity extends Activity {
                 if (down) moveSettingsFocus(k == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
                 return true;
             }
-            if (k == KeyEvent.KEYCODE_DPAD_LEFT && f != null && !settingsValueRows.contains(f)) {
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT && f != null) {
                 if (down && e.getRepeatCount() == 0) focusSettingsNav();
                 return true;
             }
@@ -8563,6 +9275,7 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         if (syncQuestionShowing()) { declineSync(); return; }
+        if (guideShowing()) { hideGuide(); return; }
         if (globeShowing()) { hideGlobe(); return; }
         if (backupShowing()) { hideBackup(); return; }
         if (listPickerShowing()) { hideListPicker(); return; }

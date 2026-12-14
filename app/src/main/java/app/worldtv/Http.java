@@ -26,6 +26,21 @@ final class Http {
         return open(url, false);
     }
 
+    /** Whether the server says there is no such file, without downloading it. */
+    static boolean isMissing(String url) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            c.setRequestMethod("HEAD");
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("User-Agent", UA);
+            int code = c.getResponseCode();
+            return code == HttpURLConnection.HTTP_NOT_FOUND || code == HttpURLConnection.HTTP_GONE;
+        } finally {
+            c.disconnect();
+        }
+    }
+
     private static HttpURLConnection open(String url, boolean allowHttp) throws IOException {
         String u = url;
         for (int i = 0; i < 6; i++) {

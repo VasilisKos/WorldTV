@@ -459,7 +459,7 @@ public class WorldTVAuditTest {
         st.tried(c);
         st.streamFailed(c, 0, "East");
         st.worked(c, 1);
-        assertFalse(st.recentlyFailed(c.key())); // the channel still plays
+        assertFalse(st.recentlyFailed(c)); // the channel still plays
         assertTrue(st.streamFailing(c, 0));
         assertFalse(st.streamFailing(c, 1));
         st.save();
@@ -477,12 +477,73 @@ public class WorldTVAuditTest {
         st.streamFailed(c, 0, "East");
         st.streamFailed(c, 1, "West");
         st.failed(c);
-        assertTrue(st.recentlyFailed(c.key()));
-        assertFalse(st.streamFailing(c, 0));
+        assertTrue(st.recentlyFailed(c));
         assertEquals(1, st.failing(5).size());
         assertTrue(st.failing(5).get(0).stream == null);
+        // Each stays marked, also after a restart, until it plays.
+        st.save();
         st.worked(c, 1);
-        assertFalse(st.recentlyFailed(c.key()));
+        assertFalse(st.recentlyFailed(c));
+        assertTrue(st.streamFailing(c, 0));
+        assertFalse(st.streamFailing(c, 1));
+
+        // One by one, on different visits: the channel counts as failed too, until one plays or it's forgotten
+        st = new Stats(new MemoryPrefs());
+        assertFalse(st.hasFailing());
+        st.streamFailed(c, 0, "East");
+        assertFalse(st.recentlyFailed(c));
+        st.streamFailed(c, 1, "West");
+        assertTrue(st.recentlyFailed(c));
+        st.worked(c, 1);
+        assertFalse(st.recentlyFailed(c));
+        st.streamFailed(c, 1, "West");
+        assertTrue(st.hasFailing());
+        st.forgetFailing();
+        assertFalse(st.recentlyFailed(c));
+        assertFalse(st.hasFailing());
+        assertEquals(2, st.failing(5).size()); // what failed most is still in Stats
+        st.failed(c);
+        assertTrue(st.recentlyFailed(c));
+        st.forgetFailing();
+        assertFalse(st.recentlyFailed(c));
+    }
+
+    @Test
+    public void hiddenStreamsArentCountedOrOffered() {
+        Channel c = new Channel(false, "a", "A");
+        c.sources.add(new Channel.Source("https://x.example/1", null, null, "1080p", "East", false));
+        c.sources.add(new Channel.Source("https://x.example/2", null, null, "720p", "West", false));
+        c.sources.add(new Channel.Source("https://x.example/3", null, null, "480p", "North", false));
+        assertEquals(java.util.Arrays.asList(0, 1, 2), c.streams(-1));
+        java.util.Set<Integer> failed = new java.util.HashSet<>(java.util.Arrays.asList(0));
+        try {
+            Channel.hidden = (ch, stream) -> failed.contains(stream);
+            assertEquals(java.util.Arrays.asList(1, 2), c.streams(-1));
+            assertEquals("2 streams  ·  720p / 480p", c.meta());
+            assertEquals("Stream 1 of 2", c.streamNumber(1));
+            assertEquals(java.util.Arrays.asList(0, 1, 2), c.streams(0)); // it's playing after all
+            failed.add(1);
+            assertEquals("480p", c.meta()); // one left: nothing to count
+            failed.add(2);
+            assertEquals(java.util.Arrays.asList(0, 1, 2), c.streams(-1)); // none left: all of them, marked
+        } finally {
+            Channel.hidden = (ch, stream) -> false;
+        }
+    }
+
+    private static String hints(String text) {
+        StringBuilder b = new StringBuilder();
+        for (String[] item : KeyHints.parse(text)) b.append('[').append(item[0]).append(']').append(item[1]);
+        return b.toString();
+    }
+
+    @Test
+    public void keyHintsTellKeysFromDescriptions() {
+        assertEquals("[OK]open", hints("OK  ·  open"));
+        assertEquals("[OK]open[BACK]close", hints("OK  open   ·   BACK  close"));
+        assertEquals("[◀ ▶]switch tab[OK]select[BACK]go back", hints("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back"));
+        assertEquals("[▲ at the top]go to the filters", hints("▲ at the top  ·  go to the filters"));
+        assertEquals("[null]Type a name, then ✓ on the keyboard", hints("Type a name, then ✓ on the keyboard"));
     }
 
     @Test
@@ -547,8 +608,13 @@ public class WorldTVAuditTest {
 
     @Test
     public void guidesShareSearchFirstMenuAndModeSpecificLabels() {
-        List<Group> tv = Group.menu(false), radio = Group.menu(true);
+        List<Group> tv = new java.util.ArrayList<>(Group.menu(false)), radio = Group.menu(true);
         assertEquals(Group.SEARCH, tv.get(0).type);
+        // The program guide is TV's own (radio stations publish none), right above the globe.
+        int guide = -1;
+        for (int i = 0; i < tv.size(); i++) if (tv.get(i).type == Group.GUIDE) guide = i;
+        assertEquals(Group.GLOBE, tv.get(guide + 1).type);
+        tv.remove(guide);
         assertEquals(tv.size(), radio.size());
         for (int i = 0; i < tv.size(); i++) {
             Group t = tv.get(i), r = radio.get(i);
@@ -1292,6 +1358,83 @@ public class WorldTVAuditTest {
     }
 
     @Test
+    public void frozenPicturesAreReloaded() {
+        StallWatch.Step wait = StallWatch.Step.WAIT, reload = StallWatch.Step.RELOAD, fail = StallWatch.Step.FAIL;
+        StallWatch w = new StallWatch();
+        w.start(0);
+        w.ready();
+        for (int t = 1; t <= 10; t++) assertEquals(wait, w.playing(t * 1_000, t * 25, t * 1_000));
+        // The sound goes on but no more pictures come out.
+        for (int t = 11; t <= 17; t++) assertEquals(wait, w.playing(t * 1_000, 250, t * 1_000));
+        assertEquals(reload, w.playing(18_000, 250, 18_000));
+        // It freezes again after each reload; when reloading doesn't help, the sound is left playing.
+        int reloads = 0;
+        for (int t = 19; t <= 120; t++) {
+            StallWatch.Step step = w.playing(t * 1_000, 250, t * 1_000);
+            assertNotEquals(fail, step);
+            if (step == reload) reloads++;
+        }
+        assertEquals(StallWatch.MAX_RELOADS - 1, reloads);
+
+        // A still image with sound, and radio, stand still on purpose.
+        w.start(200_000);
+        w.ready();
+        for (int t = 200; t <= 260; t++) assertEquals(wait, w.playing(t * 1_000, 1, t * 1_000));
+        w.start(300_000);
+        w.ready();
+        for (int t = 300; t <= 360; t++) assertEquals(wait, w.playing(t * 1_000, -1, t * 1_000));
+
+        // Nothing moves at all: reloaded, then given up.
+        w.start(400_000);
+        w.ready();
+        StallWatch.Step last = wait;
+        for (int t = 400; t <= 460 && last != fail; t++) last = w.playing(t * 1_000, -1, 0);
+        assertEquals(fail, last);
+
+        // Not checked for a while (paused): no old time counts.
+        w.start(500_000);
+        w.ready();
+        for (int t = 500; t <= 510; t++) w.playing(t * 1_000, (t - 500) * 25, t);
+        assertEquals(wait, w.playing(600_000, 250, 510));
+    }
+
+    private static java.nio.ByteBuffer sample(int... bytes) {
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocateDirect(64);
+        for (int v : bytes) b.put((byte) v);
+        return b;
+    }
+
+    @Test
+    public void picturesMarkedTwiceReachTheDecoderWhole() {
+        // Start mark, SPS, PPS: the settings alone.
+        java.nio.ByteBuffer settings = sample(0, 0, 0, 1, 9, 0x10, 0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3);
+        assertFalse(WholePictures.hasPicture(settings));
+        assertEquals(18, settings.position());
+        // Start mark, SEI, IDR: the picture. Also an ordinary one, and something unrecognizable.
+        java.nio.ByteBuffer picture = sample(0, 0, 0, 1, 9, 0x10, 0, 0, 1, 6, 5, 0, 0, 1, 0x65, 7, 8);
+        assertTrue(WholePictures.hasPicture(picture));
+        assertTrue(WholePictures.hasPicture(sample(0, 0, 0, 1, 9, 0x30, 0, 0, 1, 0x41, 7)));
+        assertTrue(WholePictures.hasPicture(sample(1, 2, 3)));
+
+        byte[] first = new byte[settings.position()];
+        settings.flip();
+        settings.get(first);
+        WholePictures.prepend(first, picture);
+        java.nio.ByteBuffer whole = sample(0, 0, 0, 1, 9, 0x10, 0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3,
+                0, 0, 1, 6, 5, 0, 0, 1, 0x65, 7, 8);
+        whole.flip();
+        picture.flip();
+        assertEquals(whole, picture);
+
+        // No room: the picture stays as it was.
+        java.nio.ByteBuffer tight = java.nio.ByteBuffer.allocate(8);
+        tight.put(new byte[]{0, 0, 1, 0x65, 7, 8});
+        WholePictures.prepend(first, tight);
+        assertEquals(6, tight.position());
+        assertEquals(0x65, tight.get(3));
+    }
+
+    @Test
     public void brokenStreamsThatPlayedAreReloadedBeforeGivingUp() {
         StallWatch w = new StallWatch();
         // A stream that never played fails over at once.
@@ -1395,5 +1538,119 @@ public class WorldTVAuditTest {
         assertEquals("id", MainActivity.resolveBroadcastLang("menu", "en", "in"));
         assertEquals("ja", MainActivity.resolveBroadcastLang("ja", "en", "en"));
         assertEquals("any", MainActivity.resolveBroadcastLang("device", "", "en"));
+    }
+
+    @Test
+    public void guideReadsXmltvTimesAndKeepsOnlyWhatIsNeeded() throws Exception {
+        assertEquals(1797202800000L, Guide.time("20261213230000 +0000")); // 2026-12-13 23:00 UTC
+        assertEquals(1797202800000L, Guide.time("20261214000000 +0100"));
+        assertEquals(1797202800000L, Guide.time("20261213180000 -0500"));
+        assertEquals(1797202800000L, Guide.time("20261213230000"));
+        assertEquals(0, Guide.time("soon"));
+        assertEquals(0, Guide.time(null));
+
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><tv>"
+                + "<channel id=\"a\"><display-name>A</display-name></channel>"
+                + "<programme start=\"20261213220000 +0000\" stop=\"20261213230000 +0000\" channel=\"a\"><title lang=\"en\">Old &amp; gone</title></programme>"
+                + "<programme start=\"20261214000000 +0000\" stop=\"20261214010000 +0000\" channel=\"a\"><title>Later</title><desc>skip</desc></programme>"
+                + "<programme start=\"20261213230000 +0000\" stop=\"20261214000000 +0000\" channel=\"a\"><title>Now &amp; then</title><title>Second title</title></programme>"
+                + "<programme start=\"20261213233000 +0000\" stop=\"20261214003000 +0000\" channel=\"a\"><title>Overlapping</title></programme>"
+                + "<programme start=\"20261213230000 +0000\" stop=\"20261214000000 +0000\" channel=\"b\"><title>Not wanted</title></programme>"
+                + "<programme start=\"20261213230000 +0000\" stop=\"20261214000000 +0000\" channel=\"c\"><title> </title></programme>"
+                + "<programme start=\"20261213230000 +0000\" stop=\"20261214000000 +0000\" channel=\"newprefix-abc\"><title>Plex</title></programme>"
+                + "</tv>";
+        long t = 1797202800000L + 20 * 60_000L; // 23:20
+        Map<String, Guide.Program[]> s = Guide.parseXmltv(new java.io.ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)),
+                new HashSet<>(java.util.Arrays.asList("a", "c", "oldprefix-abc")), t, t + 24 * 3_600_000L);
+        assertFalse(s.containsKey("b"));
+        assertFalse(s.containsKey("c")); // no title
+        assertEquals("Plex", s.get("oldprefix-abc")[0].title); // found by what follows the dash
+        Guide.Program[] a = s.get("a");
+        assertEquals(2, a.length); // the old one is before the window, the overlapping one is dropped
+        assertEquals("Now & then", a[0].title);
+        assertEquals("Later", a[1].title);
+        assertEquals("Now & then", Guide.now(a, t).title);
+        assertEquals("Later", Guide.next(a, t).title);
+        assertEquals(1 / 3f, Guide.now(a, t).progress(t), 0.001);
+        assertNull(Guide.now(a, a[1].stop));
+        assertNull(Guide.next(a, a[1].stop));
+        assertEquals("Now & then", Guide.next(a, a[0].start - 1).title); // nothing on yet: the first one
+        assertNull(Guide.now(null, t));
+
+        File f = new File(java.nio.file.Files.createTempDirectory("wtv").toFile(), "g.bin");
+        Guide.writeSchedule(s, f, "https://example.org/x.xml.gz", 24);
+        Map<String, Guide.Program[]> back = Guide.readSchedule(f, "https://example.org/x.xml.gz", 12);
+        assertEquals("Later", back.get("a")[1].title);
+        assertEquals(a[0].stop, back.get("a")[0].stop);
+        try {
+            Guide.readSchedule(f, "https://example.org/other.xml", 24);
+            fail("another file's programs");
+        } catch (IOException expected) {
+        }
+        try {
+            Guide.readSchedule(f, "https://example.org/x.xml.gz", 48);
+            fail("kept for a shorter time than asked for now");
+        } catch (IOException expected) {
+        }
+    }
+
+    @Test
+    public void guideHighlightMovesProgramByProgram() {
+        long h = 3_600_000L, t = 1797202800000L, now = t + h / 4, end = now + 24 * h; // t is on the hour
+        Guide.Program[] p = {new Guide.Program(t - h, t, "Over"), new Guide.Program(t, t + h, "On"),
+                new Guide.Program(t + h, t + 2 * h, "Next"), new Guide.Program(t + 3 * h, t + 4 * h, "After a gap")};
+        long c = Guide.move(p, now, 1, now, end);
+        assertEquals(t + h, c);
+        c = Guide.move(p, c, 1, now, end);
+        assertEquals(t + 3 * h, c); // over the gap
+        assertEquals(c, Guide.move(p, c, 1, now, end)); // nothing further
+        c = Guide.move(p, c, -1, now, end);
+        assertEquals(t + h, c);
+        c = Guide.move(p, c, -1, now, end);
+        assertEquals(now, c); // what's on, never the past
+        assertEquals(now, Guide.move(p, c, -1, now, end));
+        assertEquals(t + h, Guide.move(p, t + 5 * h / 2, -1, now, end)); // from inside the gap
+        // No listings: half an hour at a time
+        assertEquals(now + h / 2, Guide.move(null, now, 1, now, end));
+        assertEquals(now, Guide.move(new Guide.Program[0], now, -1, now, end));
+        assertEquals(end, Guide.move(null, end, 1, now, end));
+
+        // The window stays on the half hour and moves only when the highlight would leave it
+        assertEquals(t, Guide.window(0, now, now, 2 * h));
+        assertEquals(t, Guide.window(t, t + h, now, 2 * h));
+        assertEquals(t + 5 * h / 2, Guide.window(t, t + 3 * h, now, 2 * h));
+        assertEquals(t + h, Guide.window(t + 5 * h / 2, t + h, now, 2 * h));
+        assertEquals(t, Guide.window(t - h, now, now, 2 * h));
+    }
+
+    @Test
+    public void guidePrefersReadyMadeFilesThatServeMostStreams() {
+        Guide.Entry pluto = Guide.entry("A.us", "SD", "i.mjh.nz", "PlutoTV/us#123", null);
+        assertEquals("https://raw.githubusercontent.com/matthuisman/i.mjh.nz/master/PlutoTV/us.xml.gz", pluto.file);
+        assertEquals("123", pluto.id);
+        Guide.Entry kanya = Guide.entry("A.us", "SD", "plex.tv", "5fd1", "https://epg.kanya.io/us/guide.xml.gz");
+        assertEquals("A.us@SD", kanya.id);
+        assertNull(Guide.entry("A.us", "SD", "tvtv.us", "x", null)); // a site to scrape: not used
+        assertNull(Guide.entry(null, "SD", "i.mjh.nz", "PlutoTV/us#1", null));
+        assertNull(Guide.entry("A.us", "SD", "i.mjh.nz", "../x#1", null));
+        assertNull(Guide.entry("A.us", "SD", "i.mjh.nz", "PlutoTV/us#", null));
+        assertEquals("", Guide.entry("A.us", null, "i.mjh.nz", "Plex/us#9", null).feed);
+
+        List<Guide.Entry> all = new java.util.ArrayList<>();
+        all.add(kanya);
+        all.add(pluto);
+        all.add(Guide.entry("A.us", "SD", "i.mjh.nz", "Plex/us#7", null));
+        all.add(Guide.entry("B.us", "SD", "i.mjh.nz", "Plex/us#8", null));
+        all.add(Guide.entry("A.us", "East", "i.mjh.nz", "Roku/all#e", null));
+        all.add(Guide.entry("C.us", "SD", "plex.tv", "zz", "https://epg.kanya.io/us/guide.xml.gz"));
+        Map<String, List<Guide.Ref>> index = Guide.arrange(all);
+        StringBuilder sd = new StringBuilder();
+        for (Guide.Ref r : index.get("A.us")) {
+            if (r.feed.equals("SD")) sd.append(r.id).append(' ');
+            else assertEquals("e", r.id);
+        }
+        // Plex/us serves two streams, PlutoTV one, kanya comes last; the others stand in when the first is empty.
+        assertEquals("7 123 A.us@SD ", sd.toString());
+        assertEquals("C.us@SD", index.get("C.us").get(0).id); // kanya when there is nothing else
     }
 }

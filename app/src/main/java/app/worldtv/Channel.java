@@ -17,8 +17,16 @@ public class Channel {
     public static class Source {
         public final String url, referrer, userAgent, quality, label;
         public final boolean geoBlocked;
+        /** iptv-org's feed of the stream ("SD", "East"…), which its program guide is listed under; may be null. */
+        public final String feed;
 
         public Source(String url, String referrer, String userAgent, String quality, String label, boolean geoBlocked) {
+            this(url, referrer, userAgent, quality, label, geoBlocked, null);
+        }
+
+        public Source(String url, String referrer, String userAgent, String quality, String label, boolean geoBlocked,
+                      String feed) {
+            this.feed = feed;
             this.url = url;
             this.referrer = referrer;
             this.userAgent = userAgent;
@@ -35,12 +43,13 @@ public class Channel {
             if (quality != null) o.put("quality", quality);
             if (label != null) o.put("label", label);
             o.put("geo", geoBlocked);
+            if (feed != null) o.put("feed", feed);
             return o;
         }
 
         static Source fromJson(JSONObject o) {
             return new Source(Util.opt(o, "url"), Util.optNull(o, "referrer"), Util.optNull(o, "userAgent"),
-                    Util.optNull(o, "quality"), Util.optNull(o, "label"), o.optBoolean("geo"));
+                    Util.optNull(o, "quality"), Util.optNull(o, "label"), o.optBoolean("geo"), Util.optNull(o, "feed"));
         }
     }
 
@@ -154,14 +163,49 @@ public class Channel {
         return false;
     }
 
+    /** Tells which of a channel's streams are left out, with Hide streams that failed on. */
+    interface Hidden {
+        boolean test(Channel c, int stream);
+    }
+
+    static Hidden hidden = (c, stream) -> false;
+
+    /**
+     * The streams to choose from and to count: without the ones that failed, when those are hidden. All of them
+     * when nothing would be left.
+     *
+     * @param keep one that stays in any case, such as the one playing, or -1
+     */
+    List<Integer> streams(int keep) {
+        List<Integer> all = new ArrayList<>(), left = new ArrayList<>();
+        for (int i = 0; i < sources.size(); i++) {
+            all.add(i);
+            if (sources.size() > 1 && hidden.test(this, i)) {
+                if (i == keep) left.add(i);
+            } else {
+                left.add(i);
+            }
+        }
+        return left.isEmpty() || left.size() == 1 && left.get(0) == keep && hidden.test(this, keep) ? all : left;
+    }
+
+    /** "Stream 2 of 5", among the ones to choose from. */
+    String streamNumber(int stream) {
+        List<Integer> streams = streams(stream);
+        return I18n.f("Stream %d of %d", streams.indexOf(stream) + 1, streams.size());
+    }
+
     /** The line under the name in lists: what the channel has to offer. */
     public String meta() {
         if (groupStream() >= 0) return meta(groupStream());
         StringBuilder sb = about();
-        if (sources.size() > 1) sep(sb).append(I18n.f("%d streams", sources.size()));
-        String qualities = qualities();
+        List<Integer> streams = streams(-1);
+        if (streams.size() > 1) sep(sb).append(I18n.f("%d streams", streams.size()));
+        String qualities = qualities(streams);
         if (!qualities.isEmpty()) sep(sb).append(qualities);
-        return locked(sb, allGeoBlocked());
+        boolean locked = !streams.isEmpty();
+        for (int i : streams) locked &= sources.get(i).geoBlocked;
+        return locked(sb, locked);
     }
 
     /** The line under the name while it plays: only what is true of the stream on screen. */
@@ -170,7 +214,7 @@ public class Channel {
         Source s = sources.get(stream);
         StringBuilder sb = about();
         if (sources.size() > 1) {
-            sep(sb).append(I18n.f("Stream %d of %d", stream + 1, sources.size()));
+            sep(sb).append(streamNumber(stream));
             return locked(sep(sb).append(streamText(stream)), s.geoBlocked);
         }
         if (s.label != null && !s.label.isEmpty() && !s.label.equals(name)) sep(sb).append(s.label);
@@ -211,8 +255,15 @@ public class Channel {
 
     /** Every quality its streams come in, best first: "1080p / 720p". */
     String qualities() {
+        return qualities(streams(-1));
+    }
+
+    private String qualities(List<Integer> streams) {
         List<String> all = new ArrayList<>();
-        for (Source s : sources) if (s.quality != null && !s.quality.isEmpty() && !all.contains(s.quality)) all.add(s.quality);
+        for (int i : streams) {
+            String quality = sources.get(i).quality;
+            if (quality != null && !quality.isEmpty() && !all.contains(quality)) all.add(quality);
+        }
         if (all.size() > 1) Collections.sort(all, (a, b) -> Integer.compare(lines(b), lines(a)));
         return String.join(BETWEEN, all);
     }

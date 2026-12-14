@@ -282,10 +282,8 @@ final class Stats {
         for (Channel.Source source : c.sources) {
             Stream s = e.streams.get(source.url);
             if (s == null || !s.failing) continue;
-            s.fails = Math.max(0, s.fails - 1);
-            s.failing = false;
+            s.fails = Math.max(0, s.fails - 1); // the mark stays, for when another one works again
         }
-        e.streams.values().removeIf(s -> s.ms == 0 && s.fails == 0 && s.works == 0);
         e.fails++;
         e.failStreak++;
         e.lastFail = System.currentTimeMillis();
@@ -299,10 +297,37 @@ final class Stats {
         return s != null && s.failing && System.currentTimeMillis() - s.lastFail < HIDE_FAILED_FOR;
     }
 
-    /** Failed the last time it was tried, within the last week. */
-    boolean recentlyFailed(String key) {
-        Entry e = entries.get(key);
-        return e != null && e.failStreak > 0 && System.currentTimeMillis() - e.lastFail < HIDE_FAILED_FOR;
+    /**
+     * Didn't play the last time, within the last week: every stream in one go, or one by one over several
+     * visits (nobody waits for a long list of broken streams to be tried to the end).
+     */
+    boolean recentlyFailed(Channel c) {
+        Entry e = entries.get(c.key());
+        if (e == null) return false;
+        if (e.failStreak > 0 && System.currentTimeMillis() - e.lastFail < HIDE_FAILED_FOR) return true;
+        if (c.sources.size() < 2 || e.streams.size() < c.sources.size()) return false;
+        for (int i = 0; i < c.sources.size(); i++) if (!streamFailing(c, i)) return false;
+        return true;
+    }
+
+    /** Whether anything counts as not working now. */
+    boolean hasFailing() {
+        long since = System.currentTimeMillis() - HIDE_FAILED_FOR;
+        for (Entry e : entries.values()) {
+            if (e.failStreak > 0 && e.lastFail > since) return true;
+            for (Stream s : e.streams.values()) if (s.failing && s.lastFail > since) return true;
+        }
+        return false;
+    }
+
+    /** Everything counts as working again until it fails the next time; the totals stay. */
+    void forgetFailing() {
+        for (Entry e : entries.values()) {
+            e.failStreak = 0;
+            for (Stream s : e.streams.values()) s.failing = false;
+        }
+        dirty = true;
+        save();
     }
 
     /** The channel or station as it was last played, or null for entries recorded before this was kept. */
@@ -660,12 +685,12 @@ final class Stats {
                     for (Map.Entry<String, Stream> x : most) {
                         Stream v = x.getValue();
                         if (v.ms > 0 && kept < MAX_STREAMS) kept++;
-                        else if (v.fails > 0 && keptFailed < MAX_STREAMS) keptFailed++;
+                        else if ((v.fails > 0 || v.failing) && keptFailed < MAX_STREAMS) keptFailed++;
                         else continue;
                         JSONObject w = new JSONObject().put("u", x.getKey()).put("n", v.name).put("ms", v.ms);
                         writeYears(v.years, w);
                         if (v.works > 0) w.put("o", v.works);
-                        if (v.fails > 0) w.put("f", v.fails).put("x", v.failing).put("lf", v.lastFail);
+                        if (v.fails > 0 || v.failing) w.put("f", v.fails).put("x", v.failing).put("lf", v.lastFail);
                         s.put(w);
                     }
                     j.put("s", s);

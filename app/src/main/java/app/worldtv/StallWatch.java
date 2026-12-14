@@ -5,7 +5,8 @@ import java.util.ArrayDeque;
 /**
  * Decides what to do when a stream buffers or breaks. Buffering is checked about once a second: waiting
  * stops early when nothing new arrives. A stream that has already played is reloaded a few times (live
- * feeds often stall or stop updating their playlist for a moment) before it is given up.
+ * feeds often stall or stop updating their playlist for a moment) before it is given up. While it plays, it
+ * is watched for a picture that stands still.
  */
 final class StallWatch {
     enum Step { WAIT, RELOAD, FAIL }
@@ -18,6 +19,11 @@ final class StallWatch {
     /** Pause before reloading after an error, times the reloads already made in the window. */
     static final long RETRY_STEP_MS = 2_000;
 
+    /** A picture that stands still this long, while the player says it plays, has frozen. */
+    static final long FROZEN_MS = 8_000;
+    /** Fewer pictures than this since the start: a still image with sound, which is meant to stand still. */
+    static final int MOVING_PICTURES = 100;
+
     private static final long NONE = Long.MIN_VALUE;
     private boolean buffering, played;
     private long since, lastProgressAt, lastBuffered = NONE, lastSeen;
@@ -26,6 +32,8 @@ final class StallWatch {
     /** A new stream (or backup stream) starts loading. */
     void start(long now) {
         played = false;
+        frozenSeen = NONE;
+        moved = 0;
         reloads.clear();
         buffering = false;
         buffering(now);
@@ -52,6 +60,36 @@ final class StallWatch {
     void ready() {
         buffering = false;
         played = true;
+    }
+
+    private long frozenSeen = NONE, position, pictureAt, positionAt;
+    private int pictures, moved;
+
+    /**
+     * The player says it is playing, checked about once a second. A video decoder can stop while the sound goes
+     * on, and nothing reports it.
+     *
+     * @param pictures how many pictures have come out of the decoder so far, or -1 without video; any change counts
+     * @param position the playback position
+     * @return RELOAD when it has frozen. FAIL only when nothing moves at all and reloading hasn't helped: with the
+     *     sound still going, the stream stays.
+     */
+    Step playing(long now, int pictures, long position) {
+        boolean fresh = frozenSeen == NONE || now - frozenSeen > 3_000;
+        frozenSeen = now;
+        if (fresh || position != this.position) positionAt = now;
+        if (fresh || pictures != this.pictures) {
+            if (!fresh) moved += Math.max(0, pictures - this.pictures);
+            pictureAt = now;
+        }
+        this.pictures = pictures;
+        this.position = position;
+        boolean stopped = now - positionAt >= FROZEN_MS;
+        boolean pictureStopped = pictures >= 0 && moved >= MOVING_PICTURES && now - pictureAt >= FROZEN_MS;
+        if (!stopped && !pictureStopped) return Step.WAIT;
+        frozenSeen = NONE; // what follows is timed from here
+        if (takeReload(now)) return Step.RELOAD;
+        return stopped ? Step.FAIL : Step.WAIT;
     }
 
     /** Takes one reload from the budget, or returns false when the stream has used it up. */

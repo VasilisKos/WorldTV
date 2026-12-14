@@ -86,7 +86,7 @@ final class TvRepository {
     private static final String[] FILES = {"countries.json", "categories.json", "channels.json", "logos.json", "streams.json", "feeds.json"};
     private static final String CATALOG = "catalog.bin";
     /** Raise when the layout or what is merged into the catalog changes. */
-    private static final int CATALOG_FORMAT = 1;
+    private static final int CATALOG_FORMAT = 2;
 
     /** Everything taken from the downloaded files, before anything that depends on the menu language. */
     static final class Catalog {
@@ -323,7 +323,7 @@ final class TvRepository {
             // The title names the edition ("BBC One East"); without one the feed's name has to do.
             String label = title != null && !title.equalsIgnoreCase(c.name) ? title
                     : feed != null && !PLAIN_FEED.matcher(feed).matches() ? feed : null; // "SD" says nothing, and is often wrong
-            Channel.Source s = new Channel.Source(url, ref, ua, quality, label, geo);
+            Channel.Source s = new Channel.Source(url, ref, ua, quality, label, geo, feed);
             if (geo) c.sources.add(s);
             else { // non-geo-blocked sources first
                 int i = 0;
@@ -422,6 +422,7 @@ final class TvRepository {
                     put(out, src.quality);
                     put(out, src.label);
                     out.writeBoolean(src.geoBlocked);
+                    put(out, src.feed);
                 }
             }
             out.writeInt(CATALOG_FORMAT); // complete
@@ -454,7 +455,7 @@ final class TvRepository {
                 ch.languages = getAll(in, same);
                 for (int i = in.readShort(); i > 0; i--) {
                     ch.sources.add(new Channel.Source(get(in, null), get(in, same), get(in, same), get(in, same),
-                            get(in, same), in.readBoolean()));
+                            get(in, same), in.readBoolean(), get(in, same)));
                 }
                 c.all.add(ch);
             }
