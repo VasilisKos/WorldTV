@@ -55,7 +55,7 @@ final class I18nAsia {
         a("OK  ·  play in the preview", "OK  ·  在预览中播放", "OK  ·  プレビューで再生", "OK  ·  미리보기에서 재생", "OK  ·  प्रीव्यू में चलाएं", "OK  ·  phát ở khung xem trước", "OK  ·  เล่นในหน้าต่างตัวอย่าง", "OK  ·  putar di pratinjau");
         a("Hold ▲  ·  jump to the TV / Radio switch", "按住 ▲  ·  跳到电视 / 电台切换", "▲ 長押し  ·  テレビ / ラジオ切替へ", "▲ 길게 누르기  ·  TV / 라디오 전환으로 이동", "▲ दबाए रखें  ·  टीवी / रेडियो स्विच पर जाएं", "Giữ ▲  ·  đến nút chuyển TV / Radio", "กด ▲ ค้าง  ·  ไปที่สวิตช์ทีวี / วิทยุ", "Tahan ▲  ·  ke pengalih TV / Radio");
         a("▶ / OK again  ·  watch full screen", "▶ / 再按 OK  ·  全屏观看", "▶ / もう一度 OK  ·  全画面で見る", "▶ / OK 한 번 더  ·  전체 화면으로 보기", "▶ / OK दोबारा  ·  फ़ुल स्क्रीन में देखें", "▶ / OK lần nữa  ·  xem toàn màn hình", "▶ / กด OK อีกครั้ง  ·  ดูแบบเต็มจอ", "▶ / OK lagi  ·  tonton layar penuh");
-        a("◀ or BACK  list", "◀ 或 返回  列表", "◀ または 戻る  一覧", "◀ 또는 뒤로  목록", "◀ या BACK  सूची", "◀ hoặc QUAY LẠI  danh sách", "◀ หรือ BACK  รายการ", "◀ atau KEMBALI  daftar");
+        a("◀  list", "◀  列表", "◀  一覧", "◀  목록", "◀  सूची", "◀  danh sách", "◀  รายการ", "◀  daftar");
         a("Last 14 days", "最近 14 天", "過去 14 日間", "최근 14일", "पिछले 14 दिन", "14 ngày qua", "14 วันที่ผ่านมา", "14 hari terakhir");
         a("Habits", "习惯", "習慣", "습관", "आदतें", "Thói quen", "พฤติกรรม", "Kebiasaan");
         a("Current streak", "当前连续天数", "現在の連続日数", "현재 연속 기록", "मौजूदा सिलसिला", "Chuỗi ngày hiện tại", "ต่อเนื่องปัจจุบัน", "Rangkaian saat ini");
@@ -144,7 +144,7 @@ final class I18nAsia {
         a("No more channels available", "没有更多可用频道", "これ以上チャンネルがありません", "더 이상 채널이 없습니다", "और कोई चैनल उपलब्ध नहीं है", "Không còn kênh nào khác", "ไม่มีช่องเพิ่มเติม", "Tidak ada saluran lagi");
         a("Change channel", "更换频道", "チャンネルを変更", "채널 변경", "चैनल बदलें", "Đổi kênh", "เปลี่ยนช่อง", "Ganti saluran");
         a("OK  change stream", "OK  更换频道", "OK  チャンネル変更", "OK  스트림 변경", "OK  चैनल बदलें", "OK  đổi kênh", "OK  เปลี่ยนช่อง", "OK  ganti siaran");
-        a("OK  close", "OK  关闭", "OK  閉じる", "OK  닫기", "OK  बंद करें", "OK  đóng", "OK  ปิด", "OK  tutup");
+        a("OK or BACK  close", "OK 或 返回  关闭", "OK または 戻る  閉じる", "OK 또는 뒤로  닫기", "OK या BACK  बंद करें", "OK hoặc QUAY LẠI  đóng", "OK หรือ BACK  ปิด", "OK atau KEMBALI  tutup");
         a("Hold OK  options", "按住 OK  选项", "OK 長押し  オプション", "OK 길게  옵션", "OK दबाएँ  विकल्प", "Giữ OK  tùy chọn", "กด OK ค้าง  ตัวเลือก", "Tahan OK  opsi");
         a("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back", "◀ ▶  切换标签  ·  OK  选择  ·  返回  上一级", "◀ ▶  タブ切替  ·  OK  選択  ·  戻る  前の画面", "◀ ▶  탭 전환  ·  OK  선택  ·  뒤로  이전 화면", "◀ ▶  टैब बदलें  ·  OK  चुनें  ·  BACK  पीछे जाएँ", "◀ ▶  đổi tab  ·  OK  chọn  ·  QUAY LẠI  màn hình trước", "◀ ▶  สลับแท็บ  ·  OK  เลือก  ·  BACK  ย้อนกลับ", "◀ ▶  ganti tab  ·  OK  pilih  ·  KEMBALI  layar sebelumnya");
         a("Random", "随机", "ランダム", "무작위", "रैंडम", "Ngẫu nhiên", "สุ่ม", "Acak");

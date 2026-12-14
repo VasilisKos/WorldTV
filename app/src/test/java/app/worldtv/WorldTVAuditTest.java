@@ -1543,6 +1543,36 @@ public class WorldTVAuditTest {
     }
 
     @Test
+    public void programTitleAndDescriptionAreSeparateLines() {
+        assertArrayEquals(new String[]{"Citizen Ruth", "An outrageous satire."},
+                MainActivity.programLines(new Guide.Program(0, 1, "Citizen Ruth", "An outrageous satire.")));
+        // Nothing on, or no description: neither line shows.
+        assertArrayEquals(new String[]{"", ""}, MainActivity.programLines(null));
+        assertArrayEquals(new String[]{"", ""}, MainActivity.programLines(new Guide.Program(0, 1, "News")));
+    }
+
+    @Test
+    public void backClosesTheFullScreenInfoFirst() {
+        assertTrue(MainActivity.backClosesInfo(false, true));
+        assertFalse(MainActivity.backClosesInfo(false, false)); // then it goes back to the list
+        assertFalse(MainActivity.backClosesInfo(true, false));
+        assertFalse(MainActivity.backClosesInfo(true, true));
+        // The key hints say so in every menu language.
+        assertEquals("[OK or BACK]close", hints("OK or BACK  close"));
+        try {
+            for (String lang : new String[]{"es", "fr", "de", "pt", "it", "zh", "ja", "ko", "hi", "vi", "th", "id"}) {
+                I18n.set(lang);
+                assertNotEquals(lang, "OK or BACK  close", I18n.t("OK or BACK  close"));
+                assertTrue(lang, hints(I18n.t("OK or BACK  close")).startsWith("[OK "));
+                assertNotEquals(lang, "◀  list", I18n.t("◀  list"));
+                assertTrue(lang, hints(I18n.t("◀  list")).startsWith("[◀]"));
+            }
+        } finally {
+            I18n.set("en");
+        }
+    }
+
+    @Test
     public void captionRepeatedAcrossSegmentsShowsOnce() {
         // Pluto repeats a cue that crosses into the next subtitle segment, so both are active at once.
         androidx.media3.common.text.Cue line = new androidx.media3.common.text.Cue.Builder().setText("I'm really constipated.").build();

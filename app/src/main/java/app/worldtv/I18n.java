@@ -250,7 +250,7 @@ final class I18n {
         m("OK  ·  play in the preview", "OK  ·  reproducir en la vista previa", "OK  ·  lire dans l'aperçu", "OK  ·  in der Vorschau abspielen", "OK  ·  tocar na prévia", "OK  ·  riproduci nell'anteprima");
         m("Hold ▲  ·  jump to the TV / Radio switch", "Mantén ▲  ·  ir al selector TV / Radio", "▲ maintenu  ·  aller au choix TV / Radio", "▲ halten  ·  zum TV-/Radio-Schalter", "Segure ▲  ·  ir ao seletor TV / Rádio", "Tieni premuto ▲  ·  vai al selettore TV / Radio");
         m("▶ / OK again  ·  watch full screen", "▶ / OK otra vez  ·  ver a pantalla completa", "▶ / OK encore  ·  regarder en plein écran", "▶ / Nochmal OK  ·  im Vollbild ansehen", "▶ / OK de novo  ·  assistir em tela cheia", "▶ / OK di nuovo  ·  guarda a schermo intero");
-        m("◀ or BACK  list", "◀ o ATRÁS  lista", "◀ ou RETOUR  liste", "◀ oder ZURÜCK  Liste", "◀ ou VOLTAR  lista", "◀ o INDIETRO  elenco");
+        m("◀  list", "◀  lista", "◀  liste", "◀  Liste", "◀  lista", "◀  elenco");
         m("Last 14 days", "Últimos 14 días", "14 derniers jours", "Letzte 14 Tage", "Últimos 14 dias", "Ultimi 14 giorni");
         m("Habits", "Hábitos", "Habitudes", "Gewohnheiten", "Hábitos", "Abitudini");
         m("Current streak", "Racha actual", "Série en cours", "Aktuelle Serie", "Sequência atual", "Serie attuale");
@@ -339,7 +339,7 @@ final class I18n {
         m("No more channels available", "No hay más canales disponibles", "Plus aucune chaîne disponible", "Keine weiteren Sender verfügbar", "Não há mais canais disponíveis", "Nessun altro canale disponibile");
         m("Change channel", "Cambiar canal", "Changer de chaîne", "Kanal wechseln", "Trocar canal", "Cambia canale");
         m("OK  change stream", "OK  cambiar canal", "OK  changer de flux", "OK  Stream wechseln", "OK  trocar canal", "OK  cambia canale");
-        m("OK  close", "OK  cerrar", "OK  fermer", "OK  schließen", "OK  fechar", "OK  chiudi");
+        m("OK or BACK  close", "OK o ATRÁS  cerrar", "OK ou RETOUR  fermer", "OK oder ZURÜCK  schließen", "OK ou VOLTAR  fechar", "OK o INDIETRO  chiudi");
         m("Hold OK  options", "Mantén OK  opciones", "OK maintenu  options", "OK halten  Optionen", "Segure OK  opções", "Tieni OK  opzioni");
         m("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back", "◀ ▶  pestañas  ·  OK  elegir  ·  ATRÁS  volver", "◀ ▶  onglets  ·  OK  choisir  ·  RETOUR  revenir", "◀ ▶  Reiter  ·  OK  wählen  ·  ZURÜCK  zurückgehen", "◀ ▶  abas  ·  OK  escolher  ·  VOLTAR  voltar", "◀ ▶  schede  ·  OK  scegli  ·  INDIETRO  torna");
         m("Random", "Al azar", "Au hasard", "Zufall", "Aleatório", "A caso");

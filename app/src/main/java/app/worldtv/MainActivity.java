@@ -221,7 +221,7 @@ public class MainActivity extends Activity {
     private TextView middleCount;
     private LinearLayout leftPane, midPane, rightPane;
     private boolean leftCollapsed;
-    private TextView modeTv, modeRadio, searchButton, globeButton, globeName, globeMeta, middleTitle, emptyText, nowName, nowMeta, infoName, infoMeta, infoProgram, infoHint;
+    private TextView modeTv, modeRadio, searchButton, globeButton, globeName, globeMeta, middleTitle, emptyText, nowName, nowMeta, infoName, infoMeta, infoProgram, infoDescription, infoHint;
     private EditText searchBox;
     // Search & browse (TV): chip rows under the search box; the country and category narrow the results.
     private LinearLayout browseTabs, browseBar, recentSearchRow, browseCountryRow, browseCategoryRow;
@@ -615,12 +615,15 @@ public class MainActivity extends Activity {
         infoHint = text(13, 0xFFA0A8B0, false);
         infoBar.addView(infoName);
         infoBar.addView(infoMeta);
-        infoProgram = text(15, Color.WHITE, false);
-        infoProgram.setMaxLines(3);
-        infoProgram.setEllipsize(TextUtils.TruncateAt.END);
-        infoProgram.setPadding(0, 0, 0, dp(8));
+        infoProgram = marquee(text(18, Color.WHITE, true), true);
         infoProgram.setVisibility(View.GONE);
         infoBar.addView(infoProgram);
+        infoDescription = text(15, Color.WHITE, false);
+        infoDescription.setMaxLines(3);
+        infoDescription.setEllipsize(TextUtils.TruncateAt.END);
+        infoDescription.setPadding(0, dp(2), 0, dp(8));
+        infoDescription.setVisibility(View.GONE);
+        infoBar.addView(infoDescription);
         infoBar.addView(infoHint);
         setInfoVisible(false);
         root.addView(infoBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
@@ -6831,7 +6834,7 @@ public class MainActivity extends Activity {
         infoMeta.setVisibility(meta.isEmpty() ? View.GONE : View.VISIBLE);
         updateInfoProgram();
         infoHint.setText(KeyHints.row(I18n.t(current.radio ? "▲ ▼  change station" : "▲ ▼  change channel"),
-                I18n.t("OK  close"), I18n.t("Hold OK  options"), I18n.t("◀ or BACK  list")));
+                I18n.t("OK or BACK  close"), I18n.t("Hold OK  options"), I18n.t("◀  list")));
     }
 
     private boolean infoIndexLoading;
@@ -6844,7 +6847,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(programBoundary);
         Pane pane = active();
         Channel c = pane.channel;
-        String text = "";
+        Guide.Program shown = null;
         if (fullscreen && !multiView() && c != null && !c.radio && !TextUtils.isEmpty(c.id)
                 && pane.sourceIndex >= 0 && pane.sourceIndex < c.sources.size()) {
             if (!guide.hasIndex() && !infoIndexLoading && SystemClock.elapsedRealtime() >= retryInfoIndex) {
@@ -6865,16 +6868,25 @@ public class MainActivity extends Activity {
                 if (schedule == null) break; // try alternate files one at a time
                 Guide.Program program = Guide.now(schedule, now);
                 if (program == null) continue;
-                if (!program.description.isEmpty()) text = program.title + "  ·  " + program.description;
+                shown = program;
                 if (program.stop - now <= 10_000 && infoBar.isShown()) {
                     ui.postDelayed(programBoundary, program.stop - now + 1);
                 }
                 break;
             }
         }
-        setIfChanged(infoProgram, text);
-        infoProgram.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
-        keepInfoForReading(text);
+        String[] lines = programLines(shown);
+        setIfChanged(infoProgram, lines[0]);
+        setIfChanged(infoDescription, lines[1]);
+        infoProgram.setVisibility(lines[0].isEmpty() ? View.GONE : View.VISIBLE);
+        infoDescription.setVisibility(lines[1].isEmpty() ? View.GONE : View.VISIBLE);
+        keepInfoForReading((lines[0] + " " + lines[1]).trim());
+    }
+
+    /** The program's title and, on its own line below, its description; both empty without a description. */
+    static String[] programLines(Guide.Program p) {
+        if (p == null || p.description.isEmpty()) return new String[]{"", ""};
+        return new String[]{p.title, p.description};
     }
 
     // ------------------------------------------------------------------ full-screen quick menu
@@ -9083,12 +9095,27 @@ public class MainActivity extends Activity {
     }
 
     private void toggleInfo() {
-        if (infoBar.getVisibility() == View.VISIBLE) {
-            ui.removeCallbacks(hideInfo);
-            setInfoVisible(false);
-        } else {
-            showInfo();
-        }
+        if (!dismissInfo()) showInfo();
+    }
+
+    /** Hides the full-screen info; false if it wasn't showing. */
+    private boolean dismissInfo() {
+        if (infoBar.getVisibility() != View.VISIBLE) return false;
+        ui.removeCallbacks(hideInfo);
+        setInfoVisible(false);
+        return true;
+    }
+
+    /** BACK in full screen: closes the info first, then goes back to the list (or leaves multi-view). */
+    private void backFromFullscreen() {
+        if (backClosesInfo(multiView(), infoBar.getVisibility() == View.VISIBLE)) dismissInfo();
+        else if (multiView()) exitSplitScreen(true);
+        else exitFullscreen();
+    }
+
+    /** Multi-view has no info to close: its key hints say that BACK leaves it. */
+    static boolean backClosesInfo(boolean multiView, boolean infoShown) {
+        return infoShown && !multiView;
     }
 
     // ------------------------------------------------------------------ remote control
@@ -9595,7 +9622,7 @@ public class MainActivity extends Activity {
                     if (down && e.getRepeatCount() == 0) active().previous();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_LEFT:
-                    if (down && e.getRepeatCount() == 0) exitFullscreen(); // to the list of channels, as BACK
+                    if (down && e.getRepeatCount() == 0) exitFullscreen(); // straight to the list of channels
                     return true;
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
                     if (down) showInfo();
@@ -9626,10 +9653,7 @@ public class MainActivity extends Activity {
                     return true;
                 case KeyEvent.KEYCODE_BACK:
                 case KeyEvent.KEYCODE_ESCAPE:
-                    if (up) {
-                        if (multiView()) exitSplitScreen(true);
-                        else exitFullscreen();
-                    }
+                    if (up) backFromFullscreen();
                     return true;
                 default:
                     return super.dispatchKeyEvent(e);
@@ -9744,8 +9768,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (quickMenuShowing()) { backFromQuickMenu(); return; }
-        if (fullscreen && multiView()) { exitSplitScreen(true); return; }
-        if (fullscreen) { exitFullscreen(); return; }
+        if (fullscreen) { backFromFullscreen(); return; }
         if (!leftList.hasFocus() && !modeTv.hasFocus() && !modeRadio.hasFocus()
                 && !searchButton.hasFocus() && !globeButton.hasFocus()) {
             backToMenu();

@@ -79,7 +79,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 ### Finding things
 - **🔍 Search & browse:** by name, country, category and broadcast language, in any combination.
 - **Filter counts:** each country, category and radio genre shows how many channels or stations it would list.
-- **📅 Guide (TV)** shows what’s on now and next, with program descriptions when available. Full-screen channel info also shows the current program’s description and stays up long enough to read it.
+- **📅 Guide (TV)** shows what’s on now and next, with program descriptions when available. Full-screen channel info also shows the current program’s title and description, and stays up long enough to read them. OK or BACK closes it.
 - **Guide filters** show only channels with current or upcoming listings. Counts update as schedules load.
 - **🌍 Globe:** hop from country to country on a 3D globe, with the same filters.
 - **📁 Groups:** sort channels and stations into your own lists.
