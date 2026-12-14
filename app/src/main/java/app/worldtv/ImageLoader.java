@@ -162,6 +162,10 @@ final class ImageLoader {
         }
     }
 
+    void clearCache() {
+        cache.evictAll();
+    }
+
     void shutdown() {
         pool.shutdownNow();
     }

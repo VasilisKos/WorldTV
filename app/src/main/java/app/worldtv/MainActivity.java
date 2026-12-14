@@ -73,6 +73,7 @@ import androidx.media3.exoplayer.DecoderCounters;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 
@@ -406,6 +407,9 @@ public class MainActivity extends Activity {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW && images != null) images.clearCache();
+        // The visible Guide needs every schedule to decide which channels have listings.
+        if (stopped && level >= TRIM_MEMORY_UI_HIDDEN && guide != null) guide.clearSchedules();
         if (level >= TRIM_MEMORY_RUNNING_LOW && level < TRIM_MEMORY_UI_HIDDEN) {
             Diagnostics.log("The TV is low on memory (level " + level + ")");
         }
@@ -4783,28 +4787,26 @@ public class MainActivity extends Activity {
      */
     private List<String[]> radioGenreItems(RadioBrowse.Query query, RadioBase base) {
         boolean counted = query != null && base != null && base.complete && query.source().equals(base.source);
-        List<Channel> all = counted ? new ArrayList<>(base.stations.values()) : null;
+        List<Channel> all = counted ? filterChannels(query.withGenre(null).filter(
+                new ArrayList<>(base.stations.values())), true, query.language, current()) : null;
+        int[] counts = counted ? RadioGenres.count(all) : null;
         String now = radioBrowse.genre();
         List<String[]> items = new ArrayList<>();
-        for (String[] genre : RADIO_GENRES) {
+        for (int i = 0; i < RADIO_GENRES.length; i++) {
+            String[] genre = RADIO_GENRES[i];
             String label = I18n.t(genre[1]);
             if (!counted) {
                 items.add(new String[]{genre[0], label, label});
                 continue;
             }
-            int n = countStations(query.withGenre(genre[0]), all);
+            int n = counts[i];
             if (n == 0 && !genre[0].equals(now)) continue;
             items.add(new String[]{genre[0], label + "  ·  " + n, label});
         }
         items.sort((a, b) -> I18n.compare(a[2], b[2]));
         items.add(0, new String[]{"*", "🏷  " + I18n.t("All categories")
-                + (counted ? "  ·  " + countStations(query.withGenre(null), all) : ""), ""});
+                + (counted ? "  ·  " + all.size() : ""), ""});
         return items;
-    }
-
-    /** As many as the list would show: the same filters Settings and the broadcast language apply. */
-    private int countStations(RadioBrowse.Query query, List<Channel> all) {
-        return filterChannels(query.filter(all), true, query.language, current()).size();
     }
 
     /** Shows the recent searches again after one was added or removed. */
@@ -7574,6 +7576,7 @@ public class MainActivity extends Activity {
             if (stream != sourceIndex) {
                 track = null;
                 options.quality(0, false);
+                options.forgetSizes();
             }
             sourceIndex = stream;
             streamsFailed.clear();
@@ -7622,6 +7625,7 @@ public class MainActivity extends Activity {
             }
             spinner.setVisibility(View.VISIBLE);
             player.setMediaSource(source);
+            soundAskedAt = 0; // a stream starting isn't a pane being chosen
             stall.start(SystemClock.elapsedRealtime());
             playingSince = 0;
             player.prepare();
@@ -7639,18 +7643,21 @@ public class MainActivity extends Activity {
             applyEvenVolume();
             WholePictures renderers = new WholePictures(MainActivity.this);
             leveler = renderers.leveler;
-            ExoPlayer.Builder b = new ExoPlayer.Builder(MainActivity.this, renderers).setAudioAttributes(AUDIO, false).setHandleAudioBecomingNoisy(true);
-            if (smallBuffer) {
-                b.setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(2500, 12000, 1500, 2500).build());
-            }
+            ExoPlayer.Builder b = new ExoPlayer.Builder(MainActivity.this, renderers).setAudioAttributes(AUDIO, false).setHandleAudioBecomingNoisy(true)
+                    .setTrackSelector(new androidx.media3.exoplayer.trackselection.DefaultTrackSelector(MainActivity.this,
+                            new PaneSelection(limit, smallBuffer ? MULTI_VIEW_BETTER_AFTER_MS
+                                    : androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.DEFAULT_MIN_DURATION_FOR_QUALITY_INCREASE_MS)));
+            if (smallBuffer) b.setLoadControl(multiViewLoadControl());
             player = b.build();
             player.addListener(this);
+            player.addAnalyticsListener(analytics);
             player.setVideoSurfaceView(surface);
             applyVolume();
         }
 
         private void dropPlayer() {
             if (player == null) return;
+            soundAskedAt = 0;
             player.removeListener(this);
             player.release();
             player = null;
@@ -7665,11 +7672,39 @@ public class MainActivity extends Activity {
         /** Only one pane at a time is heard, and that one asks other apps to be quiet. */
         void setAudible(boolean on) {
             if (player == null) return;
+            decodeAudio(decodesAudio(on, multiView()));
             player.setVolume(on && (fullscreen || on("previewSound", true)) ? 1f : 0f);
             if (audible == on) return;
             audible = on;
             player.setAudioAttributes(AUDIO, on);
         }
+
+        private void decodeAudio(boolean on) {
+            TrackSelectionParameters now = player.getTrackSelectionParameters(), next = withAudio(now, on);
+            if (next == now) return;
+            long at = SystemClock.elapsedRealtime();
+            soundAskedAt = on && player.isPlaying() ? at : 0; // timed only for a pane already playing
+            if (on) options.tracksChanged(at); // the sound starting is no reason to lower quality
+            player.setTrackSelectionParameters(next);
+        }
+
+        /** When a muted pane's sound was switched on, until it plays; 0 otherwise. */
+        private long soundAskedAt;
+
+        private final AnalyticsListener analytics = new AnalyticsListener() {
+            /** For diagnostics: how long a pane chosen in multi-view took to be heard. */
+            @Override public void onAudioPositionAdvancing(AnalyticsListener.EventTime time, long playoutStartSystemTimeMs) {
+                if (soundAskedAt == 0) return;
+                log("Sound after " + (SystemClock.elapsedRealtime() - soundAskedAt) + " ms");
+                soundAskedAt = 0;
+            }
+
+            /** A level's size, once it plays: the limit for a small pane needs it when the stream lists rates only. */
+            @Override public void onVideoInputFormatChanged(AnalyticsListener.EventTime time, Format format,
+                                                            androidx.media3.exoplayer.DecoderReuseEvaluation reuse) {
+                if (options.saw(format.bitrate, format.height, SystemClock.elapsedRealtime()) && paneHeight > 0) refreshLimits();
+            }
+        };
 
         /** Stops, keeping the channel. */
         void halt(String message) {
@@ -7912,6 +7947,7 @@ public class MainActivity extends Activity {
             if (backup >= 0) {
                 sourceIndex = backup;
                 options.quality(0, false);
+                options.forgetSizes();
                 track = null;
                 options.uncapped = false;
                 List<Integer> streams = channel.streams(sourceIndex);
@@ -8050,7 +8086,8 @@ public class MainActivity extends Activity {
 
         @Override public void onVideoSizeChanged(VideoSize size) {
             if (size.width <= 0) return; // it stopped: the last picture keeps its shape
-            log("Picture " + size.width + "×" + size.height + (cap > 0 ? " (limit for this pane: " + cap + "p)" : ""));
+            log("Picture " + size.width + "×" + size.height + (cap > 0 ? " (limit for this pane: " + cap + "p"
+                    + (rateCap != Integer.MAX_VALUE ? ", " + StreamHealth.video(0, 0, 0, rateCap) : "") + ")" : ""));
             boolean heightChanged = videoH != size.height;
             videoW = size.width;
             videoH = size.height;
@@ -8238,26 +8275,33 @@ public class MainActivity extends Activity {
             TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_AUDIO);
             b.clearOverridesOfType(C.TRACK_TYPE_VIDEO);
-            setVideoLimits(b, Collections.emptySet()); // its levels are known once it loads
+            setVideoLimits(b, new VideoLevels()); // its levels are known once it loads
             configureText(b);
         }
 
         /** Multi-view: the tallest picture worth decoding for this pane's size, or 0 for no limit. */
         private int paneHeight;
         /** The limit in use, and whether the stream has quality levels above it. */
-        private int cap;
+        private int cap, rateCap = Integer.MAX_VALUE;
         private boolean tallerThanCap;
+        /** What the player's quality choice keeps to; it follows cap and rateCap. */
+        private final PaneSelection.Limit limit = new PaneSelection.Limit();
 
         /**
          * A small pane gets a lower quality level of the stream it is playing, when it has several. Other
          * streams of the channel are never swapped in for this: they can carry different programs.
          */
-        private void setVideoLimits(TrackSelectionParameters.Builder b, java.util.Set<Integer> heights) {
-            b.setMaxVideoBitrate(options.autoLimit);
+        private void setVideoLimits(TrackSelectionParameters.Builder b, VideoLevels levels) {
+            java.util.Set<Integer> heights = levels.heights.keySet();
             cap = options.cap(paneHeight, heights);
-            tallerThanCap = StreamOptions.tallerThan(cap, heights);
-            if (cap > 0) b.setMaxVideoSize(Integer.MAX_VALUE, cap);
-            else b.clearVideoSizeConstraints();
+            // Levels without sizes pass any size limit: those are limited by rate instead.
+            rateCap = levels.byRate() ? options.rateCap(paneHeight, levels.rates.keySet()) : Integer.MAX_VALUE;
+            tallerThanCap = StreamOptions.tallerThan(cap, heights)
+                    || (rateCap != Integer.MAX_VALUE && levels.rates.keySet().stream().anyMatch(r -> r > rateCap));
+            // The pane's size goes to the quality choice itself (PaneSelection), not to the player's settings.
+            limit.height = cap;
+            limit.rate = rateCap;
+            b.setMaxVideoBitrate(options.autoLimit).clearVideoSizeConstraints();
         }
 
         void limitTo(int height) {
@@ -8282,7 +8326,7 @@ public class MainActivity extends Activity {
             if (player == null) return;
             TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_VIDEO);
-            setVideoLimits(b, videoTracks(player).heights.keySet());
+            setVideoLimits(b, videoTracks(player));
             if (choice != null) b.setOverrideForType(choice);
             applyVideoParameters(b.build());
         }
@@ -8290,7 +8334,7 @@ public class MainActivity extends Activity {
         void refreshLimits() {
             if (player == null) return;
             TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon();
-            setVideoLimits(b, videoTracks(player).heights.keySet());
+            setVideoLimits(b, videoTracks(player));
             applyVideoParameters(b.build());
         }
 
@@ -8358,9 +8402,7 @@ public class MainActivity extends Activity {
                         applyQuality(choice);
                     }
                 }
-                java.util.Set<Integer> heights = available.heights.keySet();
-                if (options.cap(paneHeight, heights) != cap) refreshLimits();
-                else tallerThanCap = StreamOptions.tallerThan(cap, heights);
+                refreshLimits(); // the pane's limits for these levels; nothing changes when they are the same
             }
             // A caption track is selected even while captions are off, so their arrival is noticed.
             TrackSelectionOverride fallback = null;
@@ -9111,6 +9153,40 @@ public class MainActivity extends Activity {
         if (backClosesInfo(multiView(), infoBar.getVisibility() == View.VISIBLE)) dismissInfo();
         else if (multiView()) exitSplitScreen(true);
         else exitFullscreen();
+    }
+
+    /**
+     * Smaller buffers for multi-view, where up to four streams share the TV's memory. They are kept full, as
+     * one stream's are: a buffer that drains to a few seconds before loading again stalled on servers that send
+     * a segment barely faster than it plays, and it can fall out of a short live window meanwhile.
+     */
+    static DefaultLoadControl multiViewLoadControl() {
+        return new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(MULTI_VIEW_BUFFER_MS, MULTI_VIEW_BUFFER_MS, 1500, 2500).build();
+    }
+
+    static final int MULTI_VIEW_BUFFER_MS = 12_000;
+
+    /**
+     * Buffered before a multi-view pane takes a better level (PaneSelection). HLS counts the buffer without the
+     * segment a switch loads again, so a full 12 s buffer of 10 s segments counts as 2 s: the default 10 s would
+     * never be reached. The measured bandwidth still has to allow the level.
+     */
+    static final int MULTI_VIEW_BETTER_AFTER_MS = 1000;
+
+    /**
+     * Multi-view panes that aren't heard leave their sound undecoded. Muted, each still kept a software
+     * audio decoder and a silent track in the TV's mixer, which with four panes slowed the whole TV.
+     * A chosen pane is heard within a second (MultiViewSoundTest), its picture playing on.
+     */
+    static boolean decodesAudio(boolean heard, boolean multiView) {
+        return heard || !multiView;
+    }
+
+    /** The same parameters with sound on or off; the very same object when nothing changes. */
+    static TrackSelectionParameters withAudio(TrackSelectionParameters p, boolean on) {
+        if (p.disabledTrackTypes.contains(C.TRACK_TYPE_AUDIO) != on) return p;
+        return p.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !on).build();
     }
 
     /** Multi-view has no info to close: its key hints say that BACK leaves it. */

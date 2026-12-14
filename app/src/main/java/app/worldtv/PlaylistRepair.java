@@ -20,8 +20,8 @@ import java.util.ArrayList;
 import java.util.TreeMap;
 
 /**
- * Repairs two common faults in live HLS playlists before ExoPlayer reads them. Both make a stream stutter or
- * jump whenever one program hands over to the next (an EXT-X-DISCONTINUITY):
+ * Repairs common faults in live HLS playlists before ExoPlayer reads them. The first two make a stream stutter
+ * or jump whenever one program hands over to the next (an EXT-X-DISCONTINUITY):
  * <ul>
  * <li>Wall-clock stamps (#EXT-X-PROGRAM-DATE-TIME) that drift from the segment lengths. ExoPlayer places each
  * refreshed playlist by its stamp, so a new program lands seconds off. They are removed, and ExoPlayer
@@ -32,6 +32,9 @@ import java.util.TreeMap;
  * on an old program's mapping, minutes away. The count is kept consistent here, by segment number, which
  * all quality levels of a stream share.</li>
  * </ul>
+ * A third: a live window too short for the usual distance from its newest end (three target durations).
+ * ExoPlayer then plays from the window's oldest segment, which leaves the window before the next refill of a
+ * small multi-view buffer (BehindLiveWindowException). Such playlists get a start in the middle of the window.
  * One instance serves one stream (all of its playlists).
  */
 @androidx.media3.common.util.UnstableApi
@@ -77,8 +80,11 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
     private ParsingLoadable.Parser<HlsPlaylist> wrap(ParsingLoadable.Parser<HlsPlaylist> parser, HlsMultivariantPlaylist master) {
         return (Uri uri, InputStream in) -> {
             byte[] bytes = readAll(in);
-            Repaired r = repairTrack(new String(bytes, StandardCharsets.UTF_8), timeline(master, uri));
+            String original = new String(bytes, StandardCharsets.UTF_8);
+            Repaired r = repairTrack(original, timeline(master, uri));
             if (r == null) return parser.parse(uri, new ByteArrayInputStream(bytes));
+            String text = startInsideWindow(r.text);
+            if (text == original) return parser.parse(uri, new ByteArrayInputStream(bytes));
             if (r.stamp != null) {
                 try {
                     newestEndMs = Util.parseXsDateTime(r.stamp) + Math.round((r.secondsTotal - r.secondsBefore) * 1000);
@@ -86,8 +92,37 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
                     // An unreadable stamp only means the feed's age is unknown.
                 }
             }
-            return parser.parse(uri, new ByteArrayInputStream(r.text.getBytes(StandardCharsets.UTF_8)));
+            return parser.parse(uri, new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
         };
+    }
+
+    static final String START = "#EXT-X-START";
+
+    /**
+     * A live media playlist with a start in the middle of its window, when the window can't hold three target
+     * durations and one segment more and the playlist says nothing of where to start; otherwise the same one.
+     */
+    static String startInsideWindow(String playlist) {
+        if (!playlist.startsWith("#EXTM3U") || playlist.contains("#EXT-X-ENDLIST") || playlist.contains(START)
+                || playlist.contains("#EXT-X-SERVER-CONTROL")) return playlist;
+        double target = 0, window = 0;
+        for (String line : playlist.split("\n")) {
+            String t = line.trim();
+            try {
+                if (t.startsWith("#EXT-X-TARGETDURATION:")) target = Double.parseDouble(t.substring(22).trim());
+                else if (t.startsWith("#EXTINF:")) {
+                    int comma = t.indexOf(',');
+                    window += Double.parseDouble(t.substring(8, comma < 0 ? t.length() : comma).trim());
+                }
+            } catch (NumberFormatException e) {
+                return playlist;
+            }
+        }
+        if (target <= 0 || window <= 0 || 4 * target <= window) return playlist;
+        int eol = playlist.indexOf('\n');
+        String offset = String.format(java.util.Locale.ROOT, "%.3f", -window / 2);
+        return eol < 0 ? playlist : playlist.substring(0, eol + 1) + START + ":TIME-OFFSET=" + offset + "\n"
+                + playlist.substring(eol + 1);
     }
 
     private static byte[] readAll(InputStream in) throws IOException {
@@ -129,6 +164,7 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
         String[] lines = playlist.split("\n", -1);
         long mediaSeq = 0, serverCount = 0;
         int countLine = -1, tags = 0;
+        boolean removedStamp = false;
         String stamp = null;
         double total = 0, before = 0;
         // Segment i (in order) has number mediaSeq + i and comes after tagsBefore[i] discontinuities.
@@ -140,6 +176,7 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
                     stamp = t.substring(STAMP.length() + 1).trim();
                     before = total;
                 }
+                removedStamp = true;
                 lines[i] = null;
             } else if (t.startsWith(DISC_SEQ)) {
                 serverCount = number(t, DISC_SEQ, 0);
@@ -169,9 +206,13 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
                 break;
             }
         }
-        for (int i = 0; i < tagsBefore.size(); i++) counts.put(mediaSeq + i, count + tagsBefore.get(i));
+        // Only the last KEEP + 1 entries survive pruning, even on a long DVR playlist.
+        for (int i = Math.max(0, tagsBefore.size() - KEEP - 1); i < tagsBefore.size(); i++)
+            counts.put(mediaSeq + i, count + tagsBefore.get(i));
         while (!counts.isEmpty() && counts.firstKey() < counts.lastKey() - KEEP) counts.pollFirstEntry();
 
+        // Return the original object so the parser can reuse its UTF-8 bytes.
+        if (!removedStamp && countLine < 0 && count == 0) return new Repaired(playlist, null, before, total);
         StringBuilder out = new StringBuilder(playlist.length() + 40);
         for (int i = 0; i < lines.length; i++) {
             if (lines[i] == null) continue;

@@ -132,6 +132,10 @@ final class Guide {
         long ms = hours * 2 * HALF_HOUR;
         if (ms == aheadMs) return;
         aheadMs = ms;
+        clearSchedules();
+    }
+
+    synchronized void clearSchedules() {
         schedules.clear();
         loadedAt.clear();
     }
@@ -280,7 +284,7 @@ final class Guide {
         }
     }
 
-    private void put(String file, Map<String, Program[]> s, long at, long ahead) {
+    synchronized void put(String file, Map<String, Program[]> s, long at, long ahead) {
         if (ahead != aheadMs) return; // the setting changed meanwhile: it is asked for again
         schedules.put(file, s);
         loadedAt.put(file, at);

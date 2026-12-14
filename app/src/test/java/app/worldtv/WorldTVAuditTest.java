@@ -1286,6 +1286,68 @@ public class WorldTVAuditTest {
     }
 
     @Test
+    public void multiViewLowersQualityOfStreamsListedByRateOnly() {
+        // Pluto TV lists five levels by rate with no sizes, so a size limit let the top one through.
+        java.util.Set<Integer> pluto = heights(640_930, 1_042_180, 1_577_180, 2_294_080, 3_321_280);
+        StreamOptions o = new StreamOptions();
+        o.tune("pluto");
+        assertEquals(Integer.MAX_VALUE, o.rateCap(576, pluto));   // no size seen yet: no limit
+        assertTrue(o.saw(3_321_280, 684, 0));
+        assertFalse(o.saw(3_321_280, 684, 4_000));                // nothing new
+        assertFalse(o.saw(0, 684, 4_000));
+        assertEquals(Integer.MAX_VALUE, o.rateCap(0, pluto));     // one stream: no limit
+        assertEquals(2_294_080, o.rateCap(576, pluto));           // ≈568p
+        assertEquals(1_042_180, o.rateCap(408, pluto));           // ≈383p
+        assertEquals(1_042_180, o.rateCap(320, pluto));           // ≈300p is too low: the next one up
+        assertEquals(3_321_280, o.rateCap(729, pluto));           // all fit
+
+        // Focus view: the main pane is worth every level, the side panes a low one.
+        MultiLayout focus = new MultiLayout();
+        focus.select(0);
+        int main = MultiLayout.videoHeight(focus.rects(1920, 1080, 4)[0], 1920, 4);
+        int side = MultiLayout.videoHeight(focus.rects(1920, 1080, 4)[1], 1920, 4);
+        assertEquals(3_321_280, o.rateCap(main, pluto));
+        assertEquals(408, side, 2);
+        assertEquals(1_042_180, o.rateCap(side, pluto));          // ≈383p
+
+        // Ads come in other sizes at the same rate: a level keeps the size it shows most.
+        assertFalse(o.saw(3_321_280, 1080, 60_000));              // an ad after a minute of 684p
+        assertFalse(o.saw(3_321_280, 240, 75_000));
+        assertFalse(o.saw(3_321_280, 684, 90_000));               // and back
+        assertEquals(2_294_080, o.rateCap(576, pluto));
+        assertEquals(2_294_080, o.rateCap(560, pluto));           // ≈568p
+        assertFalse(o.saw(3_321_280, 720, 100_000));              // a new size that keeps playing
+        assertTrue(o.saw(3_321_280, 684, 400_000));               // takes over after a while
+        assertEquals(1_577_180, o.rateCap(560, pluto));           // 2.29 Mbps now looks like ≈598p
+
+        // A level seen playing counts as it is: one step down when the guess was off, then no going back and forth.
+        o.forgetSizes();
+        assertTrue(o.saw(3_321_280, 684, 0));
+        assertTrue(o.saw(2_294_080, 720, 4_000));
+        assertEquals(1_577_180, o.rateCap(576, pluto));           // ≈597p: close enough to try
+        assertTrue(o.saw(1_577_180, 640, 8_000));                 // taller than guessed
+        assertEquals(1_042_180, o.rateCap(576, pluto));           // ≈520p
+        assertTrue(o.saw(1_042_180, 432, 12_000));
+        assertEquals(1_042_180, o.rateCap(576, pluto));
+        assertFalse(o.saw(1_042_180, 432, 30_000));
+        assertEquals(1_042_180, o.rateCap(576, pluto));
+        assertEquals(640_930, o.rateCap(200, heights(640_930, 3_321_280))); // none fits: the smallest
+
+        o.uncapped = true;                                        // the lower level failed
+        assertEquals(Integer.MAX_VALUE, o.rateCap(576, pluto));
+        o.uncapped = false;
+        o.quality(1_042_180, true);                               // chosen by hand
+        assertEquals(Integer.MAX_VALUE, o.rateCap(576, pluto));
+        o.quality(0, false);
+        assertEquals(Integer.MAX_VALUE, o.rateCap(576, heights(3_321_280))); // nothing to choose from
+        o.forgetSizes();                                          // another of the channel's streams
+        assertEquals(Integer.MAX_VALUE, o.rateCap(576, pluto));
+        o.saw(3_321_280, 684, 0);
+        o.tune("next");
+        assertEquals(Integer.MAX_VALUE, o.rateCap(576, pluto));
+    }
+
+    @Test
     public void pagesMergeIntoTheSortedListInOrder() {
         List<Integer> sorted = new java.util.ArrayList<>(java.util.Arrays.asList(1, 4, 7, 10));
         MainActivity.mergeSorted(sorted, java.util.Arrays.asList(0, 4, 5, 11), Integer::compare);
@@ -1549,6 +1611,63 @@ public class WorldTVAuditTest {
         // Nothing on, or no description: neither line shows.
         assertArrayEquals(new String[]{"", ""}, MainActivity.programLines(null));
         assertArrayEquals(new String[]{"", ""}, MainActivity.programLines(new Guide.Program(0, 1, "News")));
+    }
+
+    @Test
+    public void shortLiveWindowsStartInTheirMiddle() {
+        // 111 TV: three segments (≈29 s) with a 14 s target, so three target durations don't fit.
+        String shortWindow = "#EXTM3U\r\n#EXT-X-VERSION:3\r\n#EXT-X-TARGETDURATION:14\r\n#EXT-X-MEDIA-SEQUENCE:62613\r\n"
+                + "#EXTINF:12.5,\r\na.ts\r\n#EXTINF:8.334,\r\nb.ts\r\n#EXTINF:8.333,\r\nc.ts\r\n";
+        String fixed = PlaylistRepair.startInsideWindow(shortWindow);
+        assertTrue(fixed, fixed.startsWith("#EXTM3U\r\n#EXT-X-START:TIME-OFFSET=-14.584\n#EXT-X-VERSION:3"));
+        assertEquals(fixed.replace("#EXT-X-START:TIME-OFFSET=-14.584\n", ""), shortWindow);
+        assertSame(fixed, PlaylistRepair.startInsideWindow(fixed)); // once is enough
+
+        String longWindow = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n" + "#EXTINF:6.0,\ns.ts\n".repeat(5);
+        assertSame(longWindow, PlaylistRepair.startInsideWindow(longWindow)); // 24 s fit in 30 s
+        assertTrue(PlaylistRepair.startInsideWindow("#EXTM3U\n#EXT-X-TARGETDURATION:6\n" + "#EXTINF:6.0,\ns.ts\n".repeat(3))
+                .contains("TIME-OFFSET=-9.000"));
+        for (String told : new String[]{"#EXT-X-ENDLIST\n", "#EXT-X-START:TIME-OFFSET=-20\n",
+                "#EXT-X-SERVER-CONTROL:HOLD-BACK=20\n"}) {
+            String pl = shortWindow + told;
+            assertSame(told, pl, PlaylistRepair.startInsideWindow(pl));
+        }
+        String master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n";
+        assertSame(master, PlaylistRepair.startInsideWindow(master));
+        String broken = "#EXTM3U\n#EXT-X-TARGETDURATION:x\n#EXTINF:6.0,\ns.ts\n";
+        assertSame(broken, PlaylistRepair.startInsideWindow(broken));
+    }
+
+    @Test
+    public void paneSelectionKeepsToThePaneWithoutResettingThePlayer() {
+        androidx.media3.common.Format p720 = new androidx.media3.common.Format.Builder().setHeight(720).setAverageBitrate(3_000_000).build();
+        androidx.media3.common.Format rateOnly = new androidx.media3.common.Format.Builder().setAverageBitrate(3_321_280).build();
+        androidx.media3.common.Format unknown = new androidx.media3.common.Format.Builder().build();
+        assertTrue(PaneSelection.fits(p720, 0, Integer.MAX_VALUE));        // one stream: anything
+        assertFalse(PaneSelection.fits(p720, 576, Integer.MAX_VALUE));
+        assertTrue(PaneSelection.fits(p720, 720, Integer.MAX_VALUE));
+        assertTrue(PaneSelection.fits(rateOnly, 576, Integer.MAX_VALUE)); // no size to judge by
+        assertFalse(PaneSelection.fits(rateOnly, 576, 2_294_080));          // so by rate
+        assertTrue(PaneSelection.fits(rateOnly, 576, 3_321_280));
+        assertTrue(PaneSelection.fits(unknown, 576, 2_294_080));
+    }
+
+    @Test
+    public void multiViewDecodesSoundOnlyForTheHeardPane() {
+        assertTrue(MainActivity.decodesAudio(true, true));
+        assertFalse(MainActivity.decodesAudio(false, true)); // muted panes leave their sound undecoded
+        assertTrue(MainActivity.decodesAudio(false, false)); // one stream keeps its sound ready, even muted in preview
+        assertTrue(MainActivity.decodesAudio(true, false));
+
+        androidx.media3.common.TrackSelectionParameters start = new androidx.media3.common.TrackSelectionParameters.Builder()
+                .setMaxVideoSize(Integer.MAX_VALUE, 576).setMaxVideoBitrate(2_000_000).build();
+        assertSame(start, MainActivity.withAudio(start, true)); // nothing to change: no new selection
+        androidx.media3.common.TrackSelectionParameters off = MainActivity.withAudio(start, false);
+        assertTrue(off.disabledTrackTypes.contains(androidx.media3.common.C.TRACK_TYPE_AUDIO));
+        assertEquals(576, off.maxVideoHeight); // the pane's quality limits stay
+        assertEquals(2_000_000, off.maxVideoBitrate);
+        assertSame(off, MainActivity.withAudio(off, false));
+        assertEquals(start, MainActivity.withAudio(off, true));
     }
 
     @Test
@@ -2001,5 +2120,57 @@ public class WorldTVAuditTest {
         assertEquals(8, output.remaining());
         for (int i = 2; i < 10; i++) assertEquals(input.get(i), output.get());
         assertEquals(0, l.gainDb(), 0);
+    }
+
+    @Test
+    public void genreTotalsMatchIndividualFiltersAfterSearch() {
+        Channel mix = new Channel(true, "1", "Café mix");
+        mix.genreMask = RadioGenres.classify("jazz,rock,news");
+        Channel other = new Channel(true, "2", "Cafe unknown");
+        Channel excluded = new Channel(true, "3", "Rock");
+        excluded.genreMask = RadioGenres.classify("rock");
+        List<Channel> stations = java.util.Arrays.asList(mix, other, excluded);
+        RadioBrowse.Query q = new RadioBrowse.Query("CA", "jazz", "cafe", "any");
+        List<Channel> all = q.withGenre(null).filter(stations);
+        assertEquals(2, all.size());
+        int[] counts = RadioGenres.count(all);
+        for (int i = 0; i < counts.length; i++) {
+            assertEquals(q.withGenre(RadioGenres.RADIO_GENRES[i][0]).filter(stations).size(), counts[i]);
+        }
+    }
+
+    @Test
+    public void trimmedGuideCanLoadAgain() {
+        Guide guide = new Guide(null, ignored -> {});
+        Guide.Ref ref = new Guide.Ref("", "file", "one");
+        long now = System.currentTimeMillis();
+        Guide.Program[] programs = {new Guide.Program(now, now + 60000, "Demo")};
+        try {
+            guide.put(ref.file, Collections.singletonMap(ref.id, programs), now, guide.aheadMs());
+            assertTrue(guide.confirmed(ref, now));
+            guide.clearSchedules();
+            assertFalse(guide.confirmed(ref, now));
+            assertTrue(guide.needsCheck(ref, now));
+            guide.put(ref.file, Collections.singletonMap(ref.id, programs), now, guide.aheadMs());
+            assertSame(programs, guide.programs(ref, () -> fail()));
+        } finally {
+            guide.shutdown();
+        }
+    }
+
+    @Test
+    public void longPlaylistReusesOriginalAndKeepsContinuityAtTail() {
+        StringBuilder b = new StringBuilder("#EXTM3U\n");
+        for (int i = 0; i < 2000; i++) {
+            if (i == 4) b.append("#EXT-X-DISCONTINUITY\n");
+            b.append("#EXTINF:6,\n").append(i).append(".ts\n");
+        }
+        String original = b.toString();
+        java.util.TreeMap<Long, Long> counts = new java.util.TreeMap<>();
+        assertSame(original, PlaylistRepair.repair(original, counts).text);
+        assertEquals(PlaylistRepair.KEEP + 1, counts.size());
+        assertEquals(1999L - PlaylistRepair.KEEP, counts.firstKey().longValue());
+        String next = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1999\n#EXTINF:6,\n1999.ts\n";
+        assertTrue(PlaylistRepair.repair(next, counts).text.contains("#EXT-X-DISCONTINUITY-SEQUENCE:1"));
     }
 }
