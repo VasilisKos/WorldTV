@@ -85,7 +85,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **📁 Groups:** sort channels and stations into your own lists.
 - **🕘 Recent:** the last channels and stations you played.
 - **🎲 Random:** plays something from the list you're looking at.
-- **➕ My channels / My stations:** add stream links or import whole `.m3u` playlists.
+- **➕ My channels / My stations:** add stream links or import `.m3u` and `.pls` playlists (up to 2,000 entries each).
 - **Sorting:** most popular, most played by you, or A–Z.
 
 ### Made for a remote
@@ -103,7 +103,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 
 ## Install
 
-One APK works on Google TV, Android TV and Amazon Fire TV. Every push to `main` builds it with GitHub Actions and publishes it under **Releases** as the version set in `app/build.gradle` (for example `v1.2.3`). The newest three versions are kept. The latest is always at the same link:
+One APK works on Google TV, Android TV and Amazon Fire TV, with Android 7 (Fire OS 6) or newer. Pushes to `main` build it with GitHub Actions and publish it under **Releases** as the version set in `app/build.gradle` (for example `v1.2.3`). The newest three versions are kept. The latest is always at the same link:
 
 ```
 https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV.apk
@@ -158,55 +158,22 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties   # path to your Android SDK
 
 Or open the folder in Android Studio and choose **Build → Build APK(s)**.
 
-To sign with your own release key, create `~/.config/worldtv-signing/keystore.properties` (see **Notes** below). If you fork this repository, add your own key as the two repository secrets so GitHub Actions can publish releases, and point `UPDATE_API` in `MainActivity.java` at your repository.
-
-## Project layout
-
-```
-app/src/main/java/app/worldtv/
-  MainActivity.java     guide UI, playback, remote handling, search & browse, settings, stats page, updates
-  Guide.java, GuideTimeline.java
-                        program guide: where each stream's listings are, loading them, the time line
-  GlobeView.java        3D globe (orthographic projection drawn on a Canvas)
-  I18n.java             menu languages: European translations, translated country names, search aliases
-  I18nAsia.java         Chinese, Japanese, Korean, Hindi, Vietnamese, Thai and Indonesian translations
-  TvRepository.java     iptv-org channel list: download, cache, group by country/category
-  RadioRepository.java  radio-browser.info client, paged loading
-  ChannelGroups.java, Recents.java, Customs.java, Stats.java
-                        groups, recently played, your own channels (and playlist import), watch time
-  SettingsModel.java    the settings as the companion website shows them, from the app's own definition
-  BackupServer.java, CompanionPage.java, BackupRestore.java, TvSync.java
-                        companion website, backups, sync between TVs
-  Diagnostics.java      playback log, crash reports and device information for export
-  StreamHealth.java     stream health readings and corner placement
-  StallWatch.java       when to keep waiting, reload or give up on a stream that buffers or freezes
-  WholePictures.java    joins pictures some broadcasts send in two parts, which froze MediaTek TVs
-  BusyNote.java         the pop-up that says what is being updated
-  ArrowText.java, KeyHints.java
-                        lines ▲ ▼ ◀ ▶ up with the text around them, draws the remote's keys in hints
-  PlaylistRepair.java   fixes live playlists' clock stamps and program numbering
-  StreamOptions.java, SplitOutline.java, MultiLayout.java
-                        per-stream captions and quality, the multi-view outline and layouts
-  Channel.java, Group.java, Http.java, ImageLoader.java, Util.java
-app/src/main/assets/countries.json   simplified country borders for the globe
-docs/screenshots/                    images used in this README
-.github/workflows/build.yml          builds the APK, publishes a release, keeps the newest three
-```
+To sign with your own release key, create `~/.config/worldtv-signing/keystore.properties` (see **Notes** below). If you fork this repository, add your own key (with the alias `worldtv`) as the two repository secrets so GitHub Actions can publish releases, and point `UPDATE_API` and `UPDATE_PAGE` in `MainActivity.java` at your repository.
 
 ## Notes
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
 - **Versions:** each release raises `versionName` (by one small step, or a larger one for a big update) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
-- **Privacy** — WorldTV stores settings, groups, Recent, stats and your channels on the TV. It connects to channel directories, logo and stream providers, and GitHub for updates. WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info. Radio searches go to radio-browser.info. While WorldTV is open, anyone on your home network can use the companion website without a PIN, including viewing stats and Recent, changing settings and downloading backups. TV-to-TV sync requires approval on the other TV.
-- **Country names** follow the data sources, which use current official names (for example Turkiye and Czechia). Search also accepts the familiar names ("turkey", "czech republic").
+- **Privacy** — WorldTV stores settings, groups, Recent, stats, your channels and diagnostics on the TV. It connects to channel directories, logo and stream providers, and GitHub for updates. WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info. Radio searches go to radio-browser.info. While WorldTV is open, anyone on your home network can use the companion website without a PIN, including viewing stats and Recent, changing settings and downloading backups. TV-to-TV sync requires approval on the other TV.
+- **Country names** in English follow the data sources (for example Turkiye). Search also accepts other familiar names ("turkey", "czechia", "holland").
 - **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java) and [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java); corrections are welcome.
-- **Lists** are cached and downloaded again once a week by default (Settings → **Refresh lists**). **Refresh lists now** in Settings, or **Refresh** at the bottom of the menu, fetches them straight away.
+- **Lists** are cached and downloaded again once a week by default (**Settings → Sync & data → Refresh lists**). **Refresh lists now**, in the same place, fetches them straight away. So does **Refresh channel list** or **Refresh stations** at the bottom of the menu, for the mode you're in.
 
 ## Credits
 
 - TV channels: [iptv-org/iptv](https://github.com/iptv-org/iptv) and the [iptv-org API](https://github.com/iptv-org/api)
 - Radio stations: [radio-browser.info](https://www.radio-browser.info)
-- Program guide: [i.mjh.nz](https://github.com/matthuisman/i.mjh.nz) and [epg.kanya.io](https://epg.kanya.io), found through the iptv-org API
+- Program guide: [i.mjh.nz](https://github.com/matthuisman/i.mjh.nz) and epg.kanya.io, found through the iptv-org API
 - Country borders: [Natural Earth](https://www.naturalearthdata.com) 1:50m admin-0 countries (public domain), simplified for the globe
 - Country names in other languages: Android's built-in locale data (CLDR)
 - Playback: [AndroidX Media3 / ExoPlayer](https://developer.android.com/media/media3)
