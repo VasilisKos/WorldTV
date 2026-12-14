@@ -71,6 +71,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **Closed Captions** lets you change text size and placement while watching or in Settings.
 - **Quality and audio track** can be changed while watching when the stream offers a choice.
 - **Automatic quality** adapts to the connection and steps down after buffering when possible. Choose a resolution or bitrate under Quality to set it manually.
+- **Even volume** (optional): loud and quiet channels and stations play at about the same volume.
 - **Sleep timer:** stops playback after 15 to 90 minutes.
 - **Stream health:** optional resolution, bitrate, buffer and other readings in a corner you choose, while watching or in Settings.
 - **Opens where you left off,** or always in TV or Radio.
@@ -218,6 +219,7 @@ Open **⚙ Settings** near the top of the left menu (hold ▲ in the menu, then 
 | Clear failed streams (brings the hidden ones back) | Press OK twice | |
 | **Playback** | | |
 | Sound in the preview | On, Off (sound only in full screen) | On |
+| Even volume | On, Off (evens out loud and quiet channels and stations) | Off |
 | Sleep timer | Off, 15, 30, 45, 60, 90 minutes | Off |
 | Channel info in full screen (longer when it shows a program description, up to 30 seconds, so there's time to read it) | 3, 5, 10 seconds | 5 seconds |
 | Skip broken channels while surfing | On, Off | On |

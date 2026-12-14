@@ -489,6 +489,8 @@ final class I18n {
         m("Hide region-locked TV channels", "Ocultar canales bloqueados por región", "Masquer les chaînes bloquées par région", "Regional gesperrte Sender ausblenden", "Ocultar canais bloqueados por região", "Nascondi i canali bloccati per zona");
         m("Channels marked as working only in some countries", "Canales que solo funcionan en algunos países", "Chaînes qui ne fonctionnent que dans certains pays", "Sender, die nur in manchen Ländern funktionieren", "Canais que só funcionam em alguns países", "Canali che funzionano solo in alcuni paesi");
         m("Playback", "Reproducción", "Lecture", "Wiedergabe", "Reprodução", "Riproduzione");
+        m("Even volume", "Volumen uniforme", "Volume égalisé", "Gleichmäßige Lautstärke", "Volume uniforme", "Volume uniforme");
+        m("Evens out loud and quiet channels and stations", "Iguala los canales y emisoras más fuertes y más bajos", "Égalise les chaînes et stations fortes et faibles", "Gleicht laute und leise Sender an", "Iguala canais e estações mais altos e mais baixos", "Uniforma canali e stazioni forti e deboli");
         m("Sound in the preview", "Sonido en la vista previa", "Son dans l'aperçu", "Ton in der Vorschau", "Som na prévia", "Audio nell'anteprima");
         m("Turn off to hear sound only in full screen", "Desactívalo para oír sonido solo en pantalla completa", "Désactivez pour n'avoir le son qu'en plein écran", "Aus: Ton nur im Vollbild", "Desligue para ouvir o som só em tela cheia", "Disattiva per sentire l'audio solo a schermo intero");
         m("Give up on a stream after", "Abandonar una fuente tras", "Abandonner un flux après", "Stream aufgeben nach", "Desistir de uma transmissão após", "Abbandona un flusso dopo");

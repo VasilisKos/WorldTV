@@ -1806,4 +1806,60 @@ public class WorldTVAuditTest {
         assertEquals("7 123 A.us@SD ", sd.toString());
         assertEquals("C.us@SD", index.get("C.us").get(0).id); // kanya when there is nothing else
     }
+    /** Plays {@code seconds} of a 1 kHz tone at {@code rmsDb} (0 = silence) and returns the last output peak. */
+    private static int playTone(VolumeLeveler l, double rmsDb, double seconds) {
+        int rate = 48000, frames = 1024, peakOut = 0;
+        double amp = rmsDb == 0 ? 0 : Math.sqrt(2) * Math.pow(10, rmsDb / 20) * 32767;
+        for (int n = 0; n < seconds * rate / frames; n++) {
+            java.nio.ByteBuffer in = java.nio.ByteBuffer.allocateDirect(frames * 4).order(java.nio.ByteOrder.nativeOrder());
+            for (int f = 0; f < frames; f++) {
+                short v = (short) Math.round(amp * Math.sin(2 * Math.PI * 1000 * (n * frames + f) / rate));
+                in.putShort(v).putShort(v);
+            }
+            in.flip();
+            l.queueInput(in);
+            java.nio.ByteBuffer out = l.getOutput();
+            peakOut = 0;
+            while (out.hasRemaining()) peakOut = Math.max(peakOut, Math.abs(out.getShort()));
+        }
+        return peakOut;
+    }
+
+    private static VolumeLeveler leveler() throws Exception {
+        VolumeLeveler l = new VolumeLeveler();
+        l.configure(new androidx.media3.common.audio.AudioProcessor.AudioFormat(48000, 2, androidx.media3.common.C.ENCODING_PCM_16BIT));
+        l.flush();
+        return l;
+    }
+
+    @Test
+    public void evenVolumeBringsQuietAndLoudChannelsTogether() throws Exception {
+        VolumeLeveler.enabled = true;
+        VolumeLeveler quiet = leveler();
+        playTone(quiet, -29, 12);
+        assertEquals(6, quiet.gainDb(), 0.5); // -29 brought up to the -23 target
+        VolumeLeveler loud = leveler();
+        playTone(loud, -10, 12);
+        assertEquals(-13, loud.gainDb(), 0.5);
+        VolumeLeveler whisper = leveler();
+        playTone(whisper, -40, 15);
+        assertEquals(VolumeLeveler.MAX_BOOST_DB, whisper.gainDb(), 0.1); // turned up only so far
+        // A pause doesn't turn the sound up.
+        double before = quiet.gainDb();
+        playTone(quiet, 0, 10);
+        assertEquals(before, quiet.gainDb(), 0.01);
+        // A quiet channel with full-scale peaks isn't turned up into clipping.
+        VolumeLeveler peaks = leveler();
+        playTone(peaks, -29, 6);
+        int peak = playTone(peaks, -4, 0.05); // peaks at 0.89 of full scale; turned up 6 dB they would clip
+        assertTrue("peak " + peak, peak <= 29300);
+        // Off: back to the sound as sent.
+        VolumeLeveler.enabled = false;
+        try {
+            playTone(loud, -10, 5);
+            assertEquals(0, loud.gainDb(), 0.01);
+        } finally {
+            VolumeLeveler.enabled = false; // the default
+        }
+    }
 }

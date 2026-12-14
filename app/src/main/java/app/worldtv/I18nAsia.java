@@ -294,6 +294,8 @@ final class I18nAsia {
         a("Hide region-locked TV channels", "隐藏有地区限制的电视频道", "地域制限のあるチャンネルを隠す", "지역 제한 TV 채널 숨기기", "क्षेत्र-प्रतिबंधित टीवी चैनल छिपाएं", "Ẩn kênh TV giới hạn khu vực", "ซ่อนช่องทีวีที่จำกัดภูมิภาค", "Sembunyikan saluran TV yang terkunci wilayah");
         a("Channels marked as working only in some countries", "仅在部分国家/地区可播放的频道", "一部の国でのみ視聴できるチャンネル", "일부 국가에서만 볼 수 있는 채널", "ऐसे चैनल जो कुछ ही देशों में चलते हैं", "Kênh chỉ xem được ở một số quốc gia", "ช่องที่ดูได้เฉพาะบางประเทศ", "Saluran yang hanya berfungsi di beberapa negara");
         a("Playback", "播放", "再生", "재생", "प्लेबैक", "Phát", "การเล่น", "Pemutaran");
+        a("Even volume", "音量均衡", "音量の均一化", "균일한 음량", "एक समान आवाज़", "Âm lượng đồng đều", "ระดับเสียงสม่ำเสมอ", "Volume merata");
+        a("Evens out loud and quiet channels and stations", "让各频道和电台的音量保持一致", "チャンネルや局ごとの音量差をそろえます", "채널과 방송국 사이의 음량 차이를 맞춥니다", "चैनलों और स्टेशनों की तेज़ और धीमी आवाज़ बराबर करता है", "Cân bằng kênh và đài to hay nhỏ tiếng", "ปรับช่องและสถานีที่เสียงดังหรือเบาให้เท่ากัน", "Menyamakan saluran dan stasiun yang keras atau pelan");
         a("Sound in the preview", "预览时播放声音", "プレビューの音声", "미리보기 소리", "प्रीव्यू में आवाज़", "Âm thanh khi xem trước", "เสียงในตัวอย่าง", "Suara di pratinjau");
         a("Turn off to hear sound only in full screen", "关闭后只在全屏时播放声音", "オフにすると全画面のときだけ音が出ます", "끄면 전체 화면에서만 소리가 납니다", "बंद करने पर आवाज़ सिर्फ़ फ़ुल स्क्रीन में आएगी", "Tắt để chỉ nghe âm thanh khi toàn màn hình", "ปิดเพื่อให้มีเสียงเฉพาะตอนเต็มจอ", "Matikan agar suara hanya ada di layar penuh");
         a("Give up on a stream after", "多久后放弃当前源", "ストリームをあきらめるまで", "스트림 대기 시간", "कितनी देर बाद स्ट्रीम छोड़ें", "Bỏ qua nguồn sau", "เลิกรอสตรีมหลังจาก", "Lewati stream setelah");

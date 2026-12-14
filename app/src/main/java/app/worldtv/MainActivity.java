@@ -1005,6 +1005,11 @@ public class MainActivity extends Activity {
 
     private static final String[] ON_OFF = {"on", "off"};
 
+    /** Even volume: every player's leveler follows the setting at once, easing to or from as sent. */
+    private void applyEvenVolume() {
+        VolumeLeveler.enabled = on("evenVolume", false);
+    }
+
     private void buildSettings() {
         settingsOverlay = new FrameLayout(this);
         settingsOverlay.setBackgroundColor(BG);
@@ -1092,6 +1097,8 @@ public class MainActivity extends Activity {
         subheader("Watching");
         choice("previewSound", "Sound in the preview", "Turn off to hear sound only in full screen",
                 ON_OFF, new String[]{"On", "Off"}, "on", this::applyVolume);
+        choice("evenVolume", "Even volume", "Evens out loud and quiet channels and stations",
+                ON_OFF, new String[]{"On", "Off"}, "off", this::applyEvenVolume);
         final View[] sleepRow = {null};
         action("Sleep timer", () -> I18n.t("Automatically stop playback after a set time"),
                 this::sleepTimerValueLabel, () -> showSleepTimerList(sleepRow[0]), () -> { })
@@ -7610,11 +7617,17 @@ public class MainActivity extends Activity {
             armStall();
         }
 
+        /** The player's Even volume, for Stream health. */
+        private VolumeLeveler leveler;
+
         private void ensurePlayer() {
             if (player != null && smallBuffer == multiView()) return;
             dropPlayer();
             smallBuffer = multiView();
-            ExoPlayer.Builder b = new ExoPlayer.Builder(MainActivity.this, new WholePictures(MainActivity.this)).setAudioAttributes(AUDIO, false).setHandleAudioBecomingNoisy(true);
+            applyEvenVolume();
+            WholePictures renderers = new WholePictures(MainActivity.this);
+            leveler = renderers.leveler;
+            ExoPlayer.Builder b = new ExoPlayer.Builder(MainActivity.this, renderers).setAudioAttributes(AUDIO, false).setHandleAudioBecomingNoisy(true);
             if (smallBuffer) {
                 b.setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(2500, 12000, 1500, 2500).build());
             }
@@ -8176,6 +8189,9 @@ public class MainActivity extends Activity {
                 if (a != null && !compact) {
                     healthRow(b, "Audio", StreamHealth.audio(StreamHealth.codec(a.codecs, a.sampleMimeType),
                             a.sampleRate, a.channelCount, a.bitrate));
+                    if (VolumeLeveler.enabled && leveler != null) {
+                        healthRow(b, "Even volume", String.format(Locale.ROOT, "%+.1f dB", leveler.gainDb()));
+                    }
                 }
                 if (p.getPlaybackState() != Player.STATE_IDLE) {
                     healthRow(b, "Buffer", StreamHealth.seconds(p.getTotalBufferedDuration() / 1000.0));
