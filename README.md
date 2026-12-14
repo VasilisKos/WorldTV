@@ -75,7 +75,8 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 
 ### Finding things
 - **🔍 Search & browse:** by name, country, category and broadcast language, in any combination.
-- **📅 Guide (TV):** what's on now and next along a time line, for channels with a published program guide (most are in the United States).
+- **📅 Guide (TV)** shows what’s on now and next, with program descriptions when available.
+- **Guide filters** show only channels with current or upcoming listings. Counts update as schedules load.
 - **🌍 Globe:** hop from country to country on a 3D globe, with the same filters.
 - **📁 Groups:** sort channels and stations into your own lists.
 - **🕘 Recent:** the last channels and stations you played.
@@ -85,6 +86,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 
 ### Made for a remote
 - **Key hints** on screen show what each button does where you are.
+- **Update progress:** a small pop-up shows while the channel list, stations, guide or app is updating, never over full-screen video.
 - **Nothing changes by accident:** moving only highlights; OK chooses.
 - **More room for the list:** the menu folds away while you browse.
 
@@ -265,6 +267,7 @@ app/src/main/java/app/worldtv/
   StreamHealth.java     stream health readings and corner placement
   StallWatch.java       when to keep waiting, reload or give up on a stream that buffers or freezes
   WholePictures.java    joins pictures some broadcasts send in two parts, which froze MediaTek TVs
+  BusyNote.java         the pop-up that says what is being updated
   ArrowText.java, KeyHints.java
                         lines ▲ ▼ ◀ ▶ up with the text around them, draws the remote's keys in hints
   PlaylistRepair.java   fixes live playlists' clock stamps and program numbering

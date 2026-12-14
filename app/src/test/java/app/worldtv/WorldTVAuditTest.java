@@ -1552,12 +1552,14 @@ public class WorldTVAuditTest {
         String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><tv>"
                 + "<channel id=\"a\"><display-name>A</display-name></channel>"
                 + "<programme start=\"20261213220000 +0000\" stop=\"20261213230000 +0000\" channel=\"a\"><title lang=\"en\">Old &amp; gone</title></programme>"
-                + "<programme start=\"20261214000000 +0000\" stop=\"20261214010000 +0000\" channel=\"a\"><title>Later</title><desc>skip</desc></programme>"
+                + "<programme start=\"20261214000000 +0000\" stop=\"20261214010000 +0000\" channel=\"a\"><title>Later</title><desc> </desc><desc> Plans &amp; places </desc><desc>Other</desc></programme>"
                 + "<programme start=\"20261213230000 +0000\" stop=\"20261214000000 +0000\" channel=\"a\"><title>Now &amp; then</title><title>Second title</title></programme>"
                 + "<programme start=\"20261213233000 +0000\" stop=\"20261214003000 +0000\" channel=\"a\"><title>Overlapping</title></programme>"
                 + "<programme start=\"20261213230000 +0000\" stop=\"20261214000000 +0000\" channel=\"b\"><title>Not wanted</title></programme>"
                 + "<programme start=\"20261213230000 +0000\" stop=\"20261214000000 +0000\" channel=\"c\"><title> </title></programme>"
-                + "<programme start=\"20261213230000 +0000\" stop=\"20261214000000 +0000\" channel=\"newprefix-abc\"><title>Plex</title></programme>"
+                + "<programme start=\"20261213230000 +0000\" stop=\"20261214000000 +0000\" channel=\"c\"><title>No guide information available at this time.</title></programme>"
+                + "<programme start=\"20261213230000 +0000\" stop=\"20261214000000 +0000\" channel=\"a\"><title>No guide information available at this time</title></programme>"
+                + "<programme start=\"20261213230000 +0000\" stop=\"20261214000000 +0000\" channel=\"newprefix-abc\"><desc>" + new String(new char[600]).replace('\0', 'x') + "</desc><title>Plex</title></programme>"
                 + "</tv>";
         long t = 1797202800000L + 20 * 60_000L; // 23:20
         Map<String, Guide.Program[]> s = Guide.parseXmltv(new java.io.ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)),
@@ -1574,6 +1576,8 @@ public class WorldTVAuditTest {
         assertEquals(1 / 3f, Guide.now(a, t).progress(t), 0.001);
         assertNull(Guide.now(a, a[1].stop));
         assertNull(Guide.next(a, a[1].stop));
+        assertNull(Guide.next(null, t));
+        assertEquals("Later", Guide.next(a, a[0].start).title);
         assertEquals("Now & then", Guide.next(a, a[0].start - 1).title); // nothing on yet: the first one
         assertNull(Guide.now(null, t));
 
@@ -1581,6 +1585,11 @@ public class WorldTVAuditTest {
         Guide.writeSchedule(s, f, "https://example.org/x.xml.gz", 24);
         Map<String, Guide.Program[]> back = Guide.readSchedule(f, "https://example.org/x.xml.gz", 12);
         assertEquals("Later", back.get("a")[1].title);
+        assertEquals(512, back.get("oldprefix-abc")[0].description.length());
+        assertTrue(back.get("oldprefix-abc")[0].description.endsWith("…"));
+        assertEquals("Plans & places", a[1].description);
+        assertEquals("", a[0].description);
+        assertEquals(a[1].description, back.get("a")[1].description);
         assertEquals(a[0].stop, back.get("a")[0].stop);
         try {
             Guide.readSchedule(f, "https://example.org/other.xml", 24);
@@ -1592,6 +1601,17 @@ public class WorldTVAuditTest {
             fail("kept for a shorter time than asked for now");
         } catch (IOException expected) {
         }
+    }
+
+    @Test
+    public void guideCountsOnlyVerifiedListings() {
+        Guide.Program[] p = {new Guide.Program(10, 20, "News"), new Guide.Program(30, 40, "Sports")};
+        assertFalse(Guide.hasListings(null, 10));
+        assertFalse(Guide.hasListings(new Guide.Program[0], 10));
+        assertTrue(Guide.hasListings(p, 15));
+        assertTrue(Guide.hasListings(p, 25));
+        assertFalse(Guide.hasListings(p, 40));
+        assertFalse(Guide.hasListings(p, 100));
     }
 
     @Test
@@ -1610,6 +1630,9 @@ public class WorldTVAuditTest {
         assertEquals(now, c); // what's on, never the past
         assertEquals(now, Guide.move(p, c, -1, now, end));
         assertEquals(t + h, Guide.move(p, t + 5 * h / 2, -1, now, end)); // from inside the gap
+        assertEquals(t + 3 * h, Guide.move(p, t + 2 * h, 1, now, end));
+        assertEquals(t + 3 * h, Guide.move(p, t + 4 * h, -1, now, end));
+        assertEquals("After a gap", Guide.next(p, t + 2 * h).title);
         // No listings: half an hour at a time
         assertEquals(now + h / 2, Guide.move(null, now, 1, now, end));
         assertEquals(now, Guide.move(new Guide.Program[0], now, -1, now, end));

@@ -39,7 +39,7 @@ import java.util.zip.GZIPInputStream;
  *
  * <p>iptv-org's guides.json says where each stream's guide is published. Only the ready-made XMLTV files are
  * used (i.mjh.nz and the files iptv-org lists as sources); the other guide sites would have to be scraped. A
- * guide file is downloaded only when one of its channels is on screen, read as it arrives, and only the
+ * guide file is checked in the background while the Guide is open, read as it arrives, and only the
  * programs of the next day for the channels WorldTV knows are kept, here and on disk for a few hours.
  */
 final class Guide {
@@ -52,15 +52,22 @@ final class Guide {
     /** A guide file that couldn't be loaded is tried again after this long. */
     private static final long RETRY_MS = 30L * 60 * 1000;
     private static final long MAX_DOWNLOAD = 40L * 1024 * 1024;
-    private static final int CACHE_FORMAT = 3;
+    private static final int CACHE_FORMAT = 5;
+    private static final int MAX_DESCRIPTION = 512;
+    private static final Program[] EMPTY = new Program[0];
     private static final long HALF_HOUR = 30L * 60 * 1000;
 
     /** One program. Times are milliseconds since 1970. */
     static final class Program {
         final long start, stop;
-        final String title;
+        final String title, description;
 
         Program(long start, long stop, String title) {
+            this(start, stop, title, "");
+        }
+
+        Program(long start, long stop, String title, String description) {
+            this.description = description;
             this.start = start;
             this.stop = stop;
             this.title = title;
@@ -97,6 +104,8 @@ final class Guide {
     }
 
     private final File dir;
+    /** Told when a download starts (true) and ends (false), on the guide's thread. */
+    private final java.util.function.Consumer<Boolean> downloading;
     private volatile long aheadMs = DEFAULT_AHEAD_HOURS * 2 * HALF_HOUR;
     /** Channel id → where its streams' guides are; null until read. */
     private volatile Map<String, List<Ref>> index;
@@ -113,8 +122,9 @@ final class Guide {
         return t;
     });
 
-    Guide(File dir) {
+    Guide(File dir, java.util.function.Consumer<Boolean> downloading) {
         this.dir = dir;
+        this.downloading = downloading;
     }
 
     /** How far ahead to keep programs. What was kept for a shorter time is loaded again when it's on screen. */
@@ -159,6 +169,7 @@ final class Guide {
                     }
                 }
                 if (!fresh) {
+                    downloading.accept(true);
                     try {
                         List<Entry> entries = downloadIndex();
                         dropMissing(entries);
@@ -167,6 +178,8 @@ final class Guide {
                     } catch (IOException e) {
                         if (index == null) throw e; // an older index will do
                         Diagnostics.log("The guide index couldn't be refreshed: " + e);
+                    } finally {
+                        downloading.accept(false);
                     }
                 }
                 done.run();
@@ -188,9 +201,9 @@ final class Guide {
         if (stale) request(r.file, loaded);
         if (s != null) {
             Program[] p = s.get(r.id);
-            return p != null ? p : new Program[0];
+            return p != null ? p : EMPTY;
         }
-        return failed(r.file) ? new Program[0] : null;
+        return failed(r.file) ? EMPTY : null;
     }
 
     /** Known not to load lately: its channels show no guide. */
@@ -199,13 +212,19 @@ final class Guide {
         return at != null && System.currentTimeMillis() - at < RETRY_MS;
     }
 
-    /** Known to have nothing for this stream: it can be left out of the Guide. */
-    boolean knownEmpty(Ref r) {
-        if (failed(r.file)) return true;
-        Map<String, Program[]> s = schedules.get(r.file);
-        if (s == null) return false;
-        Program[] p = s.get(r.id);
-        return p == null || p.length == 0 || p[p.length - 1].stop < System.currentTimeMillis();
+    /** Keep usable listings even when a refresh failed. */
+    static boolean hasListings(Program[] p, long now) {
+        return p != null && p.length > 0 && p[p.length - 1].stop > now;
+    }
+
+    boolean confirmed(Ref ref, long now) {
+        Map<String, Program[]> file = schedules.get(ref.file);
+        return file != null && hasListings(file.get(ref.id), now);
+    }
+
+    boolean needsCheck(Ref ref, long now) {
+        Long at = loadedAt.get(ref.file);
+        return (at == null || now - at > KEEP_MS) && !failed(ref.file);
     }
 
     private void request(String file, Runnable loaded) {
@@ -238,12 +257,11 @@ final class Guide {
         Map<String, List<Ref>> i = index;
         if (i != null) for (List<Ref> refs : i.values()) for (Ref r : refs) if (r.file.equals(file)) ids.add(r.id);
         Map<String, Program[]> s;
-        HttpURLConnection c = Http.openHttps(file);
-        try (InputStream raw = new Limited(new BufferedInputStream(c.getInputStream(), 65536), MAX_DOWNLOAD)) {
-            InputStream in = file.endsWith(".gz") ? new GZIPInputStream(raw, 65536) : raw;
-            s = parseXmltv(in, ids, now - 6L * 60 * 60 * 1000, now + ahead);
+        downloading.accept(true);
+        try {
+            s = download(file, ids, now - 6L * 60 * 60 * 1000, now + ahead);
         } finally {
-            c.disconnect();
+            downloading.accept(false);
         }
         try {
             writeSchedule(s, cache, file, ahead);
@@ -251,6 +269,15 @@ final class Guide {
             Diagnostics.log("A program guide couldn't be kept: " + e);
         }
         put(file, s, now, ahead);
+    }
+
+    private static Map<String, Program[]> download(String file, Set<String> ids, long from, long to) throws IOException {
+        HttpURLConnection c = Http.openHttps(file);
+        try (InputStream raw = new Limited(new BufferedInputStream(c.getInputStream(), 65536), MAX_DOWNLOAD)) {
+            return parseXmltv(file.endsWith(".gz") ? new GZIPInputStream(raw, 65536) : raw, ids, from, to);
+        } finally {
+            c.disconnect();
+        }
     }
 
     private void put(String file, Map<String, Program[]> s, long at, long ahead) {
@@ -270,11 +297,8 @@ final class Guide {
 
     /** The first program after the one on at that time (or after that time, if nothing is on), or null. */
     static Program next(Program[] p, long t) {
-        if (p == null) return null;
-        int i = at(p, t);
-        if (i >= 0) return i + 1 < p.length ? p[i + 1] : null;
-        for (Program x : p) if (x.start > t) return x;
-        return null;
+        int i = after(p, t);
+        return p != null && i < p.length ? p[i] : null;
     }
 
     /**
@@ -284,12 +308,10 @@ final class Guide {
     static long move(Program[] p, long cursor, int dir, long now, long end) {
         long to = cursor + dir * HALF_HOUR;
         if (p != null && p.length > 0) {
-            int i = at(p, cursor), next = -1, before = -1;
-            for (int k = 0; k < p.length; k++) {
-                if (p[k].start > cursor && next < 0) next = k;
-                if (p[k].start <= cursor && k != i) before = k;
-            }
-            if (dir > 0 && next < 0) return cursor; // the listings end here
+            int next = after(p, cursor);
+            if (dir > 0 && next == p.length) return cursor; // the listings end here
+            int before = next - 1;
+            if (before >= 0 && p[before].stop > cursor) before--; // skip the current program
             to = dir > 0 ? p[next].start : before < 0 ? now : p[before].start;
         }
         return dir > 0 ? (to > end ? cursor : to) : Math.max(now, to);
@@ -305,16 +327,18 @@ final class Guide {
     }
 
     private static int at(Program[] p, long t) {
-        if (p == null) return -1;
-        int lo = 0, hi = p.length - 1, found = -1;
-        while (lo <= hi) { // the last program that started by then
+        int i = after(p, t) - 1;
+        return i >= 0 && p[i].stop > t ? i : -1;
+    }
+
+    private static int after(Program[] p, long t) {
+        int lo = 0, hi = p == null ? 0 : p.length;
+        while (lo < hi) {
             int mid = (lo + hi) >>> 1;
-            if (p[mid].start <= t) {
-                found = mid;
-                lo = mid + 1;
-            } else hi = mid - 1;
+            if (p[mid].start <= t) lo = mid + 1;
+            else hi = mid;
         }
-        return found >= 0 && p[found].stop > t ? found : -1;
+        return lo;
     }
 
     // ------------------------------------------------------------------ the index
@@ -483,7 +507,9 @@ final class Guide {
             x.setInput(in, null);
             String channel = null, title = null;
             long start = 0, stop = 0;
-            boolean inTitle = false, wanted = false;
+            boolean inTitle = false, inDescription = false, wanted = false;
+            String description = "";
+            StringBuilder summary = new StringBuilder();
             for (int ev = x.getEventType(); ev != XmlPullParser.END_DOCUMENT; ev = x.next()) {
                 if (ev == XmlPullParser.START_TAG) {
                     String tag = x.getName();
@@ -499,22 +525,41 @@ final class Guide {
                         wanted = channel != null && ids.contains(channel) && start > 0 && stop > start
                                 && stop > from && start < to;
                         title = null;
+                        description = "";
+                    } else if (wanted && "desc".equals(tag) && description.isEmpty()) {
+                        inDescription = true;
+                        summary.setLength(0);
                     } else if (wanted && "title".equals(tag) && title == null) {
                         inTitle = true;
                         title = "";
                     }
                 } else if (ev == XmlPullParser.TEXT && inTitle) {
                     title += x.getText();
+                } else if (ev == XmlPullParser.TEXT && inDescription && summary.length() <= MAX_DESCRIPTION) {
+                    String part = x.getText();
+                    summary.append(part, 0, Math.min(part.length(), MAX_DESCRIPTION + 1 - summary.length()));
                 } else if (ev == XmlPullParser.END_TAG) {
                     String tag = x.getName();
-                    if ("title".equals(tag)) inTitle = false;
+                    if ("desc".equals(tag) && inDescription) {
+                        inDescription = false;
+                        if (summary.length() > MAX_DESCRIPTION) {
+                            int cut = MAX_DESCRIPTION - 1;
+                            if (Character.isHighSurrogate(summary.charAt(cut - 1))) cut--;
+                            summary.setLength(cut);
+                            summary.append('…');
+                        }
+                        description = summary.toString().trim();
+                    } else if ("title".equals(tag)) inTitle = false;
                     else if ("programme".equals(tag)) {
-                        if (wanted && title != null && !title.trim().isEmpty()) {
+                        if (wanted && title != null) title = title.trim();
+                        if (wanted && title != null && !title.isEmpty()
+                                && !title.equalsIgnoreCase("No guide information available at this time")
+                                && !title.equalsIgnoreCase("No guide information available at this time.")) {
                             List<Program> l = found.get(channel);
                             if (l == null) found.put(channel, l = new ArrayList<>());
-                            title = title.trim();
                             String same = titles.putIfAbsent(title, title);
-                            l.add(new Program(start, stop, same != null ? same : title));
+                            if (description.equalsIgnoreCase(title)) description = "";
+                            l.add(new Program(start, stop, same != null ? same : title, shared(titles, description)));
                         }
                         wanted = false;
                     }
@@ -567,6 +612,12 @@ final class Guide {
 
     // ------------------------------------------------------------------ kept on disk
 
+    private static String shared(Map<String, String> strings, String value) {
+        if (value.isEmpty()) return "";
+        String existing = strings.putIfAbsent(value, value);
+        return existing == null ? value : existing;
+    }
+
     static void writeSchedule(Map<String, Program[]> s, File f, String file, long ahead) throws IOException {
         File tmp = new File(f.getPath() + ".part");
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 65536))) {
@@ -580,6 +631,7 @@ final class Guide {
                 for (Program p : e.getValue()) {
                     out.writeLong(p.start);
                     out.writeLong(p.stop);
+                    out.writeUTF(p.description);
                     out.writeUTF(p.title.length() > 200 ? p.title.substring(0, 200) : p.title);
                 }
             }
@@ -602,8 +654,8 @@ final class Guide {
                 Program[] p = new Program[in.readInt()];
                 for (int i = 0; i < p.length; i++) {
                     long start = in.readLong(), stop = in.readLong();
-                    String title = in.readUTF(), same = titles.putIfAbsent(title, title);
-                    p[i] = new Program(start, stop, same != null ? same : title);
+                    String description = shared(titles, in.readUTF());
+                    p[i] = new Program(start, stop, shared(titles, in.readUTF()), description);
                 }
                 s.put(id, p);
             }

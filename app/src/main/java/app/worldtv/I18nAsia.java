@@ -309,7 +309,12 @@ final class I18nAsia {
         a("Refresh lists now", "立即刷新列表", "今すぐ一覧を更新", "지금 목록 새로고침", "अभी सूचियाँ रीफ़्रेश करें", "Làm mới danh sách ngay", "รีเฟรชรายการตอนนี้", "Segarkan daftar sekarang");
         a("Download the latest TV channels and radio stations", "下载最新的电视频道和电台", "最新のテレビチャンネルとラジオ局をダウンロード", "최신 TV 채널과 라디오 방송국 다운로드", "नवीनतम टीवी चैनल और रेडियो स्टेशन डाउनलोड करें", "Tải các kênh TV và đài radio mới nhất", "ดาวน์โหลดช่องทีวีและสถานีวิทยุล่าสุด", "Unduh saluran TV dan stasiun radio terbaru");
         a("Refresh", "刷新", "更新", "새로고침", "रीफ़्रेश", "Làm mới", "รีเฟรช", "Segarkan");
-        a("Refreshing the lists…", "正在刷新列表…", "一覧を更新しています…", "목록을 새로고침하는 중…", "सूचियाँ रीफ़्रेश हो रही हैं…", "Đang làm mới danh sách…", "กำลังรีเฟรชรายการ…", "Menyegarkan daftar…");
+        a("Updating the channel list…", "正在更新频道列表…", "チャンネル一覧を更新中…", "채널 목록 업데이트 중…", "चैनल सूची अपडेट हो रही है…", "Đang cập nhật danh sách kênh…", "กำลังอัปเดตรายการช่อง…", "Memperbarui daftar saluran…");
+        a("Updating the stations…", "正在更新电台…", "ラジオ局を更新中…", "방송국 업데이트 중…", "स्टेशन अपडेट हो रहे हैं…", "Đang cập nhật các đài…", "กำลังอัปเดตสถานี…", "Memperbarui stasiun…");
+        a("Updating the guide…", "正在更新节目指南…", "番組表を更新中…", "편성표 업데이트 중…", "गाइड अपडेट हो रही है…", "Đang cập nhật lịch phát sóng…", "กำลังอัปเดตผังรายการ…", "Memperbarui panduan…");
+        a("Checking for updates…", "正在检查更新…", "アップデートを確認中…", "업데이트 확인 중…", "अपडेट जांचे जा रहे हैं…", "Đang kiểm tra bản cập nhật…", "กำลังตรวจหาการอัปเดต…", "Memeriksa pembaruan…");
+        a("Downloading the update…", "正在下载更新…", "アップデートをダウンロード中…", "업데이트 다운로드 중…", "अपडेट डाउनलोड हो रहा है…", "Đang tải bản cập nhật…", "กำลังดาวน์โหลดการอัปเดต…", "Mengunduh pembaruan…");
+        a("Couldn't update the channel list", "无法更新频道列表", "チャンネル一覧を更新できませんでした", "채널 목록을 업데이트할 수 없습니다", "चैनल सूची अपडेट नहीं हो सकी", "Không thể cập nhật danh sách kênh", "อัปเดตรายการช่องไม่ได้", "Tidak dapat memperbarui daftar saluran");
         a("Clear", "清除", "消去", "지우기", "साफ़ करें", "Xóa", "ล้าง", "Hapus");
         a("Press OK again", "再按一次 OK", "もう一度 OK を押してください", "OK를 한 번 더 누르세요", "फिर से OK दबाएं", "Nhấn OK lần nữa", "กด OK อีกครั้ง", "Tekan OK lagi");
         a("TV channels: iptv-org  ·  Radio: radio-browser.info", "电视频道：iptv-org  ·  电台：radio-browser.info", "テレビチャンネル：iptv-org  ·  ラジオ：radio-browser.info", "TV 채널: iptv-org  ·  라디오: radio-browser.info", "टीवी चैनल: iptv-org  ·  रेडियो: radio-browser.info", "Kênh TV: iptv-org  ·  Radio: radio-browser.info", "ช่องทีวี: iptv-org  ·  วิทยุ: radio-browser.info", "Saluran TV: iptv-org  ·  Radio: radio-browser.info");
@@ -328,7 +333,7 @@ final class I18nAsia {
         a("Guide", "节目指南", "番組表", "편성표", "गाइड", "Lịch phát sóng", "ผังรายการ", "Panduan");
         a("Only streams with a published program guide are listed.", "仅列出已发布节目指南的直播流。", "番組表が公開されているストリームだけを表示します。", "편성표가 공개된 스트림만 표시됩니다.", "केवल वे स्ट्रीम दिखाई जाती हैं जिनकी कार्यक्रम गाइड प्रकाशित है।", "Chỉ liệt kê các luồng có lịch phát sóng được công bố.", "แสดงเฉพาะสตรีมที่มีผังรายการเผยแพร่", "Hanya siaran dengan panduan acara yang dipublikasikan yang ditampilkan.");
         a("Loading the guide…", "正在加载节目指南…", "番組表を読み込み中…", "편성표 불러오는 중…", "गाइड लोड हो रही है…", "Đang tải lịch phát sóng…", "กำลังโหลดผังรายการ…", "Memuat panduan…");
-        a("No guide information for this time", "该时段暂无节目信息", "この時間の番組情報はありません", "이 시간의 편성 정보 없음", "इस समय के लिए गाइड की जानकारी नहीं है", "Không có thông tin chương trình cho giờ này", "ไม่มีข้อมูลรายการสำหรับเวลานี้", "Tidak ada info acara untuk jam ini");
+        a("Listings end", "节目表截止", "番組表の最終時刻", "편성표 종료", "कार्यक्रम सूची का अंत", "Lịch phát sóng kết thúc", "สิ้นสุดผังรายการ", "Akhir jadwal");
         a("No channels with a guide right now.", "目前没有带节目指南的频道。", "現在、番組表のあるチャンネルはありません。", "현재 편성표가 있는 채널이 없습니다.", "अभी गाइड वाला कोई चैनल नहीं है।", "Hiện không có kênh nào có lịch phát sóng.", "ขณะนี้ไม่มีช่องที่มีผังรายการ", "Saat ini tidak ada saluran dengan panduan.");
         a("OK again  ·  watch full screen", "再按 OK  ·  全屏观看", "もう一度 OK  ·  全画面で見る", "OK 한 번 더  ·  전체 화면으로 보기", "OK दोबारा  ·  फ़ुल स्क्रीन में देखें", "OK lần nữa  ·  xem toàn màn hình", "กด OK อีกครั้ง  ·  ดูแบบเต็มจอ", "OK lagi  ·  tonton layar penuh");
         a("◀ ▶  ·  earlier or later programs", "◀ ▶  ·  更早或更晚的节目", "◀ ▶  ·  前後の番組", "◀ ▶  ·  이전 또는 다음 프로그램", "◀ ▶  ·  पहले या बाद के कार्यक्रम", "◀ ▶  ·  chương trình trước hoặc sau", "◀ ▶  ·  รายการก่อนหน้าหรือถัดไป", "◀ ▶  ·  acara sebelum atau sesudahnya");

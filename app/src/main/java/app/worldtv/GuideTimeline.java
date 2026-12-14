@@ -112,9 +112,12 @@ final class GuideTimeline extends View {
         }
         drawNow(c);
         if (drawn) {
-            for (Guide.Program p : programs) if (p.stop > from && p.start < from + SPAN) drawWords(c, p);
+            for (Guide.Program p : programs) {
+                if (p.start >= from + SPAN) break;
+                if (p.stop > from) drawWords(c, p);
+            }
         } else {
-            c.drawText(message, 8 * dp, getHeight() / 2f - (small.ascent() + small.descent()) / 2, small);
+            c.drawText(TextUtils.ellipsize(message, small, getWidth() - 16 * dp, TextUtils.TruncateAt.END).toString(), 8 * dp, getHeight() / 2f - (small.ascent() + small.descent()) / 2, small);
         }
         if (!isSelected()) return;
         long start = from, stop = from + SPAN;

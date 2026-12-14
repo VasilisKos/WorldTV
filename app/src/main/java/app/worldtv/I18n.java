@@ -504,7 +504,12 @@ final class I18n {
         m("Refresh lists now", "Actualizar listas ahora", "Actualiser les listes maintenant", "Listen jetzt aktualisieren", "Atualizar listas agora", "Aggiorna gli elenchi ora");
         m("Download the latest TV channels and radio stations", "Descarga los últimos canales de TV y emisoras de radio", "Télécharge les dernières chaînes TV et stations de radio", "Lädt die neuesten TV- und Radiosender", "Baixa os canais de TV e estações de rádio mais recentes", "Scarica gli ultimi canali TV e stazioni radio");
         m("Refresh", "Actualizar", "Actualiser", "Aktualisieren", "Atualizar", "Aggiorna");
-        m("Refreshing the lists…", "Actualizando las listas…", "Actualisation des listes…", "Listen werden aktualisiert…", "Atualizando as listas…", "Aggiornamento degli elenchi…");
+        m("Updating the channel list…", "Actualizando la lista de canales…", "Mise à jour de la liste des chaînes…", "Senderliste wird aktualisiert…", "Atualizando a lista de canais…", "Aggiornamento dell'elenco dei canali…");
+        m("Updating the stations…", "Actualizando las emisoras…", "Mise à jour des stations…", "Sender werden aktualisiert…", "Atualizando as estações…", "Aggiornamento delle stazioni…");
+        m("Updating the guide…", "Actualizando la guía…", "Mise à jour du guide…", "Programm wird aktualisiert…", "Atualizando o guia…", "Aggiornamento della guida…");
+        m("Checking for updates…", "Buscando actualizaciones…", "Recherche de mises à jour…", "Suche nach Updates…", "Procurando atualizações…", "Ricerca di aggiornamenti…");
+        m("Downloading the update…", "Descargando la actualización…", "Téléchargement de la mise à jour…", "Update wird heruntergeladen…", "Baixando a atualização…", "Download dell'aggiornamento…");
+        m("Couldn't update the channel list", "No se pudo actualizar la lista de canales", "Impossible de mettre à jour la liste des chaînes", "Senderliste konnte nicht aktualisiert werden", "Não foi possível atualizar a lista de canais", "Impossibile aggiornare l'elenco dei canali");
         // ---- Stats
         m("Stats", "Estadísticas", "Statistiques", "Statistik", "Estatísticas", "Statistiche");
         m("Time spent watching and listening on this TV  ·  BACK to close", "Tiempo de TV y radio en este televisor  ·  ATRÁS para cerrar", "Temps passé à regarder et écouter sur cette TV  ·  RETOUR pour fermer", "Seh- und Hörzeit auf diesem Fernseher  ·  ZURÜCK zum Schließen", "Tempo assistindo e ouvindo nesta TV  ·  VOLTAR para fechar", "Tempo di visione e ascolto su questa TV  ·  INDIETRO per chiudere");
@@ -607,7 +612,7 @@ final class I18n {
         m("Guide", "Guía", "Guide", "Programm", "Guia", "Guida");
         m("Only streams with a published program guide are listed.", "Solo aparecen las emisiones con una guía de programación publicada.", "Seuls les flux dont le programme est publié sont listés.", "Nur Streams mit veröffentlichtem Programm werden angezeigt.", "Só aparecem as transmissões com um guia de programação publicado.", "Sono elencati solo i flussi con una guida ai programmi pubblicata.");
         m("Loading the guide…", "Cargando la guía…", "Chargement du programme…", "Programm wird geladen…", "Carregando o guia…", "Caricamento della guida…");
-        m("No guide information for this time", "Sin información de la guía para esta hora", "Aucune information de programme pour cette heure", "Keine Programminfos für diese Zeit", "Sem informações do guia para este horário", "Nessuna informazione della guida per quest'ora");
+        m("Listings end", "Fin de la programación", "Fin du programme", "Ende der Programmliste", "Fim da programação", "Fine del palinsesto");
         m("No channels with a guide right now.", "Ahora no hay canales con guía.", "Aucune chaîne avec programme pour le moment.", "Gerade keine Sender mit Programm.", "Nenhum canal com guia no momento.", "Nessun canale con guida al momento.");
         m("OK again  ·  watch full screen", "OK otra vez  ·  ver a pantalla completa", "OK encore  ·  regarder en plein écran", "Nochmal OK  ·  im Vollbild ansehen", "OK de novo  ·  assistir em tela cheia", "OK di nuovo  ·  guarda a schermo intero");
         m("◀ ▶  ·  earlier or later programs", "◀ ▶  ·  programas anteriores o siguientes", "◀ ▶  ·  programmes précédents ou suivants", "◀ ▶  ·  frühere oder spätere Sendungen", "◀ ▶  ·  programas anteriores ou seguintes", "◀ ▶  ·  programmi precedenti o successivi");
