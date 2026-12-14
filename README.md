@@ -103,7 +103,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 
 ## Install
 
-One APK works on Google TV, Android TV and Amazon Fire TV, with Android 7 (Fire OS 6) or newer. Pushes to `main` build it with GitHub Actions and publish it under **Releases** as the version set in `app/build.gradle` (for example `v1.2.3`). The newest three versions are kept. The latest is always at the same link:
+One APK works on Google TV, Android TV and Amazon Fire TV, with Android 7 (Fire OS 6) or newer. The latest version is always at the same link:
 
 ```
 https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV.apk
@@ -163,7 +163,6 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 ## Notes
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
-- **Versions:** each release raises `versionName` (by one small step, or a larger one for a big update) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
 - **Privacy** — WorldTV stores settings, groups, Recent, stats, your channels and diagnostics on the TV. It connects to channel directories, logo and stream providers, and GitHub for updates. WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info. Radio searches go to radio-browser.info. While WorldTV is open, anyone on your home network can use the companion website without a PIN, including viewing stats and Recent, changing settings and downloading backups. TV-to-TV sync requires approval on the other TV.
 - **Country names** in English follow the data sources (for example Turkiye). Search also accepts other familiar names ("turkey", "czechia", "holland").
 - **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java) and [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java); corrections are welcome.

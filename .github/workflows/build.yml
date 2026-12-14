@@ -3,6 +3,10 @@ name: Build WorldTV APK
 on:
   push:
     branches: [main]
+    # Text and screenshots aren't part of the app. A push that changes anything else as well still builds.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
 
 permissions:
