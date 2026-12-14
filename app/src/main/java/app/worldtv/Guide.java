@@ -39,7 +39,7 @@ import java.util.zip.GZIPInputStream;
  *
  * <p>iptv-org's guides.json says where each stream's guide is published. Only the ready-made XMLTV files are
  * used (i.mjh.nz and the files iptv-org lists as sources); the other guide sites would have to be scraped. A
- * guide file is checked in the background while the Guide is open, read as it arrives, and only the
+ * guide file is checked in the background for the Guide and full-screen program information, read as it arrives, and only the
  * programs of the next day for the channels WorldTV knows are kept, here and on disk for a few hours.
  */
 final class Guide {

@@ -41,7 +41,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/captions.jpg" alt="Closed captions in full screen" width="100%"><br><b>Closed captions</b> when a channel includes them</td>
-<td width="50%" valign="top"><img src="docs/screenshots/options.jpg" alt="Full-screen options over a test stream with captions, with stream health shown in a corner" width="100%"><br><b>Full-screen options (<code>Hold OK</code> / <code>Menu</code>):</b> add a stream, change channel, switch stream, groups, captions, quality, stream health and more</td>
+<td width="50%" valign="top"><img src="docs/screenshots/options.jpg" alt="Full-screen options over a test stream with captions, with stream health shown in a corner" width="100%"><br><b>Full-screen options (<code>Hold OK</code> / <code>Menu</code>):</b> add a stream, change channel, quality, captions, switch stream, groups, stream health and more</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/multiview.jpg" alt="Multi-view playing four live TV streams in a 2x2 grid" width="100%"><br><b>Multi-view:</b> watch up to 4 channels at once, steer sound with <code>◀ ▲ ▼ ▶</code></td>
@@ -62,20 +62,22 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 ### Watching and listening
 - **Live TV:** thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv).
 - **Radio:** tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info), with song info when the station sends it.
-- **Live preview:** OK plays a channel beside the list; ▶ opens it in full screen.
+- **Live preview:** Press OK to preview a channel or station. Press OK again or ▶ for full screen.
 - **Channel surfing:** ▲ / ▼ or CH+ / CH− in full screen, skipping broken channels.
 - **Multi-view:** up to 4 channels at once, as a grid or with one large. Sound follows the one you select.
 - **Several streams per channel:** choose which one to play, and switch at any time.
 - **Automatic recovery:** stalled or frozen streams are reloaded, and failed ones are replaced by the channel's next stream.
 - **Hide streams that failed:** leave out what didn't work the last time.
-- **Closed captions, quality and audio track:** chosen while you watch, when the stream offers them.
+- **Closed Captions** lets you change text size and placement while watching or in Settings.
+- **Quality and audio track** can be changed while watching when the stream offers a choice.
+- **Automatic quality** adapts to the connection and steps down after buffering when possible. Choose a resolution or bitrate under Quality to set it manually.
 - **Sleep timer:** stops playback after 15 to 90 minutes.
 - **Stream health:** optional resolution, bitrate, buffer and other readings in a corner.
 - **Opens where you left off,** or always in TV or Radio.
 
 ### Finding things
 - **🔍 Search & browse:** by name, country, category and broadcast language, in any combination.
-- **📅 Guide (TV)** shows what’s on now and next, with program descriptions when available.
+- **📅 Guide (TV)** shows what’s on now and next, with program descriptions when available. Full-screen channel info also shows the current program’s description and stays up long enough to read it.
 - **Guide filters** show only channels with current or upcoming listings. Counts update as schedules load.
 - **🌍 Globe:** hop from country to country on a 3D globe, with the same filters.
 - **📁 Groups:** sort channels and stations into your own lists.
@@ -146,7 +148,7 @@ WorldTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). N
 
 | Where | Button | Action |
 |---|---|---|
-| Channel list | OK on a channel | Play it in the preview |
+| Channel list | OK on a channel or station | Play it in the preview. Press OK again on the same stream for full screen |
 | | ▶ (while something plays) | Full screen |
 | | Hold OK (or Menu / Bookmark) | Add the channel to groups or remove it |
 | | Hold OK in My channels / My stations | Remove the entry |
@@ -156,7 +158,7 @@ WorldTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). N
 | Left menu | ▲ / ▼ | Move the highlight (the list on the right stays as it is) |
 | | OK | Open the highlighted entry and go into its list |
 | | ▶ | Go into the list that's showing |
-| | Hold ▲ | Jump to the TV / Radio switch; the menu highlight moves to its top (Search & browse, Groups, Recent, My channels, Guide, Globe, Stats, Settings…) |
+| | Hold ▲ | Jump to the TV / Radio switch; the menu highlight moves to its top (Search & browse, Guide, Globe, Recent, Groups, My channels, Stats, Settings…) |
 | | BACK | Exit WorldTV |
 | TV / Radio switch | OK on 📺 TV or 📻 Radio | Switch mode |
 | | ▲ / ▼ | Up to 🔍 / 🌍 beside the title, down to the menu |
@@ -186,13 +188,13 @@ WorldTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). N
 | Update pop-up | ◀ / ▶, OK | Pick Install now or Later; BACK is Later |
 | Full screen | ▲ / ▼, CH+ / CH− | Previous / next channel |
 | | OK, ▶ | Show / hide channel info |
-| | Hold OK (or Menu) | Open options (add stream, change channel, switch stream, groups, captions, quality, stream health, previous channel, audio track, sleep timer) |
+| | Hold OK (or Menu) | Open options (add stream, change channel, quality, captions, switch stream, groups, stream health, previous channel, audio track, sleep timer) |
 | | Last channel / ⏮ (on remotes that have them) | Previous channel |
 | | Bookmark (on remotes that have it) | Add the channel to groups or remove it |
 | | ◀ or BACK | Back to the list |
 | Multi-view (2–4 streams) | ◀ ▲ ▼ ▶ | Reveal the active stream, then move sound and focus between streams |
 | | OK | Change the active stream's channel (Search & browse, Groups, Recent, Random) |
-| | Hold OK (or Menu) | Open options for the active stream (add stream, change channel, switch stream, groups, watch this one full screen, remove, layout, captions, quality, stream health) |
+| | Hold OK (or Menu) | Open options for the active stream (add stream, change channel, quality, captions, switch stream, groups, watch this one full screen, remove, layout, stream health) |
 | | CH+ / CH− | Change the channel on the active stream |
 | | BACK | Exit multi-view (keeps the active stream in full screen) |
 | Anywhere | Play/Pause | Stop / resume |
@@ -215,13 +217,15 @@ Open **⚙ Settings** near the top of the left menu (hold ▲ in the menu, then 
 | Clear failed streams (brings the hidden ones back) | Press OK twice | |
 | **Playback** | | |
 | Sound in the preview | On, Off (sound only in full screen) | On |
-| Closed captions | Same as the TV, On, Off | Same as the TV |
 | Sleep timer | Off, 15, 30, 45, 60, 90 minutes | Off |
-| Channel info in full screen | 3, 5, 10 seconds | 5 seconds |
+| Channel info in full screen (longer when it shows a program description, up to 30 seconds, so there's time to read it) | 3, 5, 10 seconds | 5 seconds |
 | Skip broken channels while surfing | On, Off | On |
 | Give up on a stream after (the longest wait while a stream loads; with nothing arriving at all, it can give up sooner) | 10, 15, 25, 40 seconds | 15 seconds |
 | Stream health | Hidden, Shown | Hidden |
 | Stream health position | Top left, Top right, Bottom left, Bottom right | Top right |
+| Closed captions: Show captions | Same as the TV, On, Off | Same as the TV |
+| Closed captions: Size | 50%, 75%, 100%, 125%, 150% | 100% |
+| Closed captions: Placement | Top, Middle, Bottom | Bottom |
 | **Sync & data** | | |
 | Sync with another TV | Press OK: copy your setup to or from another TV on your home network | |
 | Refresh lists (how often the TV and radio lists are downloaded again) | Every 6 or 12 hours, daily, every 3 days, weekly | Weekly |
@@ -283,7 +287,7 @@ docs/screenshots/                    images used in this README
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
 - **Versions:** each release raises `versionName` (by one small step, or a larger one for a big update) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
-- **Privacy** — WorldTV stores settings, groups, Recent, stats and your channels on the TV. It connects to channel directories, logo and stream providers, and GitHub for updates. The Guide downloads program listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io while you use it. Radio searches go to radio-browser.info. While WorldTV is open, anyone on your home network can use the companion website without a PIN, including viewing stats and Recent, changing settings and downloading backups. TV-to-TV sync requires approval on the other TV.
+- **Privacy** — WorldTV stores settings, groups, Recent, stats and your channels on the TV. It connects to channel directories, logo and stream providers, and GitHub for updates. WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info. Radio searches go to radio-browser.info. While WorldTV is open, anyone on your home network can use the companion website without a PIN, including viewing stats and Recent, changing settings and downloading backups. TV-to-TV sync requires approval on the other TV.
 - **Country names** follow the data sources, which use current official names (for example Turkiye and Czechia). Search also accepts the familiar names ("turkey", "czech republic").
 - **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java) and [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java); corrections are welcome.
 - **Lists** are cached and downloaded again once a week by default (Settings → **Refresh lists**). **Refresh lists now** in Settings, or **Refresh** at the bottom of the menu, fetches them straight away.

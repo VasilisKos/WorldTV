@@ -47,26 +47,37 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
     /** Where the stream's own clock puts the end of its newest segment (Unix ms), or C.TIME_UNSET. */
     volatile long newestEndMs = C.TIME_UNSET;
     /** Discontinuity count of each segment number seen so far. */
-    private final TreeMap<Long, Long> counts = new TreeMap<>();
+    private final java.util.Map<String, TreeMap<Long, Long>> counts = new java.util.HashMap<>();
+
+    /** Video variants share segment numbers. Separate audio and subtitle playlists
+     * can use different numbers for the same time, especially across ad breaks. */
+    private static String timeline(HlsMultivariantPlaylist master, Uri uri) {
+        if (master != null) {
+            for (HlsMultivariantPlaylist.Rendition r : master.audios) if (uri.equals(r.url)) return uri.toString();
+            for (HlsMultivariantPlaylist.Rendition r : master.subtitles) if (uri.equals(r.url)) return uri.toString();
+        }
+        return "";
+    }
+
+    synchronized Repaired repairTrack(String playlist, String track) {
+        return repair(playlist, counts.computeIfAbsent(track, ignored -> new TreeMap<>()));
+    }
 
     @Override
     public ParsingLoadable.Parser<HlsPlaylist> createPlaylistParser() {
-        return wrap(base.createPlaylistParser());
+        return wrap(base.createPlaylistParser(), null);
     }
 
     @Override
     public ParsingLoadable.Parser<HlsPlaylist> createPlaylistParser(
             HlsMultivariantPlaylist multivariantPlaylist, HlsMediaPlaylist previousMediaPlaylist) {
-        return wrap(base.createPlaylistParser(multivariantPlaylist, previousMediaPlaylist));
+        return wrap(base.createPlaylistParser(multivariantPlaylist, previousMediaPlaylist), multivariantPlaylist);
     }
 
-    private ParsingLoadable.Parser<HlsPlaylist> wrap(ParsingLoadable.Parser<HlsPlaylist> parser) {
+    private ParsingLoadable.Parser<HlsPlaylist> wrap(ParsingLoadable.Parser<HlsPlaylist> parser, HlsMultivariantPlaylist master) {
         return (Uri uri, InputStream in) -> {
             byte[] bytes = readAll(in);
-            Repaired r;
-            synchronized (counts) {
-                r = repair(new String(bytes, StandardCharsets.UTF_8), counts);
-            }
+            Repaired r = repairTrack(new String(bytes, StandardCharsets.UTF_8), timeline(master, uri));
             if (r == null) return parser.parse(uri, new ByteArrayInputStream(bytes));
             if (r.stamp != null) {
                 try {

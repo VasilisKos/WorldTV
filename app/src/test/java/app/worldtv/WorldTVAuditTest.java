@@ -614,6 +614,9 @@ public class WorldTVAuditTest {
         int guide = -1;
         for (int i = 0; i < tv.size(); i++) if (tv.get(i).type == Group.GUIDE) guide = i;
         assertEquals(Group.GLOBE, tv.get(guide + 1).type);
+        assertEquals(Group.RECENT, tv.get(guide + 2).type);
+        assertEquals(Group.GROUPS, tv.get(guide + 3).type); // owner: Groups right below Recent
+        assertEquals(Group.CUSTOM, tv.get(guide + 4).type);
         tv.remove(guide);
         assertEquals(tv.size(), radio.size());
         for (int i = 0; i < tv.size(); i++) {
@@ -1486,6 +1489,118 @@ public class WorldTVAuditTest {
         assertEquals(12.3, r.secondsTotal, 1e-9);
         // Multivariant playlists are left alone.
         assertNull(PlaylistRepair.repair("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n", new java.util.TreeMap<>()));
+    }
+
+    @Test
+    public void audioAndVideoCanNumberTheSameBreakDifferently() {
+        PlaylistRepair repair = new PlaylistRepair();
+        String first = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-DISCONTINUITY-SEQUENCE:5\n"
+                + "#EXTINF:5,\na.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:5,\nb.ts\n";
+        repair.repairTrack(first, "");
+        repair.repairTrack(first.replace(":100", ":101"), "audio");
+        String later = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:101\n#EXT-X-DISCONTINUITY-SEQUENCE:6\n#EXTINF:5,\nb.ts\n";
+        assertTrue(repair.repairTrack(later, "").text.contains("DISCONTINUITY-SEQUENCE:6"));
+        assertTrue(repair.repairTrack(later.replace(":101", ":102"), "audio").text.contains("DISCONTINUITY-SEQUENCE:6"));
+    }
+
+    @Test
+    public void captionChoicesUseEqualStepsAndKeepOriginalDefaults() {
+        MainActivity.CaptionChoice size = MainActivity.CaptionChoice.SIZE;
+        assertEquals("100", size.def);
+        assertEquals("100%", size.labels[size.index("unknown")]);
+        assertEquals(5, size.values.length);
+        for (int i = 0; i < size.values.length; i++) {
+            assertEquals(50 + 25 * i, Integer.parseInt(size.values[i]));
+            assertEquals(size.values[i] + "%", size.labels[i]);
+        }
+        MainActivity.CaptionChoice placement = MainActivity.CaptionChoice.POSITION;
+        assertEquals("bottom", placement.def);
+        assertEquals("Bottom", placement.labels[placement.index(null)]);
+    }
+
+    @Test
+    public void programDescriptionKeepsInfoUpLongEnoughToRead() {
+        assertEquals(0, MainActivity.readingMs(""));
+        assertEquals(0, MainActivity.readingMs(null));
+        // Title plus a typical two-sentence description: about 20 seconds.
+        String citizenRuth = "Citizen Ruth  ·  In this outrageous satire, Laura Dern is Ruth Stoops, an irresponsible, care-free drug addict "
+                + "pregnant for the fifth time, horrifying everyone around her. Soon, Ruth's at the forefront of a national debate, "
+                + "when all she wants to do is party.";
+        long ms = MainActivity.readingMs(citizenRuth);
+        assertTrue(ms > 15_000 && ms < 25_000);
+        StringBuilder longest = new StringBuilder();
+        while (longest.length() < 512) longest.append("word ");
+        assertEquals(30_000, MainActivity.readingMs(longest));
+    }
+
+    @Test
+    public void captionRepeatedAcrossSegmentsShowsOnce() {
+        // Pluto repeats a cue that crosses into the next subtitle segment, so both are active at once.
+        androidx.media3.common.text.Cue line = new androidx.media3.common.text.Cue.Builder().setText("I'm really constipated.").build();
+        androidx.media3.common.text.Cue again = new androidx.media3.common.text.Cue.Builder().setText("I'm really constipated.").build();
+        androidx.media3.common.text.Cue next = new androidx.media3.common.text.Cue.Builder().setText("You know what?").build();
+        assertEquals("I'm really constipated.", MainActivity.joinCues(java.util.Arrays.asList(line, again)).toString());
+        assertEquals("You know what?\nI'm really constipated.", MainActivity.joinCues(java.util.Arrays.asList(next, line, again)).toString());
+        assertEquals("", MainActivity.joinCues(Collections.emptyList()).toString());
+    }
+
+    @Test
+    public void layoutChangesCannotTriggerCascadingQualityDrops() {
+        StreamOptions first = new StreamOptions(), second = new StreamOptions();
+        first.tracksChanged(1000);
+        assertFalse(first.canAdapt(1100));
+        assertTrue(second.canAdapt(1100));
+        first.tracksChanged(6000);
+        assertFalse(first.canAdapt(14000));
+        assertTrue(first.canAdapt(18000));
+        first.quality(1577180, true);
+        assertFalse(first.canAdapt(25000));
+    }
+
+    @Test
+    public void bitrateRecoveryStaysInItsPaneAndKeepsTheSizeLimit() {
+        StreamOptions[] panes = {new StreamOptions(), new StreamOptions(), new StreamOptions(), new StreamOptions()};
+        panes[1].quality(1577180, true);
+        panes[2].quality(720, false);
+        java.util.Set<Integer> sizes = heights(360, 480, 720, 1080);
+        assertTrue(panes[0].rebuffer(3321280, heights(1577180, 2294080, 3321280)));
+        assertEquals(576, panes[0].cap(576, sizes));
+        assertEquals(0, panes[0].cap(0, sizes));
+        assertEquals(2294080, panes[0].autoLimit);
+        assertTrue(panes[0].releaseRateLimit());
+        assertFalse(panes[0].releaseRateLimit());
+        assertEquals(576, panes[0].cap(576, sizes));
+        assertEquals(1577180, panes[1].bitrate);
+        assertEquals(720, panes[2].height);
+        assertEquals(Integer.MAX_VALUE, panes[3].autoLimit);
+        assertEquals(480, panes[3].cap(480, sizes));
+    }
+
+    @Test
+    public void automaticQualityRecoversAndRespectsManualChoices() {
+        StreamOptions o = new StreamOptions();
+        java.util.Set<Integer> rates = heights(640930, 1042180, 1577180, 2294080, 3321280);
+        assertTrue(o.automatic());
+        assertFalse(o.rebuffer(-1, rates));
+        assertTrue(o.rebuffer(3321280, rates));
+        assertEquals(2294080, o.autoLimit);
+        assertTrue(o.rebuffer(2294080, rates));
+        assertEquals(1577180, o.autoLimit);
+        assertFalse(o.rebuffer(3321280, rates));
+        assertFalse(o.playing(1000, true));
+        assertFalse(o.playing(44000, false));
+        assertFalse(o.playing(50000, true));
+        assertFalse(o.playing(94999, true));
+        assertTrue(o.playing(95000, true));
+        assertEquals(Integer.MAX_VALUE, o.autoLimit);
+        o.quality(2294080, true);
+        assertFalse(o.rebuffer(2294080, rates));
+        assertEquals(0, o.cap(480, heights(360, 720)));
+        o.quality(720, false);
+        assertFalse(o.rebuffer(2294080, rates));
+        o.quality(0, true);
+        assertTrue(o.automatic());
+        assertFalse(o.rebuffer(640930, rates));
     }
 
     @Test

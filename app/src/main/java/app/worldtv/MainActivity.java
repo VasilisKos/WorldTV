@@ -158,7 +158,7 @@ public class MainActivity extends Activity {
     private FrameLayout quickMenuOverlay;
     private LinearLayout quickMenuRows;
     private TextView quickMenuTitle;
-    private int choiceReturnRow = -1;
+    private int choiceReturnRow = -1, captionReturnRow = -1;
 
     // Multi-view (2 to 4 channels playing simultaneously)
     private static final int MAX_SPLIT = 4;
@@ -219,7 +219,7 @@ public class MainActivity extends Activity {
     private TextView middleCount;
     private LinearLayout leftPane, midPane, rightPane;
     private boolean leftCollapsed;
-    private TextView modeTv, modeRadio, searchButton, globeButton, globeName, globeMeta, middleTitle, emptyText, nowName, nowMeta, infoName, infoMeta, infoHint;
+    private TextView modeTv, modeRadio, searchButton, globeButton, globeName, globeMeta, middleTitle, emptyText, nowName, nowMeta, infoName, infoMeta, infoProgram, infoHint;
     private EditText searchBox;
     // Search & browse (TV): chip rows under the search box; the country and category narrow the results.
     private LinearLayout browseTabs, browseBar, recentSearchRow, browseCountryRow, browseCategoryRow;
@@ -600,6 +600,10 @@ public class MainActivity extends Activity {
         infoBadges.setPadding(dp(32), dp(28), dp(32), 0);
         root.addView(infoBadges, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
         infoBar = vbox();
+        infoBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            liftCaptions();
+            liftHealth();
+        });
         infoBar.setPadding(dp(56), dp(48), dp(56), dp(32));
         infoBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{0xE6000000, 0x00000000}));
@@ -609,6 +613,12 @@ public class MainActivity extends Activity {
         infoHint = text(13, 0xFFA0A8B0, false);
         infoBar.addView(infoName);
         infoBar.addView(infoMeta);
+        infoProgram = text(15, Color.WHITE, false);
+        infoProgram.setMaxLines(3);
+        infoProgram.setEllipsize(TextUtils.TruncateAt.END);
+        infoProgram.setPadding(0, 0, 0, dp(8));
+        infoProgram.setVisibility(View.GONE);
+        infoBar.addView(infoProgram);
         infoBar.addView(infoHint);
         setInfoVisible(false);
         root.addView(infoBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
@@ -755,7 +765,7 @@ public class MainActivity extends Activity {
             // The channel / station list (also the default before anything has focus).
             boolean custom = currentGroup != null && currentGroup.type == Group.CUSTOM;
             h.add("OK  ·  play in the preview");
-            if (current() != null) h.add("▶  ·  watch full screen");
+            if (current() != null) h.add("▶ / OK again  ·  watch full screen");
             h.add(custom ? "Hold OK  ·  remove from this list" : "Hold OK  ·  add to or remove from a group");
             if (browseBar.getVisibility() == View.VISIBLE) {
                 h.add(currentGroup != null && currentGroup.type == Group.GROUPS ? "▲ at the top  ·  choose a group" : "▲ at the top  ·  go to the filters");
@@ -926,6 +936,47 @@ public class MainActivity extends Activity {
         return p == null ? null : p.channel; // null while the screen is being built
     }
 
+    enum CaptionChoice {
+        SIZE("captionSize", "Size", "Caption text size", "100",
+                new String[]{"50", "75", "100", "125", "150"}, new String[]{"50%", "75%", "100%", "125%", "150%"}),
+        POSITION("captionPosition", "Placement", "Where captions appear", "bottom",
+                new String[]{"top", "center", "bottom"}, new String[]{"Top", "Middle", "Bottom"});
+
+        final String key, title, description, def;
+        final String[] values, labels;
+
+        CaptionChoice(String key, String title, String description, String def, String[] values, String[] labels) {
+            this.key = key;
+            this.title = title;
+            this.description = description;
+            this.def = def;
+            this.values = values;
+            this.labels = labels;
+        }
+
+        int index(String value) {
+            int i = Arrays.asList(values).indexOf(value);
+            return i < 0 ? Arrays.asList(values).indexOf(def) : i;
+        }
+    }
+
+    private int captionChoice(CaptionChoice c) {
+        return c.index(setting(c.key, c.def));
+    }
+
+    private void applyCaptionStyle() {
+        for (Pane pane : panes) pane.styleCaptions();
+        liftCaptions();
+    }
+
+    private void liftCaptions() {
+        for (Pane pane : panes) {
+            boolean bottom = ((FrameLayout.LayoutParams) pane.captions.getLayoutParams()).gravity == (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            boolean lift = bottom && pane == active() && !multiView() && infoBar.isShown();
+            pane.captions.setTranslationY(lift ? -infoBar.getHeight() : 0);
+        }
+    }
+
     private void applyCaptions() {
         boolean on = captionsOn();
         for (Pane p : panes) p.setCaptions(p.options.captions(on));
@@ -1026,12 +1077,6 @@ public class MainActivity extends Activity {
         subheader("Watching");
         choice("previewSound", "Sound in the preview", "Turn off to hear sound only in full screen",
                 ON_OFF, new String[]{"On", "Off"}, "on", this::applyVolume);
-        choice("captions", "Closed captions", "Shown when a channel includes them",
-                new String[]{"system", "on", "off"}, new String[]{"Same as the TV", "On", "Off"}, "system",
-                () -> {
-                    for (Pane p : panes) p.options.useDefaultCaptions();
-                    applyCaptions();
-                });
         final View[] sleepRow = {null};
         action("Sleep timer", () -> I18n.t("Automatically stop playback after a set time"),
                 this::sleepTimerValueLabel, () -> showSleepTimerList(sleepRow[0]), () -> { })
@@ -1050,6 +1095,17 @@ public class MainActivity extends Activity {
                 new String[]{"off", "on"}, new String[]{"Hidden", "Shown"}, "off", this::syncHealth);
         choice("healthCorner", "Stream health position", "The corner where they appear",
                 StreamHealth.CORNERS, StreamHealth.CORNER_NAMES, StreamHealth.DEFAULT_CORNER, this::syncHealth);
+
+        subheader("Closed Captions");
+        choice("captions", "Show captions", "Shown when a channel includes them",
+                new String[]{"system", "on", "off"}, new String[]{"Same as the TV", "On", "Off"}, "system",
+                () -> {
+                    for (Pane p : panes) p.options.useDefaultCaptions();
+                    applyCaptions();
+                });
+        for (CaptionChoice c : CaptionChoice.values()) {
+            choice(c.key, c.title, c.description, c.values, c.labels, c.def, this::applyCaptionStyle);
+        }
 
         header("Sync & data");
         subheader("Other TVs");
@@ -1113,7 +1169,7 @@ public class MainActivity extends Activity {
         notes("No accounts, ads or tracking", "WorldTV collects no data about you.",
                 "Kept on this TV", "Your settings, groups, own channels, Recent, stats and diagnostics stay here unless you back up, sync or download them.",
                 "Over the internet", "Channel lists come from iptv-org and radio-browser.info, which also receives your radio searches. Streams and logos come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.",
-                "Program guide", "The Guide downloads program listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io while you use it.",
+                "Program guide", "WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info.",
                 "On your home network", "While WorldTV is open, any device at home can use the companion website, including its backups.");
 
         settingsScroll.addView(col);
@@ -5322,7 +5378,9 @@ public class MainActivity extends Activity {
     private java.util.function.Supplier<List<String[]>> guidePicker;
     private boolean checkingGuides;
     private final Runnable guideLoaded = () -> postUi(() -> {
-        if (guideShowing() && !stopped) fillGuide();
+        if (stopped) return;
+        if (guideShowing()) fillGuide();
+        else if (infoBar.isShown()) updateInfoProgram();
     });
     /** Moves the time on while the Guide is open. */
     private final Runnable guideTick = new Runnable() {
@@ -5847,17 +5905,10 @@ public class MainActivity extends Activity {
      */
     private void playFromGuide(int at) {
         if (at < 0 || at >= guideChannels.size()) return;
-        Channel c = guideChannels.get(at);
-        Pane p = active();
-        int tied = c.groupStream();
-        boolean same = p.channel != null && c.key().equals(p.channel.key()) && !p.failed && !paused
-                && (tied < 0 || tied == p.sourceIndex || stats.streamFailing(c, tied)); // a backup may stand in
-        if (!same) {
+        if (!resumePreview(guideChannels, at)) {
             play(guideChannels, at, false);
             return;
         }
-        p.playlist = guideChannels;
-        p.playIndex = at;
         guideReturn = true;
         ui.removeCallbacks(guideTick);
         guidePage.setVisibility(View.GONE);
@@ -6087,30 +6138,31 @@ public class MainActivity extends Activity {
         return new DefaultMediaSourceFactory(http).createMediaSource(item.build());
     }
 
+    /** Both the Guide and browse lists open a second OK without restarting playback.
+     * Keep the selected list for channel up/down. A group may specify a different stream. */
+    private boolean resumePreview(List<Channel> list, int position) {
+        Pane pane = active();
+        Channel c = list.get(position);
+        if (pane.channel == null || pane.failed || paused || !c.key().equals(pane.channel.key())) return false;
+        int tied = c.groupStream();
+        if (tied >= 0 && tied != pane.sourceIndex && !stats.streamFailing(c, tied)) return false;
+        pane.playlist = list;
+        pane.playIndex = position;
+        return true;
+    }
+
     private void onChannelClicked(int position) {
         if (position < 0 || position >= shown.size()) return;
         if (currentGroup != null && currentGroup.type == Group.SEARCH) rememberSearch(searchBox.getText().toString());
-        Channel c = shown.get(position);
-        // In a group it can be tied to another stream than the one playing (which may be standing in for a broken one).
-        int tied = c.groupStream();
-        Pane pane = active();
-        if (pane.channel != null && c.key().equals(pane.channel.key())
-                && (tied < 0 || tied == pane.sourceIndex || stats.streamFailing(c, tied))) {
-            pane.playlist = shown;
-            pane.playIndex = position;
-            // Asks again: the streams can show different programs. OK never goes to full screen here, only ▶ does.
-            chooseStream(c, channelList, () -> {
-                int pick = chosenStream(c);
-                if (pane.failed || paused) pane.retry();
-                else if (c.groupStream() < 0 && pick != pane.sourceIndex) pane.switchTo(pick);
-            });
-        } else {
-            List<Channel> list = shown;
-            chooseStream(c, channelList, () -> {
-                tieToGroup(list, position, false);
-                play(list, position, false);
-            });
+        List<Channel> list = shown;
+        if (resumePreview(list, position)) {
+            previewFullscreen();
+            return;
         }
+        chooseStream(list.get(position), channelList, () -> {
+            tieToGroup(list, position, false);
+            play(list, position, false);
+        });
     }
 
     /** Plays a channel in the active pane. */
@@ -6598,11 +6650,8 @@ public class MainActivity extends Activity {
     private void setInfoVisible(boolean show) {
         infoBadges.setVisibility(show ? View.VISIBLE : View.GONE);
         infoBar.setVisibility(show ? View.VISIBLE : View.GONE);
-        if (show) infoBar.post(() -> {
-            if (!multiView() && infoBar.isShown()) active().captions.setTranslationY(-infoBar.getHeight());
-            liftHealth();
-        });
-        else for (Pane p : panes) p.captions.setTranslationY(0);
+        if (!show) ui.removeCallbacks(programBoundary);
+        liftCaptions();
         liftHealth();
     }
 
@@ -6622,10 +6671,32 @@ public class MainActivity extends Activity {
 
     private void showInfo() {
         if (current() == null || multiView() || !fullscreen || stopped) return;
-        updateInfo();
-        setInfoVisible(true);
+        infoShownAt = SystemClock.elapsedRealtime();
+        infoHideAt = infoShownAt + settingInt("infoSecs", 5) * 1000L;
         ui.removeCallbacks(hideInfo);
-        ui.postDelayed(hideInfo, settingInt("infoSecs", 5) * 1000L);
+        ui.postDelayed(hideInfo, infoHideAt - infoShownAt);
+        setInfoVisible(true);
+        updateInfo();
+    }
+
+    private long infoShownAt, infoHideAt;
+
+    /** Time to read a program description from across the room: about 3 words a second, at most 30 seconds. */
+    static long readingMs(CharSequence text) {
+        if (text == null || text.length() == 0) return 0;
+        int words = text.toString().trim().split("\\s+").length;
+        return Math.min(30_000L, 2_000L + words * 330L);
+    }
+
+    /** A description, also one that arrives after the info appeared, keeps the info up long enough to read it.
+     * Counted from when the info appeared, so later updates never push it further. */
+    private void keepInfoForReading(CharSequence description) {
+        if (!infoBar.isShown()) return;
+        long until = infoShownAt + readingMs(description);
+        if (until <= infoHideAt) return;
+        infoHideAt = until;
+        ui.removeCallbacks(hideInfo);
+        ui.postDelayed(hideInfo, Math.max(0, until - SystemClock.elapsedRealtime()));
     }
 
     /** Metadata changes should never extend the overlay timeout. */
@@ -6640,7 +6711,9 @@ public class MainActivity extends Activity {
         if (p.sourceIndex >= 0 && p.sourceIndex < current.sources.size()) {
             Channel.Source source = current.sources.get(p.sourceIndex);
             if (current.sources.size() > 1) infoBadge(current.streamNumber(p.sourceIndex));
-            infoBadge(p.videoH > 0 ? p.videoH + "p" : source.quality);
+            Format format = p.player == null ? null : p.player.getVideoFormat();
+            int height = format != null && format.height > 0 ? format.height : p.videoH;
+            infoBadge(height > 0 ? height + "p" : source.quality);
             if (source.geoBlocked) infoBadge("🔒 " + I18n.t("region-locked"));
         }
         infoBadge(sleepBadge());
@@ -6650,8 +6723,52 @@ public class MainActivity extends Activity {
         }
         infoMeta.setText(meta);
         infoMeta.setVisibility(meta.isEmpty() ? View.GONE : View.VISIBLE);
+        updateInfoProgram();
         infoHint.setText(KeyHints.row(I18n.t(current.radio ? "▲ ▼  change station" : "▲ ▼  change channel"),
-                I18n.t("Hold OK  options"), I18n.t("◀ or BACK  list")));
+                I18n.t("OK  close"), I18n.t("Hold OK  options"), I18n.t("◀ or BACK  list")));
+    }
+
+    private boolean infoIndexLoading;
+    private long retryInfoIndex;
+    private final Runnable programBoundary = this::updateInfoProgram;
+
+    /** Read the playing feed at wall-clock time, never the highlighted time in the Guide.
+     * Downloads may finish after a channel change, so always look up the active pane again. */
+    private void updateInfoProgram() {
+        ui.removeCallbacks(programBoundary);
+        Pane pane = active();
+        Channel c = pane.channel;
+        String text = "";
+        if (fullscreen && !multiView() && c != null && !c.radio && !TextUtils.isEmpty(c.id)
+                && pane.sourceIndex >= 0 && pane.sourceIndex < c.sources.size()) {
+            if (!guide.hasIndex() && !infoIndexLoading && SystemClock.elapsedRealtime() >= retryInfoIndex) {
+                infoIndexLoading = true;
+                guide.loadIndex(() -> postUi(() -> {
+                    infoIndexLoading = false;
+                    if (fullscreen && !multiView() && !stopped) updateInfoProgram();
+                }), e -> postUi(() -> {
+                    infoIndexLoading = false;
+                    retryInfoIndex = SystemClock.elapsedRealtime() + 60_000;
+                }));
+            }
+            String feed = c.sources.get(pane.sourceIndex).feed;
+            long now = System.currentTimeMillis();
+            for (Guide.Ref ref : guide.refs(c.id)) {
+                if (!ref.feed.equals(feed == null ? "" : feed)) continue;
+                Guide.Program[] schedule = guide.programs(ref, guideLoaded);
+                if (schedule == null) break; // try alternate files one at a time
+                Guide.Program program = Guide.now(schedule, now);
+                if (program == null) continue;
+                if (!program.description.isEmpty()) text = program.title + "  ·  " + program.description;
+                if (program.stop - now <= 10_000 && infoBar.isShown()) {
+                    ui.postDelayed(programBoundary, program.stop - now + 1);
+                }
+                break;
+            }
+        }
+        setIfChanged(infoProgram, text);
+        infoProgram.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+        keepInfoForReading(text);
     }
 
     // ------------------------------------------------------------------ full-screen quick menu
@@ -6773,29 +6890,49 @@ public class MainActivity extends Activity {
         return out;
     }
 
-    private static Map<Integer, TrackSelectionOverride> videoTracks(ExoPlayer output) {
-        Map<Integer, TrackSelectionOverride> result = new java.util.TreeMap<>(Collections.reverseOrder());
-        if (output == null) return result;
+    /** Some HLS masters publish BANDWIDTH but omit RESOLUTION. Keep bitrate choices
+     * distinct from pixel heights so a bitrate can never become a pane size limit. */
+    private static final class VideoLevels {
+        final Map<Integer, TrackSelectionOverride> heights = new java.util.TreeMap<>(Collections.reverseOrder());
+        final Map<Integer, TrackSelectionOverride> rates = new java.util.TreeMap<>(Collections.reverseOrder());
+        boolean missingHeight;
+
+        boolean byRate() {
+            return rates.size() > 1 && (missingHeight || heights.size() < 2);
+        }
+
+        Map<Integer, TrackSelectionOverride> choices() {
+            return byRate() ? rates : heights;
+        }
+
+        int selected(StreamOptions options) {
+            return byRate() ? options.bitrate : options.height;
+        }
+
+        String label(int level) {
+            if (level == 0) return I18n.t("Automatic");
+            return byRate() ? StreamHealth.video(0, 0, 0, level) : level + "p";
+        }
+    }
+
+    private static VideoLevels videoTracks(ExoPlayer output) {
+        VideoLevels levels = new VideoLevels();
+        if (output == null) return levels;
         for (Tracks.Group group : output.getCurrentTracks().getGroups()) {
             if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
             for (int i = 0; i < group.length; i++) {
-                int height = group.getTrackFormat(i).height;
-                if (height > 0 && group.isTrackSupported(i) && !result.containsKey(height)) {
-                    result.put(height, new TrackSelectionOverride(group.getMediaTrackGroup(), i));
-                }
+                if (!group.isTrackSupported(i)) continue;
+                Format format = group.getTrackFormat(i);
+                TrackSelectionOverride track = new TrackSelectionOverride(group.getMediaTrackGroup(), i);
+                if (format.height > 0) levels.heights.putIfAbsent(format.height, track);
+                else levels.missingHeight = true;
+                if (format.bitrate > 0) levels.rates.putIfAbsent(format.bitrate, track);
             }
         }
-        return result;
+        return levels;
     }
 
-    private String qualityLabel(int height) {
-        return height == 0 ? I18n.t("Automatic") : height + "p";
-    }
-
-    /**
-     * The options' own list of choices, like Rewind's: used when a row has more than two values, so one
-     * press picks any of them. BACK, ← or a choice returns to the options on the same row.
-     */
+    /** BACK, left or a choice returns to the same row in the options. */
     private void showQuickChoices(String title, List<String> labels, int selected, java.util.function.IntConsumer pick) {
         showQuickChoices(title, labels, selected, true, pick);
     }
@@ -6809,27 +6946,28 @@ public class MainActivity extends Activity {
         for (int i = 0; i < labels.size(); i++) {
             final int index = i;
             quickRow((!mark ? "" : i == selected ? "✓  " : "      ") + labels.get(i), null, () -> {
-                int back = choiceReturnRow;
                 pick.accept(index);
-                populateQuickMenu(back);
+                backFromQuickMenu();
             });
         }
         quickMenuRows.getChildAt(Math.max(0, Math.min(selected, labels.size() - 1))).requestFocus();
     }
 
     private void showQualityMenu() {
-        Map<Integer, TrackSelectionOverride> tracks = videoTracks(active().player);
-        if (tracks.size() < 2) { populateQuickMenu(-1); return; }
-        List<Integer> heights = new ArrayList<>(tracks.keySet());
-        heights.add(0, 0);
+        Pane pane = active();
+        VideoLevels levels = videoTracks(pane.player);
+        if (levels.choices().size() < 2) { populateQuickMenu(-1); return; }
+        List<Integer> values = new ArrayList<>(levels.choices().keySet());
+        values.add(0, 0);
         List<String> labels = new ArrayList<>();
-        for (int height : heights) labels.add(qualityLabel(height));
-        showQuickChoices(I18n.t("Quality"), labels, heights.indexOf(active().options.height), i -> {
-            int height = heights.get(i);
-            Pane pane = active();
-            TrackSelectionOverride selected = videoTracks(active().player).get(height);
-            if (height == 0 || selected != null) {
-                pane.options.height = height;
+        for (int value : values) labels.add(levels.label(value));
+        showQuickChoices(I18n.t("Quality"), labels, values.indexOf(levels.selected(pane.options)), i -> {
+            int value = values.get(i);
+            VideoLevels current = videoTracks(pane.player);
+            if (value != 0 && current.byRate() != levels.byRate()) return;
+            TrackSelectionOverride selected = current.choices().get(value);
+            if (value == 0 || selected != null) {
+                pane.options.quality(value, levels.byRate());
                 pane.applyQuality(selected);
             }
         });
@@ -6897,7 +7035,9 @@ public class MainActivity extends Activity {
     }
 
     private void backFromQuickMenu() {
-        if (choiceReturnRow >= 0) populateQuickMenu(choiceReturnRow);
+        if (captionReturnRow >= 0 && choiceReturnRow >= 0) showCaptionMenu(choiceReturnRow);
+        else if (captionReturnRow >= 0) populateQuickMenu(captionReturnRow);
+        else if (choiceReturnRow >= 0) populateQuickMenu(choiceReturnRow);
         else hideQuickMenu();
     }
 
@@ -7005,6 +7145,26 @@ public class MainActivity extends Activity {
         statePrefs.edit().putString("streamChoices", all.toString()).apply();
     }
 
+    private void showCaptionMenu(int focus) {
+        if (captionReturnRow < 0) captionReturnRow = Math.max(0, quickMenuRows.indexOfChild(getCurrentFocus()));
+        choiceReturnRow = -1;
+        quickMenuTitle.setText(I18n.t("Closed Captions"));
+        quickMenuRows.removeAllViews();
+        quickRow(I18n.t("Show captions"), I18n.t(active().options.captions(captionsOn()) ? "On" : "Off"), this::toggleCaptionsQuick);
+        for (CaptionChoice c : CaptionChoice.values()) {
+            quickRow(I18n.t(c.title), I18n.t(c.labels[captionChoice(c)]), () -> {
+                List<String> labels = new ArrayList<>();
+                for (String label : c.labels) labels.add(I18n.t(label));
+                showQuickChoices(I18n.t(c.title), labels, captionChoice(c), i -> {
+                    prefs.edit().putString("set_" + c.key, c.values[i]).apply();
+                    applyCaptionStyle();
+                    refreshSettingsRows();
+                });
+            });
+        }
+        quickMenuRows.getChildAt(focus).requestFocus();
+    }
+
     private void toggleCaptionsQuick() {
         Pane pane = active();
         boolean defaultOn = captionsOn();
@@ -7017,7 +7177,7 @@ public class MainActivity extends Activity {
             refreshSettingsRows();
         }
         applyCaptions();
-        populateQuickMenu(-1);
+        showCaptionMenu(0);
     }
 
     private void showQuickMenu() {
@@ -7036,7 +7196,7 @@ public class MainActivity extends Activity {
         }
         quickMenuRows.removeAllViews();
 
-        choiceReturnRow = -1;
+        choiceReturnRow = captionReturnRow = -1;
         Channel ch = current();
         if (ch == null) { hideQuickMenu(); return; }
         quickMenuTitle.setText(ch.name);
@@ -7048,6 +7208,15 @@ public class MainActivity extends Activity {
             }
             quickRow("📺  " + I18n.t("Change channel"),
                     I18n.t("Search, groups, recent, or by country"), () -> openPickerFromMenu(false));
+            VideoLevels levels = videoTracks(active().player);
+            if (levels.choices().size() > 1) {
+                quickRow("▤  " + I18n.t("Quality"), levels.label(levels.selected(active().options)), this::showQualityMenu);
+            }
+            // Only for streams that have captions (declared, or seen arriving).
+            if (active().captionsAvailable()) {
+                quickRow("💬  " + I18n.t("Closed Captions"),
+                        I18n.t(active().options.captions(captionsOn()) ? "On" : "Off"), () -> showCaptionMenu(0));
+            }
         } else {
             // Radio gets the same picker, for stations, without multi-view.
             quickRow("📻  " + I18n.t("Change station"),
@@ -7089,17 +7258,6 @@ public class MainActivity extends Activity {
                     layoutPlayer();
                     showSplitBar();
                 });
-            }
-        }
-        if (!ch.radio) {
-            // Only for streams that have captions (declared, or seen arriving).
-            if (active().captionsAvailable()) {
-                quickRow("💬  " + I18n.t("Closed captions"),
-                        I18n.t(active().options.captions(captionsOn()) ? "On" : "Off"), this::toggleCaptionsQuick);
-            }
-            if (videoTracks(active().player).size() > 1) {
-                int height = active().options.height;
-                quickRow("▤  " + I18n.t("Quality"), qualityLabel(height), this::showQualityMenu);
             }
         }
         addHealthRows();
@@ -7146,7 +7304,7 @@ public class MainActivity extends Activity {
 
     private void hideQuickMenu() {
         if (!quickMenuShowing()) return;
-        choiceReturnRow = -1;
+        choiceReturnRow = captionReturnRow = -1;
         quickMenuOverlay.setVisibility(View.GONE);
         if (fullscreen) playerFocus.requestFocus();
     }
@@ -7293,7 +7451,10 @@ public class MainActivity extends Activity {
         /** Plays one of the channel's streams with a clean slate. */
         private void start(int stream) {
             cancelTimers();
-            if (stream != sourceIndex) track = null;
+            if (stream != sourceIndex) {
+                track = null;
+                options.quality(0, false);
+            }
             sourceIndex = stream;
             streamsFailed.clear();
             failed = false;
@@ -7552,6 +7713,7 @@ public class MainActivity extends Activity {
 
         /** While a stream plays: one whose picture (or everything) has stopped is reloaded at the live edge. */
         private void checkFrozen() {
+            if (options.playing(SystemClock.elapsedRealtime(), player.isPlaying())) refreshLimits();
             if (player.isPlaying()) {
                 DecoderCounters video = player.getVideoDecoderCounters();
                 int pictures = -1;
@@ -7622,6 +7784,7 @@ public class MainActivity extends Activity {
             int backup = nextStream();
             if (backup >= 0) {
                 sourceIndex = backup;
+                options.quality(0, false);
                 track = null;
                 options.uncapped = false;
                 List<Integer> streams = channel.streams(sourceIndex);
@@ -7630,7 +7793,7 @@ public class MainActivity extends Activity {
                 showFailedMarks();
                 if (this == active()) {
                     updateNowPlaying();
-                    if (quickMenuShowing() && choiceReturnRow < 0) populateQuickMenu(-1); // "Switch stream" shows the new one
+                    if (quickMenuShowing() && choiceReturnRow < 0 && captionReturnRow < 0) populateQuickMenu(-1); // "Switch stream" shows the new one
                 }
                 return;
             }
@@ -7698,6 +7861,7 @@ public class MainActivity extends Activity {
             long now = SystemClock.elapsedRealtime();
             switch (state) {
                 case Player.STATE_BUFFERING:
+                    options.playing(now, false);
                     if (bufferingSince == 0) bufferingSince = now;
                     spinner.setVisibility(View.VISIBLE);
                     armStall();
@@ -7710,6 +7874,12 @@ public class MainActivity extends Activity {
                         if (marked) showFailedMarks();
                     } else if (bufferingSince > 0 && now - bufferingSince >= 1000) {
                         log("Buffered for " + (now - bufferingSince) + " ms");
+                        Format video = player.getVideoFormat();
+                        if (video != null && options.canAdapt(bufferingSince)
+                                && options.rebuffer(video.bitrate, videoTracks(player).rates.keySet())) {
+                            log("Automatic quality: temporarily limiting video to " + options.autoLimit / 1000 + " kbps");
+                            refreshLimits();
+                        }
                     }
                     logPlayed = true;
                     bufferingSince = 0;
@@ -7800,8 +7970,27 @@ public class MainActivity extends Activity {
         // -------------------------------------------------------------- on screen
 
         /** Puts the pane somewhere; MATCH for width and height is the whole screen. */
+        private int baseCaptionSize = 15;
+
+        void styleCaptions() {
+            CaptionChoice size = CaptionChoice.SIZE, position = CaptionChoice.POSITION;
+            int percent = Integer.parseInt(size.values[captionChoice(size)]);
+            captions.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseCaptionSize * percent / 100f);
+            String where = position.values[captionChoice(position)];
+            int vertical = "top".equals(where) ? Gravity.TOP : "center".equals(where) ? Gravity.CENTER_VERTICAL : Gravity.BOTTOM;
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) captions.getLayoutParams();
+            int gravity = vertical | Gravity.CENTER_HORIZONTAL;
+            if (lp.gravity != gravity) {
+                lp.gravity = gravity;
+                lp.topMargin = vertical == Gravity.TOP ? dp(10) : 0;
+                lp.bottomMargin = vertical == Gravity.BOTTOM ? dp(10) : 0;
+                captions.setLayoutParams(lp);
+            }
+        }
+
         void place(int x, int y, int w, int h, int captionSize) {
-            captions.setTextSize(TypedValue.COMPLEX_UNIT_SP, captionSize);
+            baseCaptionSize = captionSize;
+            styleCaptions();
             box.setVisibility(View.VISIBLE);
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) box.getLayoutParams();
             if (lp.width == w && lp.height == h && lp.leftMargin == x && lp.topMargin == y) return;
@@ -7934,6 +8123,7 @@ public class MainActivity extends Activity {
          * streams of the channel are never swapped in for this: they can carry different programs.
          */
         private void setVideoLimits(TrackSelectionParameters.Builder b, java.util.Set<Integer> heights) {
+            b.setMaxVideoBitrate(options.autoLimit);
             cap = options.cap(paneHeight, heights);
             tallerThanCap = StreamOptions.tallerThan(cap, heights);
             if (cap > 0) b.setMaxVideoSize(Integer.MAX_VALUE, cap);
@@ -7941,12 +8131,17 @@ public class MainActivity extends Activity {
         }
 
         void limitTo(int height) {
+            if (paneHeight == height) return;
             paneHeight = height;
             refreshLimits();
         }
 
         /** The lower quality didn't work: true when the same stream is worth another try without the limit. */
         boolean liftCap() {
+            if (options.releaseRateLimit()) {
+                log("Retrying the same stream without the temporary bitrate limit");
+                return true;
+            }
             if (!tallerThanCap || options.uncapped) return false;
             options.uncapped = true;
             log("The lower quality failed: trying the same stream at full quality");
@@ -7957,16 +8152,22 @@ public class MainActivity extends Activity {
             if (player == null) return;
             TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_VIDEO);
-            setVideoLimits(b, videoTracks(player).keySet());
+            setVideoLimits(b, videoTracks(player).heights.keySet());
             if (choice != null) b.setOverrideForType(choice);
-            player.setTrackSelectionParameters(b.build());
+            applyVideoParameters(b.build());
         }
 
         void refreshLimits() {
             if (player == null) return;
             TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon();
-            setVideoLimits(b, videoTracks(player).keySet());
-            player.setTrackSelectionParameters(b.build());
+            setVideoLimits(b, videoTracks(player).heights.keySet());
+            applyVideoParameters(b.build());
+        }
+
+        private void applyVideoParameters(TrackSelectionParameters next) {
+            if (next.equals(player.getTrackSelectionParameters())) return;
+            options.tracksChanged(SystemClock.elapsedRealtime());
+            player.setTrackSelectionParameters(next);
         }
 
         void setCaptions(boolean on) {
@@ -8012,28 +8213,22 @@ public class MainActivity extends Activity {
                 for (Cue cue : cues.cues) if (cue.text != null && cue.text.length() > 0) cuesSeen = true;
             }
             if (!captionsOn) return;
-            StringBuilder lines = new StringBuilder();
-            for (Cue cue : cues.cues) {
-                if (cue.text == null) continue;
-                if (lines.length() > 0) lines.append('\n');
-                lines.append(cue.text);
-            }
-            captions.setText(lines);
-            captions.setVisibility(lines.length() == 0 ? View.GONE : View.VISIBLE);
+            captions.setText(joinCues(cues.cues));
+            captions.setVisibility(captions.length() == 0 ? View.GONE : View.VISIBLE);
         }
 
         @Override public void onTracksChanged(Tracks tracks) {
             if (player == null) return;
             if (!tracks.getGroups().isEmpty()) {
-                Map<Integer, TrackSelectionOverride> available = videoTracks(player);
-                if (options.height > 0 && !available.isEmpty()) {
-                    TrackSelectionOverride choice = available.get(options.height);
-                    if (choice == null) options.height = 0;
+                VideoLevels available = videoTracks(player);
+                if (!options.automatic() && !available.choices().isEmpty()) {
+                    TrackSelectionOverride choice = available.choices().get(available.selected(options));
+                    if (choice == null) options.quality(0, false);
                     if (choice == null || !player.getTrackSelectionParameters().overrides.containsValue(choice)) {
                         applyQuality(choice);
                     }
                 }
-                java.util.Set<Integer> heights = available.keySet();
+                java.util.Set<Integer> heights = available.heights.keySet();
                 if (options.cap(paneHeight, heights) != cap) refreshLimits();
                 else tallerThanCap = StreamOptions.tallerThan(cap, heights);
             }
@@ -8053,6 +8248,24 @@ public class MainActivity extends Activity {
             if (fallback != null) player.setTrackSelectionParameters(player.getTrackSelectionParameters()
                     .buildUpon().setOverrideForType(fallback).build());
         }
+    }
+
+    /**
+     * Caption lines to show, one per cue. HLS subtitle segments repeat a cue that crosses into the next
+     * segment (Pluto does), so the player can hold the same line twice at once: show it only once.
+     */
+    static CharSequence joinCues(List<Cue> cues) {
+        StringBuilder lines = new StringBuilder();
+        List<String> seen = new ArrayList<>(cues.size());
+        for (Cue cue : cues) {
+            if (cue.text == null || cue.text.length() == 0) continue;
+            String plain = cue.text.toString();
+            if (seen.contains(plain)) continue;
+            seen.add(plain);
+            if (lines.length() > 0) lines.append('\n');
+            lines.append(cue.text);
+        }
+        return lines;
     }
 
     private TextView makePaneBadge() {

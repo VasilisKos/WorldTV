@@ -24,12 +24,12 @@ public class Group {
     static List<Group> menu(boolean radio) {
         List<Group> g = new ArrayList<>();
         g.add(new Group(Group.SEARCH, "search", "🔍  " + I18n.t("Search & browse"), 0));
-        g.add(new Group(Group.GROUPS, "fav", "📁  " + I18n.t("Groups"), 0));
-        g.add(new Group(Group.RECENT, "recent", "🕘  " + I18n.t("Recent"), 0));
-        g.add(new Group(Group.CUSTOM, "custom", "➕  " + I18n.t(radio ? "My stations" : "My channels"), 0));
         // Program guides are published for TV channels only.
         if (!radio) g.add(new Group(Group.GUIDE, "guide", "📅  " + I18n.t("Guide"), 0));
         g.add(new Group(Group.GLOBE, "globe", "🌍  " + I18n.t("Globe"), 0));
+        g.add(new Group(Group.RECENT, "recent", "🕘  " + I18n.t("Recent"), 0));
+        g.add(new Group(Group.GROUPS, "fav", "📁  " + I18n.t("Groups"), 0));
+        g.add(new Group(Group.CUSTOM, "custom", "➕  " + I18n.t(radio ? "My stations" : "My channels"), 0));
         g.add(new Group(Group.STATS, "stats", "📊  " + I18n.t("Stats"), 0));
         g.add(new Group(Group.SETTINGS, "settings", "⚙  " + I18n.t("Settings"), 0));
         g.add(new Group(Group.REFRESH, "refresh", "↻  " + I18n.t(radio ? "Refresh stations" : "Refresh channel list"), 0));
