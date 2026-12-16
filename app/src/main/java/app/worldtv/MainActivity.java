@@ -585,6 +585,7 @@ public class MainActivity extends Activity {
 
         for (int i = 0; i < panes.length; i++) panes[i] = new Pane();
         panes[0].status(I18n.t("Pick a channel"));
+        buildHealthTile();
         playerFocus = new View(this);
         playerFocus.setVisibility(View.GONE);
         playerFocus.setFocusable(true);
@@ -598,10 +599,7 @@ public class MainActivity extends Activity {
         infoBadges.setPadding(dp(32), dp(28), dp(32), 0);
         root.addView(infoBadges, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
         infoBar = vbox();
-        infoBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            liftCaptions();
-            liftHealth();
-        });
+        infoBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> liftOverlays());
         infoBar.setPadding(dp(56), dp(48), dp(56), dp(32));
         infoBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{0xE6000000, 0x00000000}));
@@ -1090,7 +1088,7 @@ public class MainActivity extends Activity {
                 new String[]{"10", "15", "25", "40"},
                 new String[]{secs(10), secs(15), secs(25), secs(40)}, String.valueOf(DEFAULT_STALL_SECS), null);
         subheader("Stream health");
-        choice("health", "Stream health", "Playback details in a corner of each stream",
+        choice("health", "Stream health", "Playback details in a corner of the screen",
                 new String[]{"off", "on"}, new String[]{"Hidden", "Shown"}, "off", this::syncHealth);
         choice("healthCorner", "Stream health position", "The corner where they appear",
                 StreamHealth.CORNERS, StreamHealth.CORNER_NAMES, StreamHealth.DEFAULT_CORNER, this::syncHealth);
@@ -5589,8 +5587,9 @@ public class MainActivity extends Activity {
             GuideHolder h = (GuideHolder) row.getTag();
             Channel c = guideChannels.get(position), now = current();
             h.ref = guideRefs.get(c);
-            h.name.setText(now != null && c.key().equals(now.key()) ? "▶  " + c.name : c.name);
-            h.meta.setText(c.meta());
+            // Each guide that arrives binds the rows again: the same text set again would start it scrolling over.
+            setIfChanged(h.name, now != null && c.key().equals(now.key()) ? "▶  " + c.name : c.name);
+            setIfChanged(h.meta, c.meta());
             images.load(c.logo, h.logo, 160);
             bindGuide(h);
             return row;
@@ -6736,7 +6735,6 @@ public class MainActivity extends Activity {
                 p.box.setVisibility(View.GONE);
                 continue;
             }
-            p.compact = rects != null && rects[i][2] < rw * 0.6f;
             p.limitTo(rects == null ? 0 : MultiLayout.videoHeight(rects[i], rw, splitCount));
             if (rects != null) {
                 int[] r = rects[i];
@@ -6756,10 +6754,18 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ stream health
 
+    /**
+     * Stream health is one tile for the whole screen, in the chosen corner of it. In multi-view it shows the
+     * readings of the highlighted stream and moves on with the highlight.
+     */
+    private TextView healthTile;
+    /** The pane whose readings the tile shows; null while it is hidden. */
+    private Pane healthPane;
+
     private final Runnable healthTick = new Runnable() {
         @Override
         public void run() {
-            for (Pane p : panes) p.sampleHealth();
+            if (healthPane != null) healthPane.sampleHealth();
             ui.postDelayed(this, 1000);
         }
     };
@@ -6772,20 +6778,70 @@ public class MainActivity extends Activity {
         return StreamHealth.corner(setting("healthCorner", StreamHealth.DEFAULT_CORNER));
     }
 
-    /** Readings show, and are sampled, only on full-screen panes while WorldTV is on screen. */
+    private void buildHealthTile() {
+        healthTile = text(12, TEXT, false);
+        healthTile.setBackground(round(0xB30D1117, 0x33FFFFFF, dp(1)));
+        healthTile.setPadding(dp(10), dp(6), dp(10), dp(6));
+        healthTile.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.END);
+        lp.setMargins(dp(14), dp(14), dp(14), dp(14));
+        root.addView(healthTile, lp);
+        // Its size follows the readings: it moves out of the way of what is near it again.
+        healthTile.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> liftHealth());
+    }
+
+    /** Readings show, and are sampled, only in full screen while WorldTV is on screen: for the highlighted stream. */
     private void syncHealth() {
         ui.removeCallbacks(healthTick);
-        boolean show = healthShown() && fullscreen && !stopped && current() != null;
-        String corner = healthCorner();
-        for (int i = 0; i < panes.length; i++) panes[i].showHealth(show && i < splitCount, corner);
-        if (show) healthTick.run();
+        Pane shown = healthShown() && fullscreen && !stopped && current() != null ? active() : null;
+        if (healthPane != null && healthPane != shown) healthPane.health.suspend(); // its next sample starts anew
+        healthPane = shown;
+        if (shown == null) {
+            healthTile.setVisibility(View.GONE);
+            return;
+        }
+        int gravity = StreamHealth.gravity(healthCorner());
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) healthTile.getLayoutParams();
+        if (lp.gravity != gravity) {
+            lp.gravity = gravity;
+            healthTile.setLayoutParams(lp);
+        }
+        healthTile.setVisibility(View.VISIBLE);
+        healthTick.run();
         liftHealth();
     }
 
-    /** Bottom-corner readings sit above the info bar while it is up. */
+    /** Captions and readings move out of the way of the bars that come and go. */
+    private void liftOverlays() {
+        liftCaptions();
+        liftHealth();
+    }
+
+    /**
+     * Readings stay in their corner of the screen, moved only out of the way of what comes and goes there:
+     * the info bar below, and in multi-view the streams' names at their top left.
+     */
     private void liftHealth() {
-        boolean lift = infoBar.getVisibility() == View.VISIBLE && !multiView() && healthCorner().startsWith("bottom");
-        for (Pane p : panes) p.healthTile.setTranslationY(lift ? -infoBar.getHeight() : 0);
+        if (healthTile == null) return; // still being built
+        float shift = 0;
+        if (healthTile.getVisibility() == View.VISIBLE) {
+            if (healthCorner().startsWith("bottom")) {
+                View below = multiView() ? splitBar : infoBar;
+                if (below != null && below.getVisibility() == View.VISIBLE) shift = -below.getHeight();
+            } else {
+                for (int i = 0; i < splitCount && multiView(); i++) {
+                    View box = panes[i].box, name = panes[i].badge;
+                    if (name.getVisibility() != View.VISIBLE) continue;
+                    float left = box.getX() + name.getLeft(), top = box.getY() + name.getTop();
+                    float right = box.getX() + name.getRight(), bottom = box.getY() + name.getBottom();
+                    if (left < healthTile.getRight() && right > healthTile.getLeft()
+                            && top < healthTile.getBottom() && bottom > healthTile.getTop()) {
+                        shift = Math.max(shift, bottom + dp(6) - healthTile.getTop());
+                    }
+                }
+            }
+        }
+        if (healthTile.getTranslationY() != shift) healthTile.setTranslationY(shift);
     }
 
     private void addHealthRows() {
@@ -6875,8 +6931,7 @@ public class MainActivity extends Activity {
         infoBadges.setVisibility(show ? View.VISIBLE : View.GONE);
         infoBar.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show) ui.removeCallbacks(programBoundary);
-        liftCaptions();
-        liftHealth();
+        liftOverlays();
     }
 
     private void infoBadge(String label) {
@@ -7553,7 +7608,6 @@ public class MainActivity extends Activity {
         final TextView status;
         final TextView badge;
         final TextView captions;
-        final TextView healthTile;
 
         ExoPlayer player; // null until something plays
         /**
@@ -7592,7 +7646,6 @@ public class MainActivity extends Activity {
 
         StreamOptions options = new StreamOptions();
         StreamHealth health = new StreamHealth();
-        boolean compact;
         private boolean captionsOn;
         /** Caption text has arrived on the current stream (captions are decoded even while hidden). */
         private boolean cuesSeen;
@@ -7633,10 +7686,7 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.START);
             blp.setMargins(dp(10), dp(10), dp(10), dp(10));
             box.addView(badge, blp);
-            healthTile = text(12, TEXT, false);
-            healthTile.setBackground(round(0xB30D1117, 0x33FFFFFF, dp(1)));
-            healthTile.setVisibility(View.GONE);
-            box.addView(healthTile, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.END));
+            badge.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> liftHealth()); // its name changed
             box.setVisibility(View.GONE);
             box.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 if (r - l != or - ol || b - t != ob - ot) v.post(this::fit);
@@ -7862,7 +7912,7 @@ public class MainActivity extends Activity {
             logo.setVisibility(View.GONE);
             spinner.setVisibility(View.GONE);
             status(null);
-            showHealth(false, null);
+            if (healthPane == this) syncHealth();
             badge.setVisibility(View.GONE);
             box.setVisibility(View.GONE);
             updateKeepScreenOn();
@@ -8302,35 +8352,8 @@ public class MainActivity extends Activity {
             v.setLayoutParams(lp);
         }
 
-        void showHealth(boolean show, String corner) {
-            if (!show) {
-                if (healthTile.getVisibility() != View.GONE) {
-                    healthTile.setVisibility(View.GONE);
-                    health.suspend();
-                }
-                return;
-            }
-            int edge = dp(compact ? 6 : 14);
-            int gravity = StreamHealth.gravity(corner);
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) healthTile.getLayoutParams();
-            // In multi-view the channel badge appears in the top-left corner, and reaches across a narrow pane.
-            boolean badged = multiView() && (gravity == (Gravity.TOP | Gravity.START)
-                    || compact && gravity == (Gravity.TOP | Gravity.END));
-            int top = edge + (badged ? dp(44) : 0);
-            if (lp.gravity != gravity || lp.topMargin != top || lp.leftMargin != edge) {
-                lp.gravity = gravity;
-                lp.setMargins(edge, top, edge, edge);
-                healthTile.setLayoutParams(lp);
-            }
-            int p = dp(compact ? 6 : 10);
-            healthTile.setPadding(p, p / 2 + dp(1), p, p / 2 + dp(1));
-            healthTile.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 10 : 12);
-            healthTile.setVisibility(View.VISIBLE);
-        }
-
-        /** Reads the player once. Called only while the tile is on screen. */
+        /** Reads the player once, into the Stream health tile. Called only while it shows this pane. */
         void sampleHealth() {
-            if (healthTile.getVisibility() != View.VISIBLE) return;
             ExoPlayer p = player;
             StreamHealth.State state = p == null ? StreamHealth.State.LOADING
                     : StreamHealth.state(failed || p.getPlayerError() != null, p.getPlaybackState(),
@@ -8340,13 +8363,15 @@ public class MainActivity extends Activity {
             b.append(I18n.t("Stream health"), new android.text.style.StyleSpan(Typeface.BOLD), 0);
             b.append("  ");
             b.append("● " + I18n.t(state.label), new android.text.style.ForegroundColorSpan(state.color), 0);
+            // With several streams on screen, which one these are.
+            if (multiView() && channel != null) b.append('\n').append(channel.name, new android.text.style.StyleSpan(Typeface.BOLD), 0);
             if (p != null) {
                 Format v = p.getVideoFormat(), a = p.getAudioFormat();
                 if (v != null) {
                     healthRow(b, "Video", StreamHealth.video(v.width, v.height, v.frameRate, v.bitrate));
-                    if (!compact) healthRow(b, "Codec", StreamHealth.codec(v.codecs, v.sampleMimeType));
+                    healthRow(b, "Codec", StreamHealth.codec(v.codecs, v.sampleMimeType));
                 }
-                if (a != null && !compact) {
+                if (a != null) {
                     healthRow(b, "Audio", StreamHealth.audio(StreamHealth.codec(a.codecs, a.sampleMimeType),
                             a.sampleRate, a.channelCount, a.bitrate));
                     if (VolumeLeveler.enabled && leveler != null) {
@@ -8580,7 +8605,7 @@ public class MainActivity extends Activity {
         splitHint.setText(KeyHints.row(I18n.t("◀ ▲ ▼ ▶  pick stream"), I18n.t("OK  change stream"),
                 I18n.t("Hold OK  options"), I18n.t("BACK  exit multi-view")));
         splitBar.addView(splitHint);
-        splitBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> liftCaptions());
+        splitBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> liftOverlays());
         splitBar.setVisibility(View.GONE);
         root.addView(splitBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
         buildSplitPicker();
@@ -8657,6 +8682,7 @@ public class MainActivity extends Activity {
                 splitActive = next;
                 recordPlayTime();
                 applyVolume();
+                syncHealth();
             }
         }
         showSplitBar();
@@ -8704,7 +8730,7 @@ public class MainActivity extends Activity {
         splitOutline.show(active().box);
         for (Pane p : panes) stylePaneBadge(p.badge, p.channel, p == active());
         splitBar.setVisibility(View.VISIBLE);
-        liftCaptions();
+        liftOverlays();
         ui.removeCallbacks(hideSplitBar);
         ui.postDelayed(hideSplitBar, settingInt("infoSecs", 5) * 1000L);
     }
@@ -8712,7 +8738,7 @@ public class MainActivity extends Activity {
     private void hideSplitHud() {
         if (splitBar != null) splitBar.setVisibility(View.GONE);
         for (Pane p : panes) p.badge.setVisibility(View.GONE);
-        liftCaptions();
+        liftOverlays();
     }
 
     /** The picker's Random tab: one of the channels its search and filters leave, for the active pane. */

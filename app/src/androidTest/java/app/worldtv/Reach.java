@@ -42,11 +42,12 @@ final class Reach {
         return false;
     }
 
-    static Object field(MainActivity a, String name) {
+    /** A field of MainActivity or of one of its own parts (a pane, a Guide row). */
+    static Object field(Object o, String name) {
         try {
-            Field f = MainActivity.class.getDeclaredField(name);
+            Field f = o.getClass().getDeclaredField(name);
             f.setAccessible(true);
-            return f.get(a);
+            return f.get(o);
         } catch (ReflectiveOperationException e) {
             throw new AssertionError(name, e);
         }

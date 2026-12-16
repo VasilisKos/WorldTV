@@ -73,7 +73,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams.
 - **Automatic quality** adapts to the connection and steps down after buffering. Choose a resolution or bitrate under Quality to set it manually.
 - **Even volume** (optional): loud and quiet channels and stations play at about the same volume.
 - **Sleep timer:** stops playback after 15 to 90 minutes.
-- **Stream health:** optional resolution, bitrate, buffer and other readings in a corner you choose, while watching or in Settings.
+- **Stream health:** optional resolution, bitrate, buffer and other readings in a corner of the screen you choose, for the highlighted stream in multi-view.
 - **Opens where you left off,** or always in TV or Radio.
 
 ### Finding things

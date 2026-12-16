@@ -244,7 +244,7 @@ final class I18nAsia {
         a("feed stopped updating", "信号源已停止更新", "配信の更新が止まっています", "피드 업데이트 중단됨", "फ़ीड अपडेट होना बंद हो गया", "nguồn phát đã ngừng cập nhật", "ฟีดหยุดอัปเดตแล้ว", "siaran berhenti diperbarui");
         a("Live delay", "直播延迟", "ライブ遅延", "실시간 지연", "लाइव देरी", "Độ trễ trực tiếp", "ความล่าช้าของไลฟ์", "Jeda siaran");
         a("Paused", "已暂停", "一時停止中", "일시정지됨", "रुका हुआ", "Đã tạm dừng", "หยุดชั่วคราวอยู่", "Dijeda");
-        a("Playback details in a corner of each stream", "在每路直播的角落显示播放详情", "各ストリームの隅に再生の詳細を表示", "각 스트림 모서리에 재생 정보 표시", "हर स्ट्रीम के कोने में प्लेबैक विवरण", "Chi tiết phát ở góc mỗi luồng", "รายละเอียดการเล่นที่มุมของแต่ละสตรีม", "Detail pemutaran di sudut setiap siaran");
+        a("Playback details in a corner of the screen", "在屏幕角落显示播放详情", "画面の隅に再生の詳細を表示", "화면 모서리에 재생 정보 표시", "स्क्रीन के कोने में प्लेबैक विवरण", "Chi tiết phát ở góc màn hình", "รายละเอียดการเล่นที่มุมของหน้าจอ", "Detail pemutaran di sudut layar");
         a("Playback error", "播放错误", "再生エラー", "재생 오류", "प्लेबैक त्रुटि", "Lỗi phát", "ข้อผิดพลาดในการเล่น", "Kesalahan pemutaran");
         a("Playing", "播放中", "再生中", "재생 중", "चल रहा है", "Đang phát", "กำลังเล่น", "Diputar");
         a("Quality", "画质", "画質", "화질", "गुणवत्ता", "Chất lượng", "คุณภาพ", "Kualitas");

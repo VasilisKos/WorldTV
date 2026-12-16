@@ -21,14 +21,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
 
       # The signing key lives only in repository secrets. Refuse to publish an APK signed with
       # anything else, since it wouldn't install over the copy already on the TV.
@@ -58,7 +58,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/worldtv-release.p12"
 
       - name: Keep APK as a build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: WorldTV-apk
           path: WorldTV.apk

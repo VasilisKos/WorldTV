@@ -447,7 +447,7 @@ final class I18n {
         m("feed stopped updating", "la señal dejó de actualizarse", "le flux ne se met plus à jour", "Feed wird nicht mehr aktualisiert", "o sinal parou de atualizar", "il flusso non si aggiorna più");
         m("Live delay", "Retraso en directo", "Retard du direct", "Live-Verzögerung", "Atraso ao vivo", "Ritardo diretta");
         m("Paused", "En pausa", "En pause", "Pausiert", "Em pausa", "In pausa");
-        m("Playback details in a corner of each stream", "Datos de reproducción en una esquina de cada transmisión", "Détails de lecture dans un coin de chaque flux", "Wiedergabedetails in einer Ecke jedes Streams", "Detalhes da reprodução em um canto de cada transmissão", "Dettagli di riproduzione in un angolo di ogni stream");
+        m("Playback details in a corner of the screen", "Datos de reproducción en una esquina de la pantalla", "Détails de lecture dans un coin de l’écran", "Wiedergabedetails in einer Ecke des Bildschirms", "Detalhes da reprodução em um canto da tela", "Dettagli di riproduzione in un angolo dello schermo");
         m("Playback error", "Error de reproducción", "Erreur de lecture", "Wiedergabefehler", "Erro de reprodução", "Errore di riproduzione");
         m("Playing", "Reproduciendo", "Lecture", "Wiedergabe", "Reproduzindo", "In riproduzione");
         m("Quality", "Calidad", "Qualité", "Qualität", "Qualidade", "Qualità");
