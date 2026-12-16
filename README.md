@@ -90,7 +90,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams.
 
 ### Made for a remote
 - **Key hints** on screen show what each button does where you are.
-- **Update progress:** a small pop-up shows while the channel list, stations, guide or app is updating, never over full-screen video.
+- **Update progress:** a small pop-up shows while the channel list, stations, guide or app is updating, never over full-screen video or the Guide.
 - **Nothing changes by accident:** moving only highlights; OK chooses.
 - **More room for the list:** the menu folds away while you browse.
 

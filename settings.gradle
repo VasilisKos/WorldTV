@@ -14,3 +14,32 @@ dependencyResolutionManagement {
 }
 rootProject.name = "WorldTV"
 include ':app'
+
+// The Android Gradle plugin and its device-test runner bring old copies of these libraries into the build, some
+// with security fixes since (Dependabot). Raise them to fixed versions everywhere: the build's own classpath, the
+// device-test runner, and Guava in the app (through media3), keeping Guava's Android or JRE flavor.
+def fixedVersions = [
+        'io.netty'                           : '4.1.142.Final',
+        'org.bouncycastle'                   : '1.87',
+        'com.google.protobuf'                : '3.25.9',
+        'org.jdom:jdom2'                     : '2.0.6.1',
+        'org.bitbucket.b_c:jose4j'           : '0.9.7',
+        'org.apache.commons:commons-compress': '1.28.0',
+        'com.google.guava:guava'             : '33.8.0',
+]
+def older = { String a, String b ->
+    List<Integer> x = a.findAll(/\d+/)*.toInteger(), y = b.findAll(/\d+/)*.toInteger()
+    for (int i = 0; i < Math.min(x.size(), y.size()); i++) if (x[i] != y[i]) return x[i] < y[i]
+    return x.size() < y.size()
+}
+def useFixedVersion = { DependencyResolveDetails d ->
+    String asked = d.requested.version
+    String fixed = fixedVersions["$d.requested.group:$d.requested.name"] ?: fixedVersions[d.requested.group]
+    if (fixed == null || asked == null || !(asked ==~ /[\d.]+(\.Final|-android|-jre)?/)) return
+    if (d.requested.module.toString() == 'com.google.guava:guava') fixed += asked.endsWith('-android') ? '-android' : '-jre'
+    if (older(asked, fixed)) d.useVersion(fixed)
+}
+gradle.beforeProject { p ->
+    p.buildscript.configurations.configureEach { resolutionStrategy.eachDependency(useFixedVersion) }
+    p.configurations.configureEach { resolutionStrategy.eachDependency(useFixedVersion) }
+}

@@ -14,12 +14,16 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.*;
@@ -2944,6 +2948,34 @@ public class WorldTVAuditTest {
             counted += counts[i];
         }
         assertEquals(3, counted);
+    }
+
+    @Test
+    public void theGuideLooksOnlyAtChannelsWithAGuideWorksThemOutOnceAndForgetsThemWhenClosed() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("guide").toFile();
+        java.nio.file.Files.write(new File(dir, "guides.txt").toPath(),
+                "Alpha.us\t\thttps://example.org/a.xml\tA\nCharlie.us\tEast\thttps://example.org/c.xml\tC\n".getBytes(StandardCharsets.UTF_8));
+        Guide guide = new Guide(dir, ignored -> {});
+        try {
+            List<Channel> all = new ArrayList<>();
+            for (String id : new String[]{"Alpha.us", "Bravo.us", "Charlie.us", "Delta.us"}) all.add(new Channel(false, id, id));
+            assertTrue("no index yet: no channel has a guide", guide.withGuides(all).isEmpty());
+            CountDownLatch read = new CountDownLatch(1);
+            guide.loadIndex(read::countDown, e -> { throw new AssertionError(e); });
+            assertTrue(read.await(5, TimeUnit.SECONDS));
+            List<Channel> with = guide.withGuides(all);
+            assertEquals(Arrays.asList(all.get(0), all.get(2)), with); // in the list's order
+            assertSame("worked out again for the same list and index", with, guide.withGuides(all));
+            List<Channel> other = new ArrayList<>(all.subList(1, 4));
+            assertEquals(Collections.singletonList(all.get(2)), guide.withGuides(other)); // a new channel list
+            with = guide.withGuides(all);
+            guide.forgetChannels(); // the Guide closed
+            List<Channel> again = guide.withGuides(all);
+            assertNotSame("the list was kept after the Guide closed", with, again);
+            assertEquals(with, again);
+        } finally {
+            guide.shutdown();
+        }
     }
 
     @Test

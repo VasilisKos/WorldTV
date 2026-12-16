@@ -263,10 +263,7 @@ public class MainActivity extends Activity {
         File guideDir = new File(getFilesDir(), "guide");
         //noinspection ResultOfMethodCallIgnored
         guideDir.mkdirs();
-        guide = new Guide(guideDir, on -> postUi(() -> {
-            if (on) busy.start("guide", I18n.t("Updating the guide…"));
-            else busy.done("guide");
-        }));
+        guide = new Guide(guideDir, on -> postUi(() -> guideUpdating(on)));
         applyGuideAhead();
         // Downloads that a closed WorldTV left half-written would otherwise stay in storage for good.
         File filesDir = getFilesDir();
@@ -5741,6 +5738,18 @@ public class MainActivity extends Activity {
     }
 
     private int guideHintTop;
+    private boolean guideUpdating;
+
+    private void guideUpdating(boolean on) {
+        guideUpdating = on;
+        noteGuideUpdating();
+    }
+
+    /** Says guides are being downloaded, except in the Guide: its own rows say so, and the pop-up would cover them. */
+    private void noteGuideUpdating() {
+        if (guideUpdating && !guideShowing()) busy.start("guide", I18n.t("Updating the guide…"));
+        else busy.done("guide");
+    }
 
     private void placeBusyNote() {
         float up = guideShowing() && guideHintTop > 0 ? root.getHeight() - guideHintTop - dp(8) : 0;
@@ -5757,6 +5766,7 @@ public class MainActivity extends Activity {
         guideReturn = false;
         guideToList = true;
         guidePage.setVisibility(View.VISIBLE);
+        noteGuideUpdating();
         placeBusyNote();
         browse.setVisibility(View.INVISIBLE); // this page is see-through, for the picture in its corner
         if (guide.hasIndex()) guide.loadIndex(guideLoaded, e -> { });
@@ -5771,8 +5781,10 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(guideFill);
         guideFills.cancel();
         guidePage.setVisibility(View.GONE);
+        noteGuideUpdating();
         // Showing it again builds these anew: thousands of channels need not stay meanwhile.
         guideRefs.clear();
+        guide.forgetChannels();
         guideAll = new ArrayList<>();
         guideChannels = new ArrayList<>(); // not emptied: a pane may be playing from it
         guideAdapter.notifyDataSetChanged();
@@ -5803,9 +5815,8 @@ public class MainActivity extends Activity {
         guideAll = new ArrayList<>();
         boolean hideFailed = on("hideFailed", false);
         Channel playing = current();
-        for (Channel c : d.all) {
+        for (Channel c : guide.withGuides(d.all)) {
             List<Guide.Ref> refs = guide.refs(c.id);
-            if (refs.isEmpty()) continue;
             // One row a channel: its first stream with a guide that didn't fail the last time. With Hide streams
             // that failed on, the channel is left out when they all did (unless it's what's on screen).
             int stream = -1;
@@ -5884,11 +5895,19 @@ public class MainActivity extends Activity {
         if (guideShowing()) fillGuide();
     }
 
+    /** What the Guide's filter chips say: they're built again only when it changes, not each time a file arrives. */
+    private String guideChipsShow;
+
     private void fillGuideFilters() {
         TvRepository.Data d = tv.data();
         String lang = broadcastLang();
-        filterChips(guideFilters, guideCountry == null || d == null ? null : browseCountryLabel(d, guideCountry), guideCountry != null,
-                this::showGuideCountries, guideCategory == null ? null : categoryLabel(guideCategory), this::showGuideCategories,
+        String country = guideCountry == null || d == null ? null : browseCountryLabel(d, guideCountry);
+        String category = guideCategory == null ? null : categoryLabel(guideCategory);
+        String show = country + "\n" + (guideCountry != null) + "\n" + category + "\n" + lang + "\n" + I18n.locale();
+        if (show.equals(guideChipsShow) && guideFilters.getChildCount() > 0) return;
+        guideChipsShow = show;
+        filterChips(guideFilters, country, guideCountry != null,
+                this::showGuideCountries, category, this::showGuideCategories,
                 lang, this::showGuideLanguages, !guideFiltered() ? null : () -> {
                     setGuideFilters(null, null);
                     setBroadcastLanguage("any"); // lists the Guide again
@@ -6088,6 +6107,7 @@ public class MainActivity extends Activity {
         guideReturn = true;
         ui.removeCallbacks(guideTick);
         guidePage.setVisibility(View.GONE);
+        noteGuideUpdating(); // full screen keeps it away by itself; this is for what comes after
         enterFullscreen();
     }
 

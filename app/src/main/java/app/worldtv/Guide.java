@@ -151,6 +151,35 @@ final class Guide {
         return index != null;
     }
 
+    private List<Channel> withGuides = Collections.emptyList(), withGuidesFrom;
+    private Map<String, List<Ref>> withGuidesIndex;
+
+    /**
+     * The channels in {@code all} that have a guide published anywhere, in the same order. Worked out once for
+     * each channel list and index: the Guide asks again each time a file arrives, and most channels have none.
+     * On the UI thread only.
+     */
+    List<Channel> withGuides(List<Channel> all) {
+        Map<String, List<Ref>> i = index;
+        if (all != withGuidesFrom || i != withGuidesIndex) {
+            List<Channel> out = new ArrayList<>();
+            if (i != null) for (Channel c : all) {
+                List<Ref> r = i.get(c.id);
+                if (r != null && !r.isEmpty()) out.add(c);
+            }
+            withGuides = out;
+            withGuidesFrom = all;
+            withGuidesIndex = i;
+        }
+        return withGuides;
+    }
+
+    /** The Guide closed: the channel list it was worked out from need not stay. */
+    void forgetChannels() {
+        withGuides = Collections.emptyList();
+        withGuidesFrom = null;
+    }
+
     /** Where a channel's streams' guides are published, the preferred ones first; empty when none is. */
     List<Ref> refs(String channelId) {
         Map<String, List<Ref>> i = index;
