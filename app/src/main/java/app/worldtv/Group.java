@@ -20,6 +20,12 @@ public class Group {
         this.count = count;
     }
 
+    /** The label without the flag or icon in front of it ("🇫🇷  France" → "France"). */
+    String name() {
+        int i = label.indexOf("  ");
+        return i >= 0 ? label.substring(i + 2) : label;
+    }
+
     /** Both guides use the same left pane. */
     static List<Group> menu(boolean radio) {
         List<Group> g = new ArrayList<>();

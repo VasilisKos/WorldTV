@@ -12,7 +12,6 @@ import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParserFactory;
 import androidx.media3.exoplayer.upstream.ParsingLoadable;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -79,11 +78,11 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
 
     private ParsingLoadable.Parser<HlsPlaylist> wrap(ParsingLoadable.Parser<HlsPlaylist> parser, HlsMultivariantPlaylist master) {
         return (Uri uri, InputStream in) -> {
-            byte[] bytes = readAll(in);
+            byte[] bytes = read(in);
             String original = new String(bytes, StandardCharsets.UTF_8);
             Repaired r = repairTrack(original, timeline(master, uri));
             if (r == null) return parser.parse(uri, new ByteArrayInputStream(bytes));
-            String text = startInsideWindow(r.text);
+            String text = startInsideWindow(r);
             if (text == original) return parser.parse(uri, new ByteArrayInputStream(bytes));
             if (r.stamp != null) {
                 try {
@@ -96,52 +95,72 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
         };
     }
 
-    static final String START = "#EXT-X-START";
+    static final String START = "#EXT-X-START", TARGET = "#EXT-X-TARGETDURATION:";
 
     /**
      * A live media playlist with a start in the middle of its window, when the window can't hold three target
      * durations and one segment more and the playlist says nothing of where to start; otherwise the same one.
      */
-    static String startInsideWindow(String playlist) {
-        if (!playlist.startsWith("#EXTM3U") || playlist.contains("#EXT-X-ENDLIST") || playlist.contains(START)
-                || playlist.contains("#EXT-X-SERVER-CONTROL")) return playlist;
-        double target = 0, window = 0;
-        for (String line : playlist.split("\n")) {
-            String t = line.trim();
-            try {
-                if (t.startsWith("#EXT-X-TARGETDURATION:")) target = Double.parseDouble(t.substring(22).trim());
-                else if (t.startsWith("#EXTINF:")) {
-                    int comma = t.indexOf(',');
-                    window += Double.parseDouble(t.substring(8, comma < 0 ? t.length() : comma).trim());
-                }
-            } catch (NumberFormatException e) {
-                return playlist;
-            }
-        }
-        if (target <= 0 || window <= 0 || 4 * target <= window) return playlist;
+    static String startInsideWindow(Repaired r) {
+        String playlist = r.text;
+        if (r.startGiven || r.target <= 0 || r.secondsTotal <= 0 || 4 * r.target <= r.secondsTotal) return playlist;
         int eol = playlist.indexOf('\n');
-        String offset = String.format(java.util.Locale.ROOT, "%.3f", -window / 2);
+        String offset = String.format(java.util.Locale.ROOT, "%.3f", -r.secondsTotal / 2);
         return eol < 0 ? playlist : playlist.substring(0, eol + 1) + START + ":TIME-OFFSET=" + offset + "\n"
                 + playlist.substring(eol + 1);
     }
 
-    private static byte[] readAll(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(8192);
-        byte[] buf = new byte[8192];
-        for (int n; (n = in.read(buf)) != -1; ) out.write(buf, 0, n);
-        return out.toByteArray();
+    /** No playlist is this long: six hours of two-second segments take about 1 MB. */
+    static final int MAX_BYTES = 8 * 1024 * 1024;
+    private static final byte[] HEADER = "#EXTM3U".getBytes(StandardCharsets.US_ASCII);
+    /** Blank lines and spaces before the header, as ExoPlayer's parser skips them too; more than this and it isn't a playlist. */
+    private static final int MAX_LEADING_SPACE = 1024;
+
+    /**
+     * The whole playlist. An address that sends something else (a broken catalog entry that is really an endless
+     * radio or video stream) is refused after its first bytes, as ExoPlayer's own parser does, instead of being
+     * read until memory runs out.
+     */
+    static byte[] read(InputStream in) throws IOException {
+        int most = 3 + MAX_LEADING_SPACE + HEADER.length;
+        java.io.PushbackInputStream src = new java.io.PushbackInputStream(in, most);
+        byte[] head = app.worldtv.Util.readStart(src, 3 + HEADER.length);
+        int from = head.length >= 3 && (head[0] & 255) == 0xEF && (head[1] & 255) == 0xBB && (head[2] & 255) == 0xBF ? 3 : 0;
+        while (true) { // more is read only while all of it so far is blank, up to the limit
+            while (from < head.length && head[from] >= 0 && Character.isWhitespace(head[from])) from++;
+            if (from + HEADER.length <= head.length) break;
+            byte[] more = app.worldtv.Util.readStart(src, Math.min(most, from + HEADER.length) - head.length);
+            if (more.length == 0) break;
+            byte[] longer = java.util.Arrays.copyOf(head, head.length + more.length);
+            System.arraycopy(more, 0, longer, head.length, more.length);
+            head = longer;
+        }
+        for (int i = 0; i < HEADER.length; i++) {
+            if (from + i >= head.length || head[from + i] != HEADER[i]) {
+                throw androidx.media3.common.ParserException.createForMalformedManifest(
+                        "Input does not start with the #EXTM3U header.", null);
+            }
+        }
+        src.unread(head);
+        return app.worldtv.Util.readAll(src, MAX_BYTES);
     }
 
     static final class Repaired {
         final String text, stamp;
         /** Seconds of segments listed before the first stamp, and in the whole playlist. */
         final double secondsBefore, secondsTotal;
+        /** Its target duration in seconds; 0 when it gives none. */
+        final double target;
+        /** Where to start playing is settled: it has ended, says so itself, or its lengths can't be read. */
+        final boolean startGiven;
 
-        Repaired(String text, String stamp, double secondsBefore, double secondsTotal) {
+        Repaired(String text, String stamp, double secondsBefore, double secondsTotal, double target, boolean startGiven) {
             this.text = text;
             this.stamp = stamp;
             this.secondsBefore = secondsBefore;
             this.secondsTotal = secondsTotal;
+            this.target = target;
+            this.startGiven = startGiven;
         }
     }
 
@@ -166,7 +185,8 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
         int countLine = -1, tags = 0;
         boolean removedStamp = false;
         String stamp = null;
-        double total = 0, before = 0;
+        double total = 0, before = 0, target = 0;
+        boolean startGiven = !playlist.startsWith("#EXTM3U");
         // Segment i (in order) has number mediaSeq + i and comes after tagsBefore[i] discontinuities.
         ArrayList<Integer> tagsBefore = new ArrayList<>();
         for (int i = 0; i < lines.length; i++) {
@@ -190,8 +210,16 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
                 try {
                     total += Double.parseDouble(t.substring(8, comma < 0 ? t.length() : comma).trim());
                 } catch (NumberFormatException ignored) {
-                    // ExoPlayer reports a malformed segment itself.
+                    startGiven = true; // ExoPlayer reports a malformed segment itself.
                 }
+            } else if (t.startsWith(TARGET)) {
+                try {
+                    target = Double.parseDouble(t.substring(TARGET.length()).trim());
+                } catch (NumberFormatException ignored) {
+                    startGiven = true;
+                }
+            } else if (t.startsWith("#EXT-X-ENDLIST") || t.startsWith(START) || t.startsWith("#EXT-X-SERVER-CONTROL")) {
+                startGiven = true;
             } else if (!t.isEmpty() && !t.startsWith("#")) {
                 tagsBefore.add(tags);
             }
@@ -212,7 +240,7 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
         while (!counts.isEmpty() && counts.firstKey() < counts.lastKey() - KEEP) counts.pollFirstEntry();
 
         // Return the original object so the parser can reuse its UTF-8 bytes.
-        if (!removedStamp && countLine < 0 && count == 0) return new Repaired(playlist, null, before, total);
+        if (!removedStamp && countLine < 0 && count == 0) return new Repaired(playlist, null, before, total, target, startGiven);
         StringBuilder out = new StringBuilder(playlist.length() + 40);
         for (int i = 0; i < lines.length; i++) {
             if (lines[i] == null) continue;
@@ -225,6 +253,6 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
             if (i < lines.length - 1) out.append('\n');
             if (i == 0 && countLine < 0 && count != 0) out.append(DISC_SEQ).append(':').append(count).append('\n');
         }
-        return new Repaired(out.toString(), stamp, before, total);
+        return new Repaired(out.toString(), stamp, before, total, target, startGiven);
     }
 }

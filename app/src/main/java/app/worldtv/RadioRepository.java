@@ -26,10 +26,30 @@ final class RadioRepository {
 
     private volatile List<Group> countries;
     private volatile List<Channel> popular;
-    // Station lists are kept for the countries, genres and languages used most recently, not all of them:
-    // one country can hold thousands of stations, and the cache otherwise lives for a day.
-    private final Map<String, List<Channel>> byCountry = recent(12);
+    // Station lists are kept for the countries and languages used most recently, not all of them: the cache
+    // otherwise lives for a day. A country can hold a few dozen stations or many thousands, so countries are
+    // limited by their stations in all.
+    static final int MAX_COUNTRY_STATIONS = 20_000;
+    private final Map<String, List<Channel>> byCountry = recentLists(MAX_COUNTRY_STATIONS);
     private final Map<String, List<Channel>> byLanguage = recent(8);
+
+    /** A map that keeps the lists used most recently, {@code max} items in all; the newest list always stays. */
+    static <V> Map<String, List<V>> recentLists(int max) {
+        return Collections.synchronizedMap(new java.util.LinkedHashMap<String, List<V>>(16, 0.75f, true) {
+            @Override
+            public List<V> put(String key, List<V> list) {
+                List<V> before = super.put(key, list);
+                int total = 0;
+                for (List<V> l : values()) total += l.size();
+                // Oldest use first; the one just added is last.
+                for (java.util.Iterator<Map.Entry<String, List<V>>> it = entrySet().iterator(); total > max && size() > 1; ) {
+                    total -= it.next().getValue().size();
+                    it.remove();
+                }
+                return before;
+            }
+        });
+    }
 
     /** A map that keeps only the {@code max} entries used most recently. */
     static <V> Map<String, V> recent(int max) {
@@ -83,17 +103,12 @@ final class RadioRepository {
                 if (code.length() != 2 || count <= 0 || Util.opt(o, "name").trim().isEmpty()) continue;
                 out.add(new Group(Group.COUNTRY, code, Util.flag(code) + "  " + I18n.country(code, Util.opt(o, "name")), count));
             }
-            Collections.sort(out, (x, y) -> I18n.compare(afterFlag(x.label), afterFlag(y.label)));
+            Collections.sort(out, (x, y) -> I18n.compare(x.name(), y.name()));
             countries = out;
             return out;
         } catch (JSONException e) {
             throw new IOException("Bad response from radio directory");
         }
-    }
-
-    private static String afterFlag(String label) {
-        int i = label.indexOf("  ");
-        return i >= 0 ? label.substring(i + 2) : label;
     }
 
     /**
@@ -151,13 +166,10 @@ final class RadioRepository {
     private List<Channel> allPages(String path, PageListener listener) throws IOException {
         List<Channel> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
+        Map<String, String> same = new java.util.HashMap<>();
         for (int offset = 0; ; offset += PAGE) {
             JSONArray a = fetchArray(path + "&offset=" + offset + "&limit=" + PAGE);
-            List<Channel> added = new ArrayList<>();
-            for (int i = 0; i < a.length(); i++) {
-                Channel c = station(a.optJSONObject(i));
-                if (c != null && seen.add(c.sources.get(0).url)) added.add(c);
-            }
+            List<Channel> added = stations(a, seen, same);
             out.addAll(added);
             if (!listener.onPage(added)) throw new IOException("Cancelled");
             if (a.length() < PAGE) return out;
@@ -165,14 +177,28 @@ final class RadioRepository {
     }
 
     private List<Channel> stations(String path) throws IOException {
-        JSONArray a = fetchArray(path);
+        return stations(fetchArray(path), new HashSet<>(), new java.util.HashMap<>());
+    }
+
+    /**
+     * The stations of one reply that weren't seen before (the directory lists some links more than once).
+     *
+     * @param same texts already read: thousands of stations repeat the same country, tags and sound quality,
+     *             and share one copy of each
+     */
+    static List<Channel> stations(JSONArray a, Set<String> seen, Map<String, String> same) {
         List<Channel> out = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
         for (int i = 0; i < a.length(); i++) {
-            Channel c = station(a.optJSONObject(i));
+            Channel c = station(a.optJSONObject(i), same);
             if (c != null && seen.add(c.sources.get(0).url)) out.add(c);
         }
         return out;
+    }
+
+    private static String shared(Map<String, String> same, String text) {
+        if (text == null) return null;
+        String first = same.putIfAbsent(text, text);
+        return first == null ? text : first;
     }
 
     private JSONArray fetchArray(String path) throws IOException {
@@ -183,7 +209,7 @@ final class RadioRepository {
         }
     }
 
-    private static Channel station(JSONObject o) {
+    private static Channel station(JSONObject o, Map<String, String> same) {
         if (o == null) return null;
         String uuid = Util.opt(o, "stationuuid");
         String name = Util.opt(o, "name").trim();
@@ -191,8 +217,8 @@ final class RadioRepository {
         if (url.isEmpty()) url = Util.opt(o, "url");
         if (uuid.isEmpty() || name.isEmpty() || url.isEmpty()) return null;
         Channel c = new Channel(true, uuid, name);
-        c.country = Util.opt(o, "countrycode");
-        c.countryName = Util.opt(o, "country");
+        c.country = shared(same, Util.opt(o, "countrycode"));
+        c.countryName = shared(same, Util.opt(o, "country"));
         c.logo = Util.optNull(o, "favicon");
         StringBuilder tags = new StringBuilder();
         int n = 0;
@@ -204,24 +230,24 @@ final class RadioRepository {
             tags.append(t);
             if (++n == 2) break;
         }
-        c.tags = tags.toString();
+        c.tags = shared(same, tags.toString());
         c.genreMask = RadioGenres.classify(rawTags);
         Set<String> langs = new java.util.LinkedHashSet<>();
         for (String lc : Util.opt(o, "languagecodes").split(",")) {
             String iso2 = TvRepository.toIso2Language(lc);
-            if (iso2 != null) langs.add(iso2);
+            if (iso2 != null) langs.add(shared(same, iso2));
         }
         if (langs.isEmpty()) {
             for (String ln : Util.opt(o, "language").split(",")) {
                 String iso2 = langNameToIso2(ln);
-                if (iso2 != null) langs.add(iso2);
+                if (iso2 != null) langs.add(shared(same, iso2));
             }
         }
         if (!langs.isEmpty()) c.languages = langs.toArray(new String[0]);
         int bitrate = o.optInt("bitrate");
         String codec = Util.opt(o, "codec");
         String quality = bitrate > 0 ? (codec.isEmpty() ? "" : codec + " ") + bitrate + " kbps" : null;
-        c.sources.add(new Channel.Source(url, null, null, quality, null, false));
+        c.sources.add(new Channel.Source(url, null, null, shared(same, quality), null, false));
         return c;
     }
 

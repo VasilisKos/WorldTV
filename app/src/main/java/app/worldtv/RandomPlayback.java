@@ -15,7 +15,10 @@ final class RandomPlayback {
         tried.clear();
     }
 
-    void cancel() { attempts = -1; }
+    void cancel() {
+        attempts = -1;
+        tried.clear(); // only a pick that is still running needs them
+    }
     int token() { return generation; }
     boolean accepts(int token) { return attempts >= 0 && token == generation; }
 

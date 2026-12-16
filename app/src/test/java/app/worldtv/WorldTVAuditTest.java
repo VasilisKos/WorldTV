@@ -141,7 +141,7 @@ public class WorldTVAuditTest {
         assertEquals("fa", RadioRepository.langNameToIso2("farsi"));
     }
 
-    // ---- 4. BackupServer PIN auth, CSRF protection, header limits, export/import ----
+    // ---- 4. BackupServer: page-only requests, CSRF protection, header limits, export/import ----
 
     private static String sendRawHttp(int port, String rawRequest) throws IOException {
         try (Socket s = new Socket("127.0.0.1", port)) {
@@ -165,7 +165,7 @@ public class WorldTVAuditTest {
         prefs.edit().putString("set_lang", "es").putString("favorites", "[]").commit();
         AtomicBoolean restored = new AtomicBoolean(false);
         BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, () -> restored.set(true));
-        int port = srv.start();
+        int port = srv.start(0);
         String host = "Host: 127.0.0.1:" + port + "\r\n", page = host + "X-WorldTV-Page: 1\r\n";
         try {
             // 1. The page opens, also from the bare address
@@ -181,7 +181,7 @@ public class WorldTVAuditTest {
             // 3. From the page -> 200 with exported backup
             String r3 = sendRawHttp(port, "GET /worldtv/backup.json HTTP/1.1\r\n" + page + "\r\n");
             assertTrue(r3.startsWith("HTTP/1.1 200 OK"));
-            assertTrue(r3.contains("\"set_lang\": \"es\""));
+            assertTrue(r3.contains("\"set_lang\":\"es\""));
 
             String payload = "{\"app\":\"WorldTV\",\"version\":1,\"settings\":{\"set_lang\":\"fr\",\"evil_key\":\"x\"}}";
             byte[] payloadBytes = payload.getBytes(StandardCharsets.UTF_8);
@@ -218,6 +218,26 @@ public class WorldTVAuditTest {
         } finally {
             srv.stop();
         }
+        // 8. Closed: nothing listens there any more. (The JDK lets go of the port once the thread waiting in
+        // accept() has woken up, which can take a moment on a busy machine.)
+        String late = null;
+        for (int i = 0; i < 50; i++) {
+            try {
+                late = sendRawHttp(port, "GET /worldtv HTTP/1.1\r\n" + host + "\r\n");
+                Thread.sleep(100);
+            } catch (java.net.ConnectException refused) {
+                late = null;
+                break;
+            }
+        }
+        assertNull("the website still answered 5 s after it was stopped", late);
+    }
+
+    @Test
+    public void downloadsAreNamedByTheDateWhereTheBrowserIs() {
+        // toISOString() is the date in UTC: tomorrow's, on an evening in the Americas.
+        assertFalse(CompanionPage.HTML.contains("toISOString"));
+        assertTrue(CompanionPage.HTML.contains("'worldtv-backup-'+day()+'.json'"));
     }
 
     @Test
@@ -231,12 +251,12 @@ public class WorldTVAuditTest {
         Diagnostics.open(dir);
         Diagnostics.log("Loading https://cdn.example/secret.m3u8", "Example Channel");
         for (int i = 0; i < 12; i++) Diagnostics.saveCrash("main", new IllegalStateException("http://cdn.example/key" + i));
-        assertTrue(Diagnostics.crashes().length <= Diagnostics.KEEP_CRASHES);
-        for (int i = 0; i < 100 && sessionFiles(dir).length == 0; i++) Thread.sleep(20);
+        assertEquals(10, Diagnostics.crashes().length); // 12 saved, the newest 10 kept
+        for (int i = 0; i < 750 && sessionFiles(dir).length == 0; i++) Thread.sleep(20);
 
         MemoryPrefs prefs = new MemoryPrefs();
         BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
-        int port = srv.start();
+        int port = srv.start(0);
         try {
             String page = " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nX-WorldTV-Page: 1\r\n";
             String plain = sendRawHttp(port, "GET /worldtv/diagnostics.txt" + page + "\r\n");
@@ -268,18 +288,18 @@ public class WorldTVAuditTest {
     @Test
     public void diagnosticsAreGroupedBySessionAndStaySmall() throws Exception {
         File dir = java.nio.file.Files.createTempDirectory("wtv").toFile();
-        for (int i = 0; i < Diagnostics.KEEP_SESSIONS + 5; i++) {
+        for (int i = 0; i < 25; i++) {
             Diagnostics.open(dir); // a new session, as when WorldTV starts
             Diagnostics.log("Session number " + i);
         }
         Diagnostics.saveCrash("main", new IllegalStateException("last one"));
-        String last = "Session number " + (Diagnostics.KEEP_SESSIONS + 4);
+        String last = "Session number 24";
         JSONObject d = Diagnostics.summary();
-        for (int i = 0; i < 200 && !d.getJSONArray("sessions").toString().contains(last); i++) {
+        for (int i = 0; i < 750 && !d.getJSONArray("sessions").toString().contains(last); i++) {
             Thread.sleep(20);
             d = Diagnostics.summary();
         }
-        assertEquals(Diagnostics.KEEP_SESSIONS, d.getJSONArray("sessions").length());
+        assertEquals(20, d.getJSONArray("sessions").length()); // 25 started, the newest 20 kept
         JSONObject newest = d.getJSONArray("sessions").getJSONObject(0);
         assertTrue(newest.getString("events").contains(last));
         assertEquals(1, newest.getJSONArray("crashes").length());
@@ -288,9 +308,12 @@ public class WorldTVAuditTest {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 40; i++) text.append("a long event ");
         for (int i = 0; i < 400; i++) Diagnostics.log(i + " " + text);
-        for (int i = 0; i < 300 && !Diagnostics.summary().toString().contains("399 a long"); i++) Thread.sleep(20);
+        for (int i = 0; i < 750 && !Diagnostics.summary().toString().contains("399 a long"); i++) Thread.sleep(20);
         assertTrue(Diagnostics.summary().toString().contains("399 a long"));
-        for (File f : sessionFiles(dir)) assertTrue(f.length() < Diagnostics.MAX_SESSION_BYTES + 2048);
+        File[] kept = sessionFiles(dir);
+        assertEquals(20, kept.length);
+        // 400 events of ~520 bytes are ~208 KB written; a session file stays near 64 KB.
+        for (File f : kept) assertTrue(f.getName() + " is " + f.length(), f.length() < 65536 + 2048);
     }
 
     @Test
@@ -411,7 +434,7 @@ public class WorldTVAuditTest {
             public int add(boolean radio, List<Channel> found) { added.addAll(found); return found.size(); }
             public boolean remove(String key) { return false; }
         };
-        int port = srv.start();
+        int port = srv.start(0);
         String base = "http://127.0.0.1:" + port + "/worldtv";
         try {
             for (String route : new String[]{"stats", "library"}) {
@@ -447,6 +470,132 @@ public class WorldTVAuditTest {
         } finally {
             c.disconnect();
         }
+    }
+
+    private static Channel channel(String id, String name, String... urls) {
+        Channel c = new Channel(false, id, name);
+        for (String url : urls) c.sources.add(new Channel.Source(url, null, null, null, null, false));
+        return c;
+    }
+
+    @Test
+    public void statsPlayAChannelAsItIsToday() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        Stats st = new Stats(prefs);
+        Channel before = channel("a", "A", "https://old.example/1");
+        st.tried(before);
+        st.add(before, null, null, 5 * 60_000);
+        // The list was refreshed since: the channel moved. Playing it again keeps the new address.
+        Channel after = channel("a", "A", "https://new.example/1");
+        st.tried(after);
+        st.add(after, null, null, 5 * 60_000);
+        st.save();
+        st = new Stats(prefs);
+        List<Stats.Play> plays = st.plays(false, 0, 5);
+        assertEquals(1, plays.size());
+        assertEquals("https://new.example/1", st.channel(plays.get(0).entry).sources.get(0).url);
+
+        // Chosen in Stats before it was played again: today's list wins over the saved copy.
+        Channel saved = channel("b", "B", "https://old.example/b1", "https://old.example/b2").withStream("https://old.example/b2");
+        Channel live = channel("b", "B", "https://new.example/b1", "https://old.example/b2");
+        List<Channel> all = java.util.Arrays.asList(channel("x", "X", "https://x.example/"), live);
+        Channel now = MainActivity.latest(saved, all);
+        assertEquals("https://new.example/b1", now.sources.get(0).url);
+        assertEquals(1, now.groupStream()); // still tied to the stream the row was about
+        // That stream is gone: tied to none, so WorldTV asks which one.
+        Channel moved = MainActivity.latest(saved, Collections.singletonList(channel("b", "B", "https://new.example/b1", "https://new.example/b2")));
+        assertEquals(-1, moved.groupStream());
+        assertEquals("https://new.example/b2", moved.sources.get(1).url);
+        // No longer in the list: the saved copy is all there is.
+        assertSame(saved, MainActivity.latest(saved, Collections.singletonList(channel("x", "X", "https://x.example/"))));
+    }
+
+    @Test
+    public void multiViewCountsEveryPlayingPaneButTimeTunedInOnce() {
+        Stats st = new Stats(new MemoryPrefs());
+        Channel heardOne = channel("a", "A", "https://a.example/1"), mutedOne = channel("b", "B", "https://b.example/1", "https://b.example/2");
+        PlayCounter heard = new PlayCounter(), muted = new PlayCounter();
+        long start = 5_000_000;
+        heard.record(st, start, heardOne, null, null, true);
+        muted.record(st, start, mutedOne, "https://b.example/2", "B (2)", false);
+        heard.record(st, start + 10 * 60_000, heardOne, null, null, true);
+        muted.record(st, start + 10 * 60_000, null, null, null, false); // that pane stopped
+        muted.record(st, start + 30 * 60_000, null, null, null, false); // nothing was playing there meanwhile
+        assertEquals(10 * 60_000, st.msFor(heardOne.key()));
+        assertEquals("the muted pane's channel counts too", 10 * 60_000, st.msFor(mutedOne.key()));
+        assertEquals("ten minutes of two panes are ten minutes tuned in", 10 * 60_000, st.total(false));
+        assertEquals(10 * 60_000, st.lastDays(1, false));
+        boolean streamCounted = false;
+        for (Stats.Play p : st.plays(false, 0, 10)) {
+            streamCounted |= "https://b.example/2".equals(p.url) && p.ms == 10 * 60_000;
+        }
+        assertTrue("each stream counts by itself, in a muted pane too", streamCounted);
+
+        heard.stop(); // leaving WorldTV: the time away isn't counted
+        heard.record(st, start + 90 * 60_000, null, null, null, true);
+        assertEquals(10 * 60_000, st.msFor(heardOne.key()));
+    }
+
+    @Test
+    public void timeTunedInComesFromThePaneHeardOrElseTheFirstPlaying() {
+        assertEquals(2, PlayCounter.totalFrom(new boolean[]{true, false, true, false}, 2));
+        assertEquals("the heard pane is paused or loading", 1, PlayCounter.totalFrom(new boolean[]{false, true, true, false}, 0));
+        assertEquals(-1, PlayCounter.totalFrom(new boolean[]{false, false, false, false}, 0));
+    }
+
+    @Test
+    public void statsSavedInTheBackgroundNeverReplaceNewerOnes() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        Stats st = new Stats(prefs);
+        Channel c = channel("a", "A", "https://a.example/1");
+        // The background thread is busy, so the first save is still waiting when the second one happens.
+        java.util.concurrent.CountDownLatch busy = new java.util.concurrent.CountDownLatch(1);
+        Stats.writer().execute(() -> {
+            try {
+                busy.await();
+            } catch (InterruptedException ignored) {
+            }
+        });
+        st.add(c, null, null, 5 * 60_000);
+        st.saveSoon();
+        assertNull("it was written on the caller's thread", prefs.getString("stats", null));
+        st.add(c, null, null, 7 * 60_000);
+        st.save(); // leaving WorldTV: written at once
+        assertEquals(12 * 60_000, new Stats(prefs).total(false));
+        busy.countDown();
+        Stats.writer().submit(() -> {}).get(10, java.util.concurrent.TimeUnit.SECONDS); // the waiting save has run
+        assertEquals(12 * 60_000, new Stats(prefs).total(false));
+
+        // By itself a background save does get written.
+        st.add(c, null, null, 60_000);
+        st.saveSoon();
+        Stats.writer().submit(() -> {}).get(10, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(13 * 60_000, new Stats(prefs).total(false));
+
+        // A restore drops a save that is still waiting, so it can't overwrite what was restored.
+        java.util.concurrent.CountDownLatch busyAgain = new java.util.concurrent.CountDownLatch(1);
+        Stats.writer().execute(() -> {
+            try {
+                busyAgain.await();
+            } catch (InterruptedException ignored) {
+            }
+        });
+        st.add(c, null, null, 60_000);
+        st.saveSoon();
+        assertTrue(st.beginRestore());
+        prefs.edit().putString("stats", "{\"restored\":true}").commit();
+        busyAgain.countDown();
+        Stats.writer().submit(() -> {}).get(10, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals("{\"restored\":true}", prefs.getString("stats", null));
+    }
+
+    @Test
+    public void aPauseEndsOnTheStreamThatWasPlaying() {
+        // Stream 0 was chosen, it broke, and backup 2 took over: play goes on with 2.
+        assertEquals(2, MainActivity.streamAfterPause(false, 2, 0));
+        assertEquals(0, MainActivity.streamAfterPause(false, 0, 0));
+        // Every stream had failed: start over from the chosen one.
+        assertEquals(0, MainActivity.streamAfterPause(true, 2, 0));
     }
 
     @Test
@@ -693,6 +842,40 @@ public class WorldTVAuditTest {
     }
 
     @Test
+    public void setupsCanBeCopiedFromOlderTvsThatIndentTheirReply() throws Exception {
+        // WorldTV 1.2.12 and older reply with the setup indented: bigger than what a TV takes as an upload.
+        StringBuilder pad = new StringBuilder();
+        while (pad.length() < 10 * 1024 * 1024) pad.append("\n        ");
+        String body = "{\n  \"result\": \"done\",\n  \"backup\": {\n    \"app\": \"WorldTV\"," + pad + "\"custom\": \"[]\"\n  }\n}";
+        assertTrue(body.length() > BackupServer.MAX_BODY_BYTES);
+        try (java.net.ServerSocket older = new java.net.ServerSocket(0)) {
+            Thread tv = new Thread(() -> {
+                try (Socket s = older.accept()) {
+                    java.io.InputStream in = s.getInputStream();
+                    StringBuilder head = new StringBuilder();
+                    while (!head.toString().endsWith("\r\n\r\n")) head.append((char) in.read());
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)content-length: *(\\d+)").matcher(head);
+                    int left = m.find() ? Integer.parseInt(m.group(1)) : 0;
+                    while (left-- > 0) in.read();
+                    byte[] reply = body.getBytes(StandardCharsets.UTF_8);
+                    OutputStream out = s.getOutputStream();
+                    out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + reply.length
+                            + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                    out.write(reply);
+                    out.flush();
+                } catch (IOException ignored) {
+                    // the test below reports what went wrong
+                }
+            });
+            tv.start();
+            TvSync.Call call = new TvSync.Call();
+            assertEquals(TvSync.Result.DONE, call.send(peer(older.getLocalPort()), "Me", null));
+            assertEquals("WorldTV", new JSONObject(call.backup).getString("app"));
+            tv.join(10_000);
+        }
+    }
+
+    @Test
     public void mostPlayedChannelsComeFirst() {
         Stats stats = new Stats(new MemoryPrefs());
         java.util.List<Channel> list = new java.util.ArrayList<>();
@@ -711,13 +894,21 @@ public class WorldTVAuditTest {
     }
 
     private static BackupServer.SyncHost tv(String name, Boolean answer, AtomicBoolean dismissed, List<TvSync.Peer> peers) {
+        return tv(name, answer, dismissed, peers, null);
+    }
+
+    /** @param onAsk run when the TV is asked to show a question */
+    private static BackupServer.SyncHost tv(String name, Boolean answer, AtomicBoolean dismissed, List<TvSync.Peer> peers, Runnable onAsk) {
         return new BackupServer.SyncHost() {
             @Override public List<TvSync.Peer> findTvs() { return peers; }
             @Override public boolean prepareCopy() { return true; }
             @Override public String name() { return name; }
             @Override public String model() { return "Model"; }
             @Override public String version() { return "1.0"; }
-            @Override public void ask(TvSync.Question q) { if (answer != null) q.settle(answer); }
+            @Override public void ask(TvSync.Question q) {
+                if (onAsk != null) onAsk.run();
+                if (answer != null) q.settle(answer);
+            }
             @Override public void dismiss(TvSync.Question q) { if (dismissed != null) dismissed.set(true); }
         };
     }
@@ -747,12 +938,12 @@ public class WorldTVAuditTest {
             b.edit().putString("set_lang", "fr").apply();
             AtomicBoolean reloaded = new AtomicBoolean();
             BackupServer other = new BackupServer(b, new BackupRestore(b, new Stats(b)), tv("Other", allow, null), null);
-            TvSync.Peer peer = peer(other.start());
+            TvSync.Peer peer = peer(other.start(0));
             peer.id = "other";
             BackupServer local = new BackupServer(a, new BackupRestore(a, new Stats(a)),
                     tv("Local", null, null, Collections.singletonList(peer)), () -> reloaded.set(true));
             try {
-                int port = local.start();
+                int port = local.start(0);
                 JSONObject request = new JSONObject().put("direction", send ? "send" : "copy").put("id", peer.id);
                 assertEquals("missing", browserSync(port, "copy", request).getString("result"));
                 assertEquals(1, browserSync(port, "find", new JSONObject()).getJSONArray("peers").length());
@@ -810,7 +1001,7 @@ public class WorldTVAuditTest {
 
         BackupServer no = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", false, null),
                 () -> restored.set(true));
-        TvSync.Peer p = peer(no.start());
+        TvSync.Peer p = peer(no.start(0));
         try {
             assertEquals(TvSync.Result.DECLINED, new TvSync.Call().send(p, "Me", mine));
             TvSync.Call copy = new TvSync.Call();
@@ -825,7 +1016,7 @@ public class WorldTVAuditTest {
 
         BackupServer yes = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", true, null),
                 () -> restored.set(true));
-        p = peer(yes.start());
+        p = peer(yes.start(0));
         try {
             TvSync.Call copy = new TvSync.Call();
             assertEquals(TvSync.Result.DONE, copy.send(p, "Me", null));
@@ -846,13 +1037,15 @@ public class WorldTVAuditTest {
     public void syncAsksOneQuestionAtATimeAndEndsWhenCancelled() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
         AtomicBoolean dismissed = new AtomicBoolean(false);
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", null, dismissed), null);
-        TvSync.Peer p = peer(srv.start());
+        java.util.concurrent.CountDownLatch asked = new java.util.concurrent.CountDownLatch(1);
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)),
+                tv("Den", null, dismissed, Collections.emptyList(), asked::countDown), null);
+        TvSync.Peer p = peer(srv.start(0));
         try {
             TvSync.Call first = new TvSync.Call();
             Thread t = new Thread(() -> first.send(p, "Me", null));
             t.start();
-            Thread.sleep(700);
+            assertTrue("the first question never reached the TV", asked.await(10, java.util.concurrent.TimeUnit.SECONDS));
             assertEquals(TvSync.Result.BUSY, new TvSync.Call().send(p, "Me", null));
             assertFalse(dismissed.get());
             first.cancel();
@@ -867,7 +1060,7 @@ public class WorldTVAuditTest {
     public void syncRejectsWebPages() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
         BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", true, null), null);
-        int port = srv.start();
+        int port = srv.start(0);
         try {
             String host = "Host: 127.0.0.1:" + port + "\r\n";
             assertTrue(sendRawHttp(port, "GET /worldtv/hello HTTP/1.1\r\n" + host + "\r\n").startsWith("HTTP/1.1 403"));
@@ -880,11 +1073,74 @@ public class WorldTVAuditTest {
         } finally {
             srv.stop();
         }
+    }
+
+    /** Answers every request with the same reply: a stand-in for a faulty or hostile device on port 8765. */
+    private static java.net.ServerSocket answering(String body) throws IOException {
+        java.net.ServerSocket server = new java.net.ServerSocket(0, 8, java.net.InetAddress.getLoopbackAddress());
+        Thread t = new Thread(() -> {
+            while (!server.isClosed()) {
+                try (Socket s = server.accept()) {
+                    BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+                    int length = 0;
+                    for (String line; (line = in.readLine()) != null && !line.isEmpty(); ) {
+                        if (line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:")) length = Integer.parseInt(line.substring(15).trim());
+                    }
+                    for (int i = 0; i < length; i++) in.read();
+                    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                    OutputStream out = s.getOutputStream();
+                    out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + bytes.length
+                            + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                    out.write(bytes);
+                    out.flush();
+                } catch (IOException ignored) {
+                    // closed, or the caller hung up
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+        return server;
+    }
+
+    @Test
+    public void jsonNestedTooDeepIsRefusedInsteadOfClosingWorldTV() throws Exception {
+        // Android's JSON parser calls itself once per "[": this many overflow the stack.
+        String nested = "[".repeat(200_000);
+        MemoryPrefs prefs = new MemoryPrefs();
+        AtomicBoolean restored = new AtomicBoolean(false);
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", true, null), () -> restored.set(true));
+        int port = srv.start(0);
+        try {
+            String host = "Host: 127.0.0.1:" + port + "\r\n", length = "Content-Type: application/json\r\nContent-Length: " + nested.length() + "\r\n\r\n";
+            // From another TV, and from the website
+            assertTrue(sendRawHttp(port, "POST /worldtv/offer HTTP/1.1\r\n" + host + "X-WorldTV-Sync: 1\r\n" + length + nested).startsWith("HTTP/1.1 400"));
+            assertTrue(sendRawHttp(port, "POST /worldtv/restore HTTP/1.1\r\n" + host + "X-WorldTV-Page: 1\r\n" + length + nested).startsWith("HTTP/1.1 400"));
+            assertFalse(restored.get());
+            // and it still answers afterwards
+            assertTrue(sendRawHttp(port, "GET /worldtv/hello HTTP/1.1\r\n" + host + "X-WorldTV-Sync: 1\r\n\r\n").startsWith("HTTP/1.1 200"));
+        } finally {
+            srv.stop();
+        }
+
+        // The other way round: a device that answers this TV with such a reply.
+        try (java.net.ServerSocket other = answering(nested)) {
+            assertEquals(TvSync.Result.FAILED, new TvSync.Call().send(peer(other.getLocalPort()), "Me", null));
+        }
+    }
+
+    @Test
+    public void syncCleansNamesAndKnowsHomeNetworkAddresses() throws Exception {
         assertEquals("Den 2", TvSync.cleanName(" Den\n\t2 ", "x"));
         assertEquals("x", TvSync.cleanName("\u0000", "x"));
         assertTrue(TvSync.isIpv4("192.168.1.20"));
         assertFalse(TvSync.isIpv4("192.168.1.256"));
         assertFalse(TvSync.isHomeNetwork(java.net.InetAddress.getByName("8.8.8.8"), "192.168.1.2"));
+        assertTrue(TvSync.isHomeNetwork(java.net.InetAddress.getByName("192.168.1.20"), "192.168.1.2"));
+        // A network with public addresses: only those next to this TV's own count.
+        assertTrue(TvSync.isHomeNetwork(java.net.InetAddress.getByName("203.0.113.20"), "203.0.113.2"));
+        assertFalse(TvSync.isHomeNetwork(java.net.InetAddress.getByName("203.0.114.20"), "203.0.113.2"));
+        assertFalse(TvSync.isHomeNetwork(null, "203.0.113.2"));
     }
 
     @Test
@@ -979,7 +1235,7 @@ public class WorldTVAuditTest {
             for (int main = 0; main < n; main++) {
                 layout.select(main);
                 int[][] tiles = layout.rects(1921, 1081, n);
-                int left = Math.round(1921 * .72f);
+                int left = 1383; // the main pane takes 72% of 1921
                 assertArrayEquals(new int[]{0, 0, left, 1081}, tiles[main]);
                 int pane = layout.move(n, main, 1);
                 int y = 0;
@@ -1060,6 +1316,34 @@ public class WorldTVAuditTest {
     }
 
     @Test
+    public void statsWaitingToBeWrittenSurviveAFailedRestore() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        Stats stats = new Stats(prefs);
+        // The background thread is busy, so the stats saved just before the restore haven't been written yet.
+        java.util.concurrent.CountDownLatch busy = new java.util.concurrent.CountDownLatch(1);
+        Stats.writer().execute(() -> {
+            try {
+                busy.await();
+            } catch (InterruptedException ignored) {
+            }
+        });
+        stats.add(channel("a", "A", "https://a.example/1"), null, null, 5 * 60_000);
+        stats.saveSoon();
+        prefs.failCommit = true;
+        try {
+            new BackupRestore(prefs, stats).apply("{\"app\":\"WorldTV\",\"settings\":{}}");
+            fail("Expected write failure");
+        } catch (IOException expected) {
+            // the restore failed, so what was there before stays
+        }
+        prefs.failCommit = false;
+        busy.countDown();
+        Stats.writer().submit(() -> {}).get(10, java.util.concurrent.TimeUnit.SECONDS);
+        stats.save(); // leaving WorldTV, with nothing played since
+        assertEquals(5 * 60_000, new Stats(prefs).total(false));
+    }
+
+    @Test
     public void legacyCustomIdsMigrateAcrossCollectionsAndStats() throws Exception {
         String a = "https://example.org/Aa", b = "https://example.org/BB";
         assertEquals(a.hashCode(), b.hashCode());
@@ -1093,6 +1377,111 @@ public class WorldTVAuditTest {
         pending.detach("next", "row");
         assertFalse(pending.start("next"));
         assertTrue(pending.attach("next", "row"));
+    }
+
+    @Test
+    public void logosThatFailedForNowAreTriedAgain() throws Exception {
+        FailedImages failed = new FailedImages();
+        assertFalse(failed.skip("a", 1_000));
+        // No network when WorldTV opened: left alone for a minute, then asked for again.
+        failed.add("a", false, 1_000);
+        assertTrue(failed.skip("a", 1_001));
+        assertTrue(failed.skip("a", 60_999));
+        assertFalse(failed.skip("a", 61_000));
+        assertFalse(failed.skip("a", 61_001)); // and no longer remembered as failed
+        // Not a picture, or no such file: not asked for again.
+        failed.add("b", true, 1_000);
+        assertTrue(failed.skip("b", 1_000 + 24 * 3_600_000L));
+        failed.clear();
+        assertFalse(failed.skip("b", 2_000));
+        // It doesn't grow without end.
+        for (int i = 0; i < 1_000; i++) failed.add("u" + i, true, 0);
+        int kept = 0;
+        for (int i = 0; i < 1_000; i++) if (failed.skip("u" + i, 0)) kept++;
+        assertTrue("kept " + kept, kept > 0 && kept <= 500);
+
+        // Which failures are for good
+        assertTrue(Http.isGone(new Http.Status(404)));
+        assertTrue(Http.isGone(new Http.Status(410)));
+        assertTrue(Http.isGone(new Http.Status(403)));
+        assertFalse(Http.isGone(new Http.Status(503)));
+        assertFalse(Http.isGone(new Http.Status(429)));
+        assertFalse(Http.isGone(new Http.Status(408)));
+        assertFalse(Http.isGone(new java.net.UnknownHostException("logos.example")));
+        assertFalse(Http.isGone(new java.net.SocketTimeoutException()));
+        assertTrue(Http.isGone(new java.net.MalformedURLException("no protocol")));
+        try {
+            Http.getBytes("https://[bad", 10);
+            fail("fetched a malformed address");
+        } catch (IOException e) {
+            assertTrue(e.toString(), Http.isGone(e));
+        }
+    }
+
+    @Test
+    public void aSaveThatCantBeFinishedKeepsTheOldFile() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("wtv").toFile();
+        File dest = new File(dir, "channels.json");
+        Util.writeAtomically(dest, out -> out.write("first".getBytes(StandardCharsets.UTF_8)));
+        try {
+            Util.writeAtomically(dest, out -> {
+                out.write("second".getBytes(StandardCharsets.UTF_8));
+                // The half-written copy disappears before it can take the old one's place (cleared away meanwhile).
+                for (File f : dir.listFiles((d, n) -> n.endsWith(".part"))) assertTrue(f.delete());
+            });
+            fail("a save that never happened was reported as saved");
+        } catch (IOException expected) {
+            // reported
+        }
+        assertEquals("first", new String(java.nio.file.Files.readAllBytes(dest.toPath()), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void filesAreReplacedOnlyByCompleteOnes() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("wtv").toFile();
+        File dest = new File(new File(dir, "sub"), "list.json"); // its folder is made when needed
+        Util.writeAtomically(dest, out -> out.write("first".getBytes(StandardCharsets.UTF_8)));
+        assertEquals("first", new String(java.nio.file.Files.readAllBytes(dest.toPath()), StandardCharsets.UTF_8));
+        try {
+            Util.writeAtomically(dest, out -> {
+                out.write("half of the sec".getBytes(StandardCharsets.UTF_8));
+                throw new IOException("connection lost");
+            });
+            fail("a failed write was reported as saved");
+        } catch (IOException expected) {
+            assertEquals("connection lost", expected.getMessage());
+        }
+        assertEquals("first", new String(java.nio.file.Files.readAllBytes(dest.toPath()), StandardCharsets.UTF_8));
+        assertArrayEquals(new String[]{"list.json"}, dest.getParentFile().list()); // nothing unfinished left behind
+        Util.writeAtomically(dest, out -> out.write("second".getBytes(StandardCharsets.UTF_8)));
+        assertEquals("second", new String(java.nio.file.Files.readAllBytes(dest.toPath()), StandardCharsets.UTF_8));
+        assertArrayEquals(new String[]{"list.json"}, dest.getParentFile().list());
+
+        // What a closed WorldTV left half-written is cleared away later; a download still running isn't.
+        File old = new File(dir, "channels.json.123.part"), running = new File(dir, "radio.json.456.part"), kept = new File(dir, "channels.json");
+        for (File f : new File[]{old, running, kept}) assertTrue(f.createNewFile());
+        long now = 1_800_000_000_000L;
+        assertTrue(old.setLastModified(now - 11 * 60_000) && running.setLastModified(now - 30_000) && kept.setLastModified(now - 3_600_000));
+        Util.deleteUnfinished(dir, now);
+        assertFalse(old.exists());
+        assertTrue(running.exists());
+        assertTrue(kept.exists());
+    }
+
+    @Test
+    public void streamsAreReadOnlyUpToTheirLimit() throws Exception {
+        byte[] ten = "0123456789".getBytes(StandardCharsets.US_ASCII);
+        assertArrayEquals(ten, Util.readAll(new java.io.ByteArrayInputStream(ten), 10));
+        try {
+            Util.readAll(new java.io.ByteArrayInputStream(ten), 9);
+            fail("read past the limit");
+        } catch (IOException expected) {
+            // refused
+        }
+        assertArrayEquals("0123".getBytes(StandardCharsets.US_ASCII), Util.readStart(new java.io.ByteArrayInputStream(ten), 4));
+        assertArrayEquals(ten, Util.readStart(new java.io.ByteArrayInputStream(ten), 50));
+        // SHA-256("abc"), from the standard's own examples
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", Util.sha256Hex("abc"));
     }
 
     @Test
@@ -1348,13 +1737,273 @@ public class WorldTVAuditTest {
     }
 
     @Test
+    public void aLinkStillBeingReadIsDroppedWhenTheFormCloses() {
+        FormState form = new FormState();
+        form.open();
+        int first = form.begin();
+        assertTrue(first >= 0);
+        assertTrue(form.busy());
+        assertEquals(-1, form.begin()); // Save again while it reads: nothing new starts
+        form.close();                    // BACK
+        assertFalse(form.busy());
+        assertFalse("a cancelled link was added", form.finish(first));
+        // Opened again (for a group's name, say) while the old link was still being read
+        form.open();
+        int ticket = form.begin();
+        form.close();
+        form.open();
+        assertFalse(form.finish(ticket));
+        assertTrue(form.begin() >= 0); // the new form's own Save works
+        // Nothing cancelled: the answer is used, once.
+        FormState plain = new FormState();
+        plain.open();
+        int t = plain.begin();
+        assertTrue(plain.finish(t));
+        assertFalse(plain.busy());
+        assertFalse(plain.finish(t));
+    }
+
+    @Test
+    public void anUpdateThatFailsIsNeverTakenForInstalled() {
+        assertTrue(Util.succeeds(() -> {}));
+        assertFalse(Util.succeeds(() -> { throw new IOException(); }));      // no message
+        assertFalse(Util.succeeds(() -> { throw new SecurityException("installs not allowed"); }));
+        assertFalse(Util.succeeds(() -> { throw new IllegalStateException(); }));
+    }
+
+    @Test
+    public void namesAreListedUnderTheirLetterWithoutAccents() {
+        assertEquals('O', MainActivity.firstLetter("Österreich"));
+        assertEquals('E', MainActivity.firstLetter("état"));
+        assertEquals('C', MainActivity.firstLetter("Côte d'Ivoire"));
+        assertEquals('B', MainActivity.firstLetter("brazil"));
+        assertEquals(0, MainActivity.firstLetter(""));
+        assertEquals(0, MainActivity.firstLetter(null));
+    }
+
+    @Test
+    public void categoriesAreNamedForTheListTheyFilter() {
+        List<Group> tv = Collections.singletonList(new Group(Group.CATEGORY, "news", "📰  News", 0));
+        assertEquals("Hits & top 40", MainActivity.categoryLabel("hits", true, tv));
+        assertEquals("R&B & soul", MainActivity.categoryLabel("rnb", true, tv));
+        // A TV list in the pop-up while radio is browsed (or the other way round) keeps its own names.
+        assertEquals("📰  News", MainActivity.categoryLabel("news", false, tv));
+        assertEquals("News", MainActivity.categoryLabel("news", true, tv)); // the radio genre of that name
+        assertEquals("Hits", MainActivity.categoryLabel("hits", false, tv)); // not a TV category: its key
+        assertEquals("Other", MainActivity.categoryLabel("", true, tv));
+    }
+
+    @Test
+    public void radioCountryCountsMatchWhatChoosingThemShows() {
+        assertEquals(2000, MainActivity.radioCountShown(null, "", 2000));
+        assertEquals(2000, MainActivity.radioCountShown(null, "  ", 2000));
+        assertEquals(0, MainActivity.radioCountShown("jazz", "", 2000)); // the genre kept for it shows fewer
+        assertEquals(0, MainActivity.radioCountShown(null, "café", 2000)); // so does a search
+    }
+
+    @Test
+    public void holdingLeftGoesBackOneScreenOnly() {
+        int left = android.view.KeyEvent.KEYCODE_DPAD_LEFT, back = android.view.KeyEvent.KEYCODE_BACK;
+        int down = android.view.KeyEvent.ACTION_DOWN, up = android.view.KeyEvent.ACTION_UP;
+        assertTrue(MainActivity.backOneScreen(left, down, 0));
+        assertFalse(MainActivity.backOneScreen(left, down, 1)); // held: the repeats do nothing
+        assertFalse(MainActivity.backOneScreen(left, down, 5));
+        assertFalse(MainActivity.backOneScreen(left, up, 0));
+        assertTrue(MainActivity.backOneScreen(back, up, 0));
+        assertFalse(MainActivity.backOneScreen(back, down, 0));
+    }
+
+    /** The texts the app passes to I18n.t / f / upper: each string that is an argument of its own (not one used inside an expression). */
+    private static java.util.Set<String> menuTexts() throws IOException {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        java.util.regex.Matcher call = java.util.regex.Pattern.compile("I18n\\.(?:t|f|upper)\\(").matcher("");
+        File[] files = new File("src/main/java/app/worldtv").listFiles((d, n) -> n.endsWith(".java") && !n.startsWith("I18n"));
+        assertNotNull(files);
+        assertTrue(files.length > 10);
+        for (File f : files) {
+            String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            call.reset(s);
+            while (call.find()) {
+                int depth = 1;
+                for (int j = call.end(); depth > 0 && j < s.length(); j++) {
+                    char c = s.charAt(j);
+                    if (c == '"') {
+                        int k = j + 1;
+                        while (s.charAt(k) != '"') k += s.charAt(k) == '\\' ? 2 : 1;
+                        // "device".equals(…) is a comparison, not a text shown
+                        if (depth == 1 && !s.startsWith(".", k + 1)) out.add(unescape(s.substring(j + 1, k)));
+                        j = k;
+                    } else if (c == '(') depth++;
+                    else if (c == ')') depth--;
+                    else if (c == ',' && depth == 1) break; // the arguments that fill in a template
+                }
+            }
+        }
+        return out;
+    }
+
+    /** A Java string literal's text, as the program sees it. */
+    private static String unescape(String literal) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < literal.length(); i++) {
+            char c = literal.charAt(i);
+            if (c != '\\') {
+                b.append(c);
+                continue;
+            }
+            char e = literal.charAt(++i);
+            if (e == 'n') b.append('\n');
+            else if (e == 't') b.append('\t');
+            else if (e == 'u') {
+                b.append((char) Integer.parseInt(literal.substring(i + 1, i + 5), 16));
+                i += 4;
+            } else b.append(e);
+        }
+        return b.toString();
+    }
+
+    @Test
+    public void everyMenuTextIsTranslated() throws Exception {
+        java.util.Set<String> texts = menuTexts();
+        assertTrue(texts.size() > 200);
+        assertTrue(texts.contains("Previous station"));
+        List<String> missing = new java.util.ArrayList<>();
+        for (String t : texts) if (!I18n.translated(t)) missing.add(t);
+        assertEquals("texts without a translation into every language", Collections.emptyList(), missing);
+    }
+
+    @Test
+    public void burstsOfWorkRunOncePerInterval() {
+        Throttle t = new Throttle(150);
+        assertEquals(0, t.request(1_000));   // first: at once
+        t.ran(1_000);
+        assertEquals(100, t.request(1_050)); // soon after: at the end of the interval
+        assertEquals(-1, t.request(1_060));  // more meanwhile: covered by the one waiting
+        assertEquals(-1, t.request(1_149));
+        t.ran(1_150);
+        assertEquals(150, t.request(1_150));
+        t.cancel();                           // the Guide closed: the wait is forgotten
+        assertEquals(0, t.request(1_400));   // a quiet moment later: at once again
+    }
+
+    @Test
+    public void languagesAreNamedInTheMenuLanguage() {
+        try {
+            I18n.set("en");
+            assertEquals("English", MainActivity.languageName("en"));
+            assertEquals("English", MainActivity.languageName("en-US"));
+            assertEquals("German", MainActivity.languageName("de"));
+            assertEquals("", MainActivity.languageName("und"));
+            assertEquals("", MainActivity.languageName(null));
+            I18n.set("fr");
+            assertEquals("Allemand", MainActivity.languageName("de")); // capitalised, as a menu entry
+        } finally {
+            I18n.set("en");
+        }
+    }
+
+    @Test
+    public void streamsAreLabelledTheSameWhereverTheyAreListed() {
+        Channel c = new Channel(false, "a", "A");
+        c.sources.add(new Channel.Source("https://a.example/1", null, null, "720p", "East", false));
+        c.sources.add(new Channel.Source("https://b.example/2", null, null, "480p", "West", true));
+        assertEquals("Stream 1 of 2  ·  East  ·  720p", c.streamLabel(0));
+        assertEquals("Stream 2 of 2  ·  West  ·  480p  ·  🔒 region-locked", c.streamLabel(1));
+        assertEquals("Stream 2 of 2  ·  West  ·  480p  ·  🔒 region-locked", c.meta(1)); // no country or categories
+        assertEquals("East  ·  720p", c.streamDescription(0));
+        assertEquals("West  ·  480p  ·  🔒 region-locked", c.streamDescription(1));
+        assertEquals("Stream 2 of 2  ·  West  ·  480p  ·  🔒 region-locked", c.streamLabel(5)); // past the end: the last
+    }
+
+    @Test
+    public void theRadioClockTurnsWithTheMinute() {
+        long minute = 1_800_000_000_000L - 1_800_000_000_000L % 60_000; // on a minute
+        assertEquals(60_000, MainActivity.untilNextMinute(minute));
+        assertEquals(15_000, MainActivity.untilNextMinute(minute + 45_000));
+        assertEquals(60_500, MainActivity.untilNextMinute(minute + 59_500)); // too close: the one after
+    }
+
+    @Test
+    public void countryListsCountWhatEachCountryWouldShow() {
+        Channel a = new Channel(false, "a", "A"), b = new Channel(false, "b", "B"), c = new Channel(false, "c", "C");
+        a.country = "FR";
+        b.country = "FR";
+        c.country = "US";
+        TvRepository.Data data = new TvRepository.Data(java.util.Arrays.asList(a, b, c), new HashMap<>(), new HashMap<>(),
+                java.util.Arrays.asList(new Group(Group.COUNTRY, "FR", "France", 2), new Group(Group.COUNTRY, "US", "USA", 1),
+                        new Group(Group.COUNTRY, "DE", "Germany", 4)),
+                Collections.emptyList());
+        // Only the French ones match the other filters: the US and Germany have none, but Germany is the one chosen.
+        List<String[]> items = MainActivity.countryItems(data, java.util.Arrays.asList(a, b), "DE");
+        assertEquals(3, items.size());
+        assertEquals("*", items.get(0)[0]);
+        assertEquals("🌍  All countries  ·  2", items.get(0)[1]);
+        assertEquals("France  ·  2", items.get(1)[1]);
+        assertEquals("DE", items.get(2)[0]);
+        assertEquals("Germany  ·  0", items.get(2)[1]);
+    }
+
+    @Test
+    public void okIsAPressOrAHoldNeverBoth() {
+        PressOrHold ok = new PressOrHold();
+        // A quick press: down, up.
+        assertEquals(PressOrHold.NOTHING, ok.key(true, 0, false));
+        assertEquals(PressOrHold.PRESS, ok.key(false, 0, false));
+        // Held: one repeat isn't a hold yet; the second is, once; letting go then does nothing.
+        assertEquals(PressOrHold.NOTHING, ok.key(true, 0, false));
+        assertEquals(PressOrHold.NOTHING, ok.key(true, 1, false));
+        assertEquals(PressOrHold.HOLD, ok.key(true, 2, false));
+        assertEquals(PressOrHold.NOTHING, ok.key(true, 3, false));
+        assertEquals(PressOrHold.NOTHING, ok.key(false, 0, false));
+        // A remote that marks the hold itself, on the first repeat.
+        ok.key(true, 0, false);
+        assertEquals(PressOrHold.HOLD, ok.key(true, 1, true));
+        ok.key(false, 0, false);
+        // OK let go here after it went down somewhere else (it opened this list): nothing.
+        assertEquals(PressOrHold.NOTHING, ok.key(false, 0, false));
+        assertEquals(PressOrHold.NOTHING, ok.key(true, 5, true)); // a hold that began elsewhere
+        // The screen changed while it was down.
+        ok.key(true, 0, false);
+        ok.reset();
+        assertEquals(PressOrHold.NOTHING, ok.key(false, 0, false));
+    }
+
+    @Test
+    public void aPaneBuffersLessWhileOtherStreamsShareTheScreen() {
+        PaneLoadControl c = new PaneLoadControl();
+        androidx.media3.exoplayer.analytics.PlayerId id = androidx.media3.exoplayer.analytics.PlayerId.UNSET;
+        c.onPrepared(id);
+        c.onTracksSelected(loadParams(id, 0, false), new androidx.media3.exoplayer.source.TrackGroupArray(),
+                new androidx.media3.exoplayer.trackselection.ExoTrackSelection[0]);
+        // Alone, a stream buffers up to 50 s (media3's own default); with others on screen, 12 s.
+        assertTrue(c.shouldContinueLoading(loadParams(id, 20_000_000, false)));
+        c.multiView = true;
+        assertFalse(c.shouldContinueLoading(loadParams(id, 20_000_000, false)));
+        assertTrue(c.shouldContinueLoading(loadParams(id, 11_000_000, false)));
+        // Multi-view panes start playing with 1.5 s buffered; a stream alone with 1 s (media3's default).
+        assertFalse(c.shouldStartPlayback(loadParams(id, 1_200_000, false)));
+        c.multiView = false;
+        assertTrue(c.shouldStartPlayback(loadParams(id, 1_200_000, false)));
+        assertTrue(c.shouldContinueLoading(loadParams(id, 20_000_000, false))); // back to one: buffers more again
+        c.onReleased(id);
+    }
+
+    private static androidx.media3.exoplayer.LoadControl.Parameters loadParams(androidx.media3.exoplayer.analytics.PlayerId id,
+            long bufferedUs, boolean rebuffering) {
+        return new androidx.media3.exoplayer.LoadControl.Parameters(id, androidx.media3.common.Timeline.EMPTY,
+                androidx.media3.exoplayer.LoadControl.EMPTY_MEDIA_PERIOD_ID, 0, bufferedUs, 1f, true, rebuffering,
+                androidx.media3.common.C.TIME_UNSET, androidx.media3.common.C.TIME_UNSET);
+    }
+
+    @Test
     public void pagesMergeIntoTheSortedListInOrder() {
         List<Integer> sorted = new java.util.ArrayList<>(java.util.Arrays.asList(1, 4, 7, 10));
-        MainActivity.mergeSorted(sorted, java.util.Arrays.asList(0, 4, 5, 11), Integer::compare);
-        assertEquals(java.util.Arrays.asList(0, 1, 4, 4, 5, 7, 10, 11), sorted);
-        List<Integer> empty = new java.util.ArrayList<>();
-        MainActivity.mergeSorted(empty, java.util.Arrays.asList(2, 3), Integer::compare);
-        assertEquals(java.util.Arrays.asList(2, 3), empty);
+        assertEquals(java.util.Arrays.asList(0, 1, 4, 4, 5, 7, 10, 11),
+                MainActivity.mergeSorted(sorted, java.util.Arrays.asList(0, 4, 5, 11), Integer::compare));
+        // The list a pane plays from stays as it was: its rows still match the pane's place in it.
+        assertEquals(java.util.Arrays.asList(1, 4, 7, 10), sorted);
+        assertEquals(java.util.Arrays.asList(2, 3), MainActivity.mergeSorted(new java.util.ArrayList<>(), java.util.Arrays.asList(2, 3), Integer::compare));
+        assertEquals(java.util.Arrays.asList(2, 3), MainActivity.mergeSorted(java.util.Arrays.asList(2, 3), new java.util.ArrayList<>(), Integer::compare));
     }
 
     @Test
@@ -1618,24 +2267,104 @@ public class WorldTVAuditTest {
         // 111 TV: three segments (≈29 s) with a 14 s target, so three target durations don't fit.
         String shortWindow = "#EXTM3U\r\n#EXT-X-VERSION:3\r\n#EXT-X-TARGETDURATION:14\r\n#EXT-X-MEDIA-SEQUENCE:62613\r\n"
                 + "#EXTINF:12.5,\r\na.ts\r\n#EXTINF:8.334,\r\nb.ts\r\n#EXTINF:8.333,\r\nc.ts\r\n";
-        String fixed = PlaylistRepair.startInsideWindow(shortWindow);
+        String fixed = startInside(shortWindow);
         assertTrue(fixed, fixed.startsWith("#EXTM3U\r\n#EXT-X-START:TIME-OFFSET=-14.584\n#EXT-X-VERSION:3"));
         assertEquals(fixed.replace("#EXT-X-START:TIME-OFFSET=-14.584\n", ""), shortWindow);
-        assertSame(fixed, PlaylistRepair.startInsideWindow(fixed)); // once is enough
+        assertSame(fixed, startInside(fixed)); // once is enough
 
         String longWindow = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n" + "#EXTINF:6.0,\ns.ts\n".repeat(5);
-        assertSame(longWindow, PlaylistRepair.startInsideWindow(longWindow)); // 24 s fit in 30 s
-        assertTrue(PlaylistRepair.startInsideWindow("#EXTM3U\n#EXT-X-TARGETDURATION:6\n" + "#EXTINF:6.0,\ns.ts\n".repeat(3))
+        assertSame(longWindow, startInside(longWindow)); // 24 s fit in 30 s
+        assertTrue(startInside("#EXTM3U\n#EXT-X-TARGETDURATION:6\n" + "#EXTINF:6.0,\ns.ts\n".repeat(3))
                 .contains("TIME-OFFSET=-9.000"));
         for (String told : new String[]{"#EXT-X-ENDLIST\n", "#EXT-X-START:TIME-OFFSET=-20\n",
                 "#EXT-X-SERVER-CONTROL:HOLD-BACK=20\n"}) {
             String pl = shortWindow + told;
-            assertSame(told, pl, PlaylistRepair.startInsideWindow(pl));
+            assertSame(told, pl, startInside(pl));
         }
-        String master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n";
-        assertSame(master, PlaylistRepair.startInsideWindow(master));
-        String broken = "#EXTM3U\n#EXT-X-TARGETDURATION:x\n#EXTINF:6.0,\ns.ts\n";
-        assertSame(broken, PlaylistRepair.startInsideWindow(broken));
+        assertNull(PlaylistRepair.repair("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n", new java.util.TreeMap<>())); // not a media playlist
+        for (String broken : new String[]{"#EXTM3U\n#EXT-X-TARGETDURATION:x\n#EXTINF:6.0,\ns.ts\n",
+                "#EXTM3U\n#EXT-X-TARGETDURATION:14\n#EXTINF:x,\ns.ts\n#EXTINF:6.0,\ns.ts\n"}) {
+            assertSame(broken, startInside(broken));
+        }
+        // The stamps are taken out in the same pass, and the start still goes in.
+        String stamped = "#EXTM3U\n#EXT-X-TARGETDURATION:14\n#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00Z\n#EXTINF:10.0,\na.ts\n";
+        assertEquals("#EXTM3U\n#EXT-X-START:TIME-OFFSET=-5.000\n#EXT-X-TARGETDURATION:14\n#EXTINF:10.0,\na.ts\n", startInside(stamped));
+    }
+
+    /** A media playlist as WorldTV hands it to the player. */
+    private static String startInside(String playlist) {
+        return PlaylistRepair.startInsideWindow(PlaylistRepair.repair(playlist, new java.util.TreeMap<>()));
+    }
+
+    @Test
+    public void playlistsWithBlankLinesBeforeTheHeaderAreRead() throws Exception {
+        // ExoPlayer's own parser skips these, so such a stream plays: it must not be turned away first.
+        for (String text : new String[]{"\r\n#EXTM3U\n#EXTINF:6,\na.ts\n", "  \n\t#EXTM3U\n", "\uFEFF\n#EXTM3U\n"}) {
+            byte[] playlist = text.getBytes(StandardCharsets.UTF_8);
+            assertArrayEquals(playlist, PlaylistRepair.read(new java.io.ByteArrayInputStream(playlist)));
+        }
+        // Read a little at a time while it is all blank, up to a limit.
+        byte[] lateHeader = (String.join("", Collections.nCopies(900, "\n")) + "#EXTM3U\n").getBytes(StandardCharsets.UTF_8);
+        assertArrayEquals(lateHeader, PlaylistRepair.read(new java.io.ByteArrayInputStream(lateHeader)));
+        byte[] onlyBlank = (String.join("", Collections.nCopies(2000, " ")) + "#EXTM3U\n").getBytes(StandardCharsets.UTF_8);
+        try {
+            PlaylistRepair.read(new java.io.ByteArrayInputStream(onlyBlank));
+            fail("read on through 2000 blanks");
+        } catch (androidx.media3.common.ParserException expected) {
+            // refused
+        }
+        byte[] notOne = "\n\n<html>#EXTM3U".getBytes(StandardCharsets.UTF_8);
+        try {
+            PlaylistRepair.read(new java.io.ByteArrayInputStream(notOne));
+            fail("a web page was read as a playlist");
+        } catch (androidx.media3.common.ParserException expected) {
+            // refused
+        }
+    }
+
+    @Test
+    public void onlyPlaylistsAreReadWhole() throws Exception {
+        byte[] playlist = "#EXTM3U\n#EXTINF:6,\na.ts\n".getBytes(StandardCharsets.UTF_8);
+        assertArrayEquals(playlist, PlaylistRepair.read(new java.io.ByteArrayInputStream(playlist)));
+        byte[] marked = ("\uFEFF" + "#EXTM3U\n").getBytes(StandardCharsets.UTF_8); // a byte-order mark first
+        assertArrayEquals(marked, PlaylistRepair.read(new java.io.ByteArrayInputStream(marked)));
+
+        // An address that is really an endless stream: given up after its first bytes.
+        int[] taken = {0};
+        java.io.InputStream endless = new java.io.InputStream() {
+            @Override public int read() {
+                taken[0]++;
+                return 0x47; // the first byte of every MPEG-TS packet
+            }
+        };
+        try {
+            PlaylistRepair.read(endless);
+            fail("an endless stream was read as a playlist");
+        } catch (IOException expected) {
+            assertTrue("read " + taken[0] + " bytes first", taken[0] <= 16);
+        }
+        for (String other : new String[]{"", "#EXT", "<html>"}) {
+            try {
+                PlaylistRepair.read(new java.io.ByteArrayInputStream(other.getBytes(StandardCharsets.UTF_8)));
+                fail("accepted " + other);
+            } catch (IOException expected) {
+                // refused
+            }
+        }
+        // A playlist that never ends is refused too, past 8 MB.
+        java.io.InputStream neverEnding = new java.io.SequenceInputStream(new java.io.ByteArrayInputStream(playlist), new java.io.InputStream() {
+            @Override public int read() {
+                taken[0]++;
+                return '\n';
+            }
+        });
+        taken[0] = 0;
+        try {
+            PlaylistRepair.read(neverEnding);
+            fail("a playlist without end was read");
+        } catch (IOException expected) {
+            assertTrue("read " + taken[0] + " bytes", taken[0] > 8_000_000 && taken[0] < 9_000_000);
+        }
     }
 
     @Test
@@ -1796,6 +2525,58 @@ public class WorldTVAuditTest {
 
 
     @Test
+    public void radioCountriesAreKeptByHowManyStationsTheyHold() {
+        java.util.Map<String, List<Integer>> m = RadioRepository.recentLists(10);
+        m.put("lu", Collections.nCopies(2, 0));
+        m.put("be", Collections.nCopies(3, 0));
+        m.put("nl", Collections.nCopies(4, 0));
+        assertEquals(3, m.size()); // 9 in all: many small countries fit
+        m.get("lu");               // used again
+        m.put("de", Collections.nCopies(6, 0)); // 15: the least recently used go until 10 fit
+        assertEquals(new HashSet<>(java.util.Arrays.asList("lu", "de")), m.keySet());
+        m.put("us", Collections.nCopies(50, 0)); // larger than the limit by itself: still kept, alone
+        assertEquals(Collections.singleton("us"), m.keySet());
+        m.put("us", Collections.nCopies(1, 0));  // loaded again, smaller
+        m.put("mt", Collections.nCopies(1, 0));
+        assertEquals(2, m.size());
+    }
+
+    @Test
+    public void radioStationsShareRepeatedTextsAndLinksAreListedOnce() throws Exception {
+        // Built at run time, so equal texts are separate objects, as they are when a reply is parsed.
+        JSONArray reply = new JSONArray();
+        for (int i = 0; i < 3; i++) {
+            reply.put(new JSONObject().put("stationuuid", "id" + i).put("name", "Station " + i)
+                    .put("url_resolved", "https://radio.example/" + (i == 2 ? 0 : i)) // the third repeats the first link
+                    .put("countrycode", new String("FR")).put("country", new String("France"))
+                    .put("tags", new String("jazz,swing")).put("languagecodes", new String("fr"))
+                    .put("codec", new String("MP3")).put("bitrate", 128));
+        }
+        reply.put(new JSONObject().put("name", "No id or link"));
+        List<Channel> list = RadioRepository.stations(reply, new HashSet<>(), new HashMap<>());
+        assertEquals(2, list.size());
+        Channel a = list.get(0), b = list.get(1);
+        assertEquals("Station 0", a.name);
+        assertEquals("Station 1", b.name);
+        assertEquals("France", a.countryName);
+        assertEquals("jazz / swing", a.tags);
+        assertEquals("MP3 128 kbps", a.sources.get(0).quality);
+        assertArrayEquals(new String[]{"fr"}, a.languages);
+        assertSame(a.country, b.country);
+        assertSame(a.countryName, b.countryName);
+        assertSame(a.tags, b.tags);
+        assertSame(a.sources.get(0).quality, b.sources.get(0).quality);
+        assertSame(a.languages[0], b.languages[0]);
+    }
+
+    @Test
+    public void groupNamesLeaveOutTheirFlag() {
+        assertEquals("France", new Group(Group.COUNTRY, "FR", "🇫🇷  France", 3).name());
+        assertEquals("Côte d'Ivoire", new Group(Group.COUNTRY, "CI", "🇨🇮  Côte d'Ivoire", 0).name());
+        assertEquals("News", new Group(Group.CATEGORY, "news", "News", 0).name());
+    }
+
+    @Test
     public void radioListCachesKeepOnlyTheMostRecentlyUsed() {
         java.util.Map<String, Integer> m = RadioRepository.recent(3);
         m.put("us", 1);
@@ -1918,11 +2699,30 @@ public class WorldTVAuditTest {
         assertEquals(end, Guide.move(null, end, 1, now, end));
 
         // The window stays on the half hour and moves only when the highlight would leave it
-        assertEquals(t, Guide.window(0, now, now, 2 * h));
-        assertEquals(t, Guide.window(t, t + h, now, 2 * h));
-        assertEquals(t + 5 * h / 2, Guide.window(t, t + 3 * h, now, 2 * h));
-        assertEquals(t + h, Guide.window(t + 5 * h / 2, t + h, now, 2 * h));
-        assertEquals(t, Guide.window(t - h, now, now, 2 * h));
+        assertEquals(t, Guide.window(0, now, now, 2 * h, 0));
+        assertEquals(t, Guide.window(t, t + h, now, 2 * h, 0));
+        assertEquals(t + 5 * h / 2, Guide.window(t, t + 3 * h, now, 2 * h, 0));
+        assertEquals(t + h, Guide.window(t + 5 * h / 2, t + h, now, 2 * h, 0));
+        assertEquals(t, Guide.window(t - h, now, now, 2 * h, 0));
+    }
+
+    @Test
+    public void guideStartsOnTheClocksHalfHourInEveryTimeZone() {
+        long m = 60_000, h = 60 * m;
+        long nepal = 5 * h + 45 * m;                 // UTC+5:45
+        long now = 1_000 * 24 * h + 10 * h + 7 * m;  // 10:07 UTC = 15:52 in Kathmandu
+        long from = Guide.window(0, now, now, 2 * h, nepal);
+        assertEquals(now - 22 * m, from);            // 15:30 there
+        assertEquals(0, (from + nepal) % (30 * m));
+        // The highlight moves three hours on: the window follows, still on that clock's half hours.
+        long later = Guide.window(from, now + 3 * h, now, 2 * h, nepal);
+        assertEquals(from + 2 * h + 30 * m, later);  // 18:00, half an hour before the highlight's 18:30
+        // West of UTC, and with no offset at all
+        long newfoundland = -(3 * h + 30 * m);       // 06:37 there
+        assertEquals(now - 7 * m, Guide.window(0, now, now, 2 * h, newfoundland));
+        long chatham = 12 * h + 45 * m;              // 22:52 there
+        assertEquals(now - 22 * m, Guide.window(0, now, now, 2 * h, chatham));
+        assertEquals(now - 7 * m, Guide.window(0, now, now, 2 * h, 0));
     }
 
     @Test
@@ -1992,7 +2792,7 @@ public class WorldTVAuditTest {
         assertEquals(-13, loud.gainDb(), 0.5);
         VolumeLeveler whisper = leveler();
         playTone(whisper, -40, 15);
-        assertEquals(VolumeLeveler.MAX_BOOST_DB, whisper.gainDb(), 0.1); // turned up only so far
+        assertEquals(10, whisper.gainDb(), 0.1); // turned up only so far
         // A pause doesn't turn the sound up.
         double before = quiet.gainDb();
         playTone(quiet, 0, 10);
@@ -2134,13 +2934,20 @@ public class WorldTVAuditTest {
         List<Channel> all = q.withGenre(null).filter(stations);
         assertEquals(2, all.size());
         int[] counts = RadioGenres.count(all);
+        int counted = 0;
         for (int i = 0; i < counts.length; i++) {
-            assertEquals(q.withGenre(RadioGenres.RADIO_GENRES[i][0]).filter(stations).size(), counts[i]);
+            String genre = RadioGenres.RADIO_GENRES[i][0];
+            // Only "Café mix" has genres, one station in each of its three; "Rock" isn't in the search.
+            int expected = genre.equals("jazz") || genre.equals("rock") || genre.equals("news") ? 1 : 0;
+            assertEquals(genre, expected, counts[i]);
+            assertEquals(genre, expected, q.withGenre(genre).filter(stations).size());
+            counted += counts[i];
         }
+        assertEquals(3, counted);
     }
 
     @Test
-    public void trimmedGuideCanLoadAgain() {
+    public void trimmedGuideCanLoadAgain() throws Exception {
         Guide guide = new Guide(null, ignored -> {});
         Guide.Ref ref = new Guide.Ref("", "file", "one");
         long now = System.currentTimeMillis();
@@ -2152,7 +2959,12 @@ public class WorldTVAuditTest {
             assertFalse(guide.confirmed(ref, now));
             assertTrue(guide.needsCheck(ref, now));
             guide.put(ref.file, Collections.singletonMap(ref.id, programs), now, guide.aheadMs());
-            assertSame(programs, guide.programs(ref, () -> fail()));
+            // A fresh schedule is answered from memory, without asking for the file again.
+            // (The callback runs on Guide's own thread, so it is recorded here and checked on this one.)
+            AtomicBoolean loadedAgain = new AtomicBoolean(false);
+            assertSame(programs, guide.programs(ref, () -> loadedAgain.set(true)));
+            for (int i = 0; i < 15 && !loadedAgain.get(); i++) Thread.sleep(20);
+            assertFalse("a fresh schedule was fetched again", loadedAgain.get());
         } finally {
             guide.shutdown();
         }
@@ -2168,8 +2980,8 @@ public class WorldTVAuditTest {
         String original = b.toString();
         java.util.TreeMap<Long, Long> counts = new java.util.TreeMap<>();
         assertSame(original, PlaylistRepair.repair(original, counts).text);
-        assertEquals(PlaylistRepair.KEEP + 1, counts.size());
-        assertEquals(1999L - PlaylistRepair.KEEP, counts.firstKey().longValue());
+        assertEquals(301, counts.size()); // the newest 300 segments and the one before them
+        assertEquals(1699L, counts.firstKey().longValue());
         String next = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1999\n#EXTINF:6,\n1999.ts\n";
         assertTrue(PlaylistRepair.repair(next, counts).text.contains("#EXT-X-DISCONTINUITY-SEQUENCE:1"));
     }

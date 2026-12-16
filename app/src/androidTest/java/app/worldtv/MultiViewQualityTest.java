@@ -20,7 +20,6 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.MediaLoadData;
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -62,20 +61,22 @@ public class MultiViewQualityTest {
         final PaneSelection.Limit limit = new PaneSelection.Limit();
         ExoPlayer player;
         volatile int loading; // the rate of the level loading now
+        volatile int highest; // the highest rate it loaded
         volatile int stalls;  // times it waited for data after it first played
         volatile boolean played;
         long lastPosition;
 
         void start(String uri) {
-            player = new ExoPlayer.Builder(context, new WholePictures(context))
+            player = MainActivity.panePlayer(context, new WholePictures(context), limit, new PaneLoadControl(), true)
                     .setLooper(thread.getLooper())
-                    .setLoadControl(MainActivity.multiViewLoadControl())
-                    .setTrackSelector(new DefaultTrackSelector(context, new PaneSelection(limit, MainActivity.MULTI_VIEW_BETTER_AFTER_MS)))
                     .build();
             player.setVolume(0f);
             player.addAnalyticsListener(new AnalyticsListener() {
                 @Override public void onDownstreamFormatChanged(EventTime time, MediaLoadData data) {
-                    if (data.trackFormat != null && data.trackType != C.TRACK_TYPE_AUDIO) loading = data.trackFormat.bitrate;
+                    if (data.trackFormat != null && data.trackType != C.TRACK_TYPE_AUDIO) {
+                        loading = data.trackFormat.bitrate;
+                        highest = Math.max(highest, loading);
+                    }
                 }
 
                 @Override public void onPlaybackStateChanged(EventTime time, int state) {
@@ -135,7 +136,7 @@ public class MultiViewQualityTest {
         });
         waitFor("the main pane at the top level and the side pane at the lowest", 15_000,
                 () -> main.loading == TOP && side.loading == LOW && main.player.isPlaying() && side.player.isPlaying());
-        assertEquals("the side pane went over its limit", LOW, side.loading);
+        assertEquals("the side pane went over its limit", LOW, side.highest);
 
         long swappedAt = SystemClock.elapsedRealtime();
         swapped.run(); // the side pane is put in the main view

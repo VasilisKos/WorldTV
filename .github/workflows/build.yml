@@ -12,6 +12,11 @@ on:
 permissions:
   contents: write
 
+# Two pushes in a row publish one after the other, never both at once over the same release.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -38,13 +43,14 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/worldtv-release.p12"
           echo "WORLDTV_KEYSTORE=$RUNNER_TEMP/worldtv-release.p12" >> "$GITHUB_ENV"
 
-      - name: Build APK
+      # Nothing is published unless every unit test and the lint checks pass.
+      - name: Test and build APK
         env:
           WORLDTV_KEYSTORE_PASSWORD: ${{ secrets.WORLDTV_KEYSTORE_PASSWORD }}
           WORLDTV_KEY_ALIAS: worldtv
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew testReleaseUnitTest lintRelease assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk WorldTV.apk
 
       - name: Remove the signing key
@@ -58,7 +64,8 @@ jobs:
           path: WorldTV.apk
 
       # One release per version, tagged v<versionName> from app/build.gradle. Pushing again without
-      # changing the version replaces that release, so the list stays one entry per version.
+      # changing the version replaces that release and moves its tag to the new commit, so the list
+      # stays one entry per version and the tag always names the code the APK was built from.
       # The newest APK (for Google TV / Android TV and Fire TV alike) is always at the same link:
       # https://github.com/<you>/<repo>/releases/latest/download/WorldTV.apk
       - name: Publish release
@@ -72,12 +79,10 @@ jobs:
           fi
           git log -1 --pretty=%B | grep -v '^Co-Authored-By:' > notes.md
           if gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release upload "v$VERSION" WorldTV.apk --clobber
-            gh release edit "v$VERSION" --title "WorldTV $VERSION" --notes-file notes.md --latest
-          else
-            gh release create "v$VERSION" WorldTV.apk --title "WorldTV $VERSION" \
-              --notes-file notes.md --target "$GITHUB_SHA" --latest
+            gh release delete "v$VERSION" --cleanup-tag --yes
           fi
+          gh release create "v$VERSION" WorldTV.apk --title "WorldTV $VERSION" \
+            --notes-file notes.md --target "$GITHUB_SHA" --latest
 
       # Only the newest three releases are kept; older ones (and their tags) are removed.
       - name: Remove old releases

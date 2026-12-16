@@ -41,7 +41,9 @@ final class BackupServer {
     static final int DEFAULT_PORT = 8765;
     private static final int MAX_LINE_BYTES = 8192;
     private static final int MAX_HEADERS = 64;
-    static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
+    /** The largest setup taken or sent: by the website, and between TVs in both directions. */
+    static final int MAX_BODY_BYTES = 8 * 1024 * 1024;
+    private static final long ACCEPT_RETRY_MS = 250;
     /** The companion website's address; its requests are below it. */
     static final String PAGE = "/worldtv";
 
@@ -118,20 +120,22 @@ final class BackupServer {
         java.util.function.Supplier<InputStream> source = icon;
         if (source == null) return null;
         try (InputStream in = source.get()) {
-            ByteArrayOutputStream b = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
-            return b.toByteArray();
+            return Util.readAll(in, MAX_BODY_BYTES);
         } catch (IOException | RuntimeException e) {
             return null;
         }
     }
 
     int start() throws IOException {
+        return start(DEFAULT_PORT);
+    }
+
+    /** @param preferred the port to listen on, if it is free (0: any free one) */
+    int start(int preferred) throws IOException {
         stop();
         ServerSocket ss;
         try {
-            ss = new ServerSocket(DEFAULT_PORT);
+            ss = new ServerSocket(preferred);
         } catch (IOException e) {
             ss = new ServerSocket(0);
         }
@@ -142,7 +146,8 @@ final class BackupServer {
         port = bound.getLocalPort();
         running = true;
         Thread t = new Thread(() -> {
-            while (running) {
+            // Its own socket decides: a later start() sets `running` again for another one.
+            while (running && !bound.isClosed()) {
                 try {
                     Socket sock = bound.accept();
                     try {
@@ -153,8 +158,13 @@ final class BackupServer {
                         } catch (IOException ignored) {
                         }
                     }
-                } catch (IOException ignored) {
-                    if (!running) break;
+                } catch (IOException e) {
+                    if (!running || bound.isClosed()) break;
+                    try {
+                        Thread.sleep(ACCEPT_RETRY_MS); // out of sockets, for one: no busy loop meanwhile
+                    } catch (InterruptedException interrupted) {
+                        break;
+                    }
                 }
             }
         }, "wtv-backup");
@@ -215,6 +225,21 @@ final class BackupServer {
 
     private void handle(Socket sock) {
         try (Socket s = sock) {
+            try {
+                serve(s);
+            } catch (RuntimeException | StackOverflowError e) {
+                // A request this TV can't make sense of (JSON nested thousands deep, for one) is refused: it
+                // must never close WorldTV.
+                Diagnostics.log("A request from the home network was refused: " + e.getClass().getSimpleName());
+                writeResponse(s.getOutputStream(), "400 Bad Request", "text/plain", "",
+                        "Bad request".getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    private void serve(Socket s) throws IOException {
+        {
             s.setSoTimeout(10000);
             InputStream in = new BufferedInputStream(s.getInputStream());
             OutputStream out = s.getOutputStream();
@@ -370,7 +395,6 @@ final class BackupServer {
                     if (onRestored != null) onRestored.run();
                 }
             }
-        } catch (IOException ignored) {
         }
     }
 
@@ -454,15 +478,21 @@ final class BackupServer {
     }
 
     /** The JSON sent with a request, or null after answering that it's no good. */
-    private static String readJson(InputStream in, OutputStream out, String contentType, int contentLength) throws IOException {
+    /** Whether a JSON body of an allowed size is coming; answers the request itself when not. */
+    private static boolean jsonComing(OutputStream out, String contentType, int contentLength, int max) throws IOException {
         if (contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith("application/json")) {
             writeJson(out, "415 Unsupported Media Type", "{\"ok\":false,\"error\":\"JSON content type required\"}");
-            return null;
+            return false;
         }
-        if (contentLength <= 0 || contentLength > MAX_BODY_BYTES) {
+        if (contentLength <= 0 || contentLength > max) {
             writeJson(out, "400 Bad Request", "{\"ok\":false,\"error\":\"Invalid size\"}");
-            return null;
+            return false;
         }
+        return true;
+    }
+
+    private static String readJson(InputStream in, OutputStream out, String contentType, int contentLength) throws IOException {
+        if (!jsonComing(out, contentType, contentLength, MAX_BODY_BYTES)) return null;
         byte[] buf = readExact(in, contentLength);
         if (buf.length != contentLength) {
             writeJson(out, "400 Bad Request", "{\"ok\":false,\"error\":\"Incomplete upload\"}");
@@ -553,7 +583,7 @@ final class BackupServer {
                         .put("name", host.name())
                         .put("model", host.model())
                         .put("version", host.version())
-                        .put("groups", safeArray(prefs.getString("groups", "[]")).length())
+                        .put("groups", Util.array(prefs.getString("groups", "[]")).length())
                         .toString());
             } catch (JSONException e) {
                 writeJson(out, "500 Internal Server Error", "{\"ok\":false}");
@@ -565,14 +595,7 @@ final class BackupServer {
             writeJson(out, "404 Not Found", "{\"ok\":false}");
             return;
         }
-        if (contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith("application/json")) {
-            writeJson(out, "415 Unsupported Media Type", "{\"ok\":false}");
-            return;
-        }
-        if (contentLength <= 0 || contentLength > (offer ? MAX_BODY_BYTES : MAX_LINE_BYTES)) {
-            writeJson(out, "400 Bad Request", "{\"ok\":false}");
-            return;
-        }
+        if (!jsonComing(out, contentType, contentLength, offer ? MAX_BODY_BYTES : MAX_LINE_BYTES)) return;
         if (!asking.compareAndSet(false, true)) { // one question at a time
             writeJson(out, "409 Conflict", "{\"ok\":false}");
             return;
@@ -672,14 +695,6 @@ final class BackupServer {
         out.flush();
     }
 
-    private static JSONArray safeArray(String raw) {
-        try {
-            return new JSONArray(raw);
-        } catch (Exception e) {
-            return new JSONArray();
-        }
-    }
-
     /** Exports settings, groups, custom channels/stations, recents and stats as JSON. */
     static String exportBackup(SharedPreferences prefs) {
         JSONObject root = new JSONObject();
@@ -694,10 +709,10 @@ final class BackupServer {
                 }
             }
             root.put("settings", settings);
-            if (prefs.contains("groups")) root.put("groups", safeArray(prefs.getString("groups", "[]")));
-            else root.put("favorites", safeArray(prefs.getString("favorites", "[]"))); // of older versions
-            root.put("custom", safeArray(prefs.getString("custom", "[]")));
-            root.put("recents", safeArray(prefs.getString("recents", "[]")));
+            if (prefs.contains("groups")) root.put("groups", Util.array(prefs.getString("groups", "[]")));
+            else root.put("favorites", Util.array(prefs.getString("favorites", "[]"))); // of older versions
+            root.put("custom", Util.array(prefs.getString("custom", "[]")));
+            root.put("recents", Util.array(prefs.getString("recents", "[]")));
             String st = prefs.getString("stats", null);
             if (st != null && !st.isEmpty()) {
                 try {
@@ -705,7 +720,7 @@ final class BackupServer {
                 } catch (JSONException ignored) {
                 }
             }
-            return root.toString(2);
+            return root.toString(); // compact: the same setup stays under the size limit for longer
         } catch (JSONException e) {
             return root.toString();
         }

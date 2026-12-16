@@ -9,7 +9,6 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -373,7 +372,7 @@ final class TvRepository {
             String flag = cn != null && cn[1] != null ? cn[1] : Util.flag(code);
             countryGroups.add(new Group(Group.COUNTRY, code, flag + "  " + name, e.getValue().size()));
         }
-        Collections.sort(countryGroups, (a, b) -> I18n.compare(stripFlag(a.label), stripFlag(b.label)));
+        Collections.sort(countryGroups, (a, b) -> I18n.compare(a.name(), b.name()));
         if (unsorted != null) countryGroups.add(unsorted);
 
         List<Group> categoryGroups = new ArrayList<>();
@@ -389,9 +388,8 @@ final class TvRepository {
     // ------------------------------------------------------------------ the merged catalog on disk
 
     static void write(Catalog c, File file, String signature) throws IOException {
-        File tmp = new File(file.getPath() + ".part");
-        boolean ok = false;
-        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 65536))) {
+        Util.writeAtomically(file, raw -> {
+            DataOutputStream out = new DataOutputStream(new BufferedOutputStream(raw, 65536));
             out.writeInt(CATALOG_FORMAT);
             out.writeUTF(signature);
             out.writeInt(c.countries.size());
@@ -426,16 +424,8 @@ final class TvRepository {
                 }
             }
             out.writeInt(CATALOG_FORMAT); // complete
-            ok = true;
-        } finally {
-            if (!ok) //noinspection ResultOfMethodCallIgnored
-                tmp.delete();
-        }
-        if (!tmp.renameTo(file)) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            throw new IOException("Can't save " + file.getName());
-        }
+            out.flush();
+        });
     }
 
     /** @throws IOException when there is none, or it was made from other downloads */
@@ -493,11 +483,6 @@ final class TvRepository {
     }
 
     private static final java.util.regex.Pattern PLAIN_FEED = java.util.regex.Pattern.compile("[SFUH]?H?D|4K");
-
-    private static String stripFlag(String label) {
-        int i = label.indexOf("  ");
-        return i >= 0 ? label.substring(i + 2) : label;
-    }
 
     private static List<Channel> list(Map<String, List<Channel>> m, String key) {
         List<Channel> l = m.get(key);

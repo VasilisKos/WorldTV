@@ -17,7 +17,7 @@ import java.util.List;
  * for part of its description. Texts are written as "OK  open   ·   BACK  close" or "OK  ·  open".
  */
 final class KeyHints {
-    private static final int CAP = 0x2EFFFFFF, KEY = 0xFFE6EDF3; // the key's name is as bright as a title
+    private static final int CAP = 0x2EFFFFFF, KEY = Palette.TEXT; // the key's name is as bright as a title
 
     private KeyHints() {
     }

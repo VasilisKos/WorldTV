@@ -15,7 +15,6 @@ import android.view.animation.DecelerateInterpolator;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -62,7 +61,7 @@ final class GlobeView extends View {
     }
 
     private static final int OCEAN_IN = 0xFF1B3C63, OCEAN_OUT = 0xFF0A1729, LAND = 0xFF4F7CA8,
-            LAND_EMPTY = 0xFF22303F, BORDER = 0x66C9D6E3, SELECTED = 0xFF3B82F6, GLOW = 0x553B82F6,
+            LAND_EMPTY = 0xFF22303F, BORDER = 0x66C9D6E3, SELECTED = Palette.ACCENT, GLOW = 0x55000000 | (Palette.ACCENT & 0xFFFFFF),
             EXPLORED = 0xFFE0A33A;
 
     private final List<Country> countries = new ArrayList<>();
@@ -149,15 +148,13 @@ final class GlobeView extends View {
     /** Loads the bundled country shapes. Thread-safe and idempotent; only the first call does any work. */
     synchronized void load() throws Exception {
         if (loaded) return;
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        byte[] bytes;
         try (InputStream in = getContext().getAssets().open("countries.json")) {
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) > 0) bytes.write(buf, 0, n);
+            bytes = Util.readAll(in, 16 * 1024 * 1024);
         }
         List<Country> parsed = new ArrayList<>();
         Map<String, Country> map = new HashMap<>();
-        JSONArray a = new JSONArray(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+        JSONArray a = new JSONArray(new String(bytes, StandardCharsets.UTF_8));
         for (int i = 0; i < a.length(); i++) {
             JSONObject o = a.getJSONObject(i);
             JSONArray rings = o.getJSONArray("p");

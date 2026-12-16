@@ -8,8 +8,6 @@ import org.json.JSONException;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,17 +27,7 @@ final class Customs {
 
     Customs(SharedPreferences prefs) {
         this.prefs = prefs;
-        try {
-            JSONArray a = new JSONArray(prefs.getString("custom", "[]"));
-            for (int i = 0; i < a.length(); i++) {
-                try {
-                    Channel c = Channel.fromJson(a.getJSONObject(i));
-                    map.put(c.key(), c);
-                } catch (JSONException ignored) {
-                }
-            }
-        } catch (JSONException ignored) {
-        }
+        for (Channel c : Channel.listFromJson(prefs.getString("custom", "[]"))) map.put(c.key(), c);
     }
 
     List<Channel> list(boolean radio) {
@@ -64,12 +52,7 @@ final class Customs {
     }
 
     private void save() {
-        JSONArray a = new JSONArray();
-        try {
-            for (Channel c : map.values()) a.put(c.toJson());
-        } catch (JSONException ignored) {
-        }
-        prefs.edit().putString("custom", a.toString()).apply();
+        prefs.edit().putString("custom", Channel.listToJson(map.values())).apply();
     }
 
     static boolean isLink(String link) {
@@ -77,17 +60,7 @@ final class Customs {
     }
 
     static String streamId(String url) {
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8));
-            StringBuilder id = new StringBuilder("custom:");
-            for (byte b : hash) {
-                id.append(Character.forDigit((b & 255) >>> 4, 16));
-                id.append(Character.forDigit(b & 15, 16));
-            }
-            return id.toString();
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new AssertionError(impossible);
-        }
+        return "custom:" + Util.sha256Hex(url);
     }
 
     static Channel make(boolean radio, String name, String url, String logo) {

@@ -237,10 +237,15 @@ final class Stats {
 
     /** @param stream the address of the stream played and how it's shown, or null when the channel has only one */
     void add(Channel c, String stream, String streamName, long ms) {
+        add(c, stream, streamName, ms, true);
+    }
+
+    /** @param total whether it also counts as time tuned in (in multi-view only one pane's time does) */
+    void add(Channel c, String stream, String streamName, long ms, boolean total) {
         if (c == null || ms <= 0) return;
         Entry e = entry(c);
         e.ms += ms;
-        lifetime[c.radio ? 1 : 0] += ms;
+        if (total) lifetime[c.radio ? 1 : 0] += ms;
         int y = thisYear();
         if (stream != null) {
             Stream s = e.streams.get(stream);
@@ -250,17 +255,24 @@ final class Stats {
             s.years.merge(y, ms, Long::sum);
         }
         e.years.put(y, e.yearMs(y) + ms);
-        String today = day(new Date());
-        long[] t = days.get(today);
-        if (t == null) days.put(today, t = new long[2]);
-        t[c.radio ? 1 : 0] += ms;
+        if (total) {
+            String today = day(new Date());
+            long[] t = days.get(today);
+            if (t == null) days.put(today, t = new long[2]);
+            t[c.radio ? 1 : 0] += ms;
+        }
         dirty = true;
     }
 
     /** A play was started. */
     void tried(Channel c) {
         if (c == null) return;
-        entry(c).tries++;
+        Entry e = entry(c);
+        e.tries++;
+        try { // kept as it is now: its streams' addresses change over time
+            e.json = c.toJson().toString();
+        } catch (JSONException ignored) {
+        }
         dirty = true;
     }
 
@@ -590,7 +602,7 @@ final class Stats {
 
     private static String displayName(Entry e, Stream s) {
         return s == null || s.name == null || s.name.isEmpty() || s.name.equals(e.name)
-                ? e.name : e.name + " · " + s.name;
+                ? e.name : e.name + Channel.KINDS_TIGHT + s.name;
     }
 
     // ---- the year ----
@@ -663,16 +675,66 @@ final class Stats {
 
     private boolean restoring;
 
-    synchronized boolean beginRestore() {
-        if (restoring) return false;
-        restoring = true;
-        return true;
+    boolean beginRestore() {
+        synchronized (writing) { // a save that is being written finishes first; one still waiting is dropped
+            synchronized (this) {
+                if (restoring) return false;
+                restoring = true;
+                if (unwritten != null) dirty = true; // written after all if the restore fails
+                unwritten = null;
+                return true;
+            }
+        }
     }
 
     synchronized void resumeSaving() { restoring = false; }
 
-    synchronized void save() {
-        if (restoring || !dirty) return;
+    private final Object writing = new Object();
+    /** What the latest save holds, until it is written. */
+    private JSONObject unwritten;
+
+    private static final class Writer {
+        static final java.util.concurrent.ExecutorService THREAD = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "wtv-stats");
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    /** The thread that {@link #saveSoon} writes on. */
+    static java.util.concurrent.ExecutorService writer() {
+        return Writer.THREAD;
+    }
+
+    /** Saved when this returns: for leaving WorldTV, and before a backup or a sync reads what is stored. */
+    void save() {
+        stage();
+        write();
+    }
+
+    /**
+     * Saves without holding up the caller: turning everything into text takes a moment on a slow TV, too long for
+     * the thread that draws the screen while something plays.
+     */
+    void saveSoon() {
+        if (stage()) writer().execute(this::write);
+    }
+
+    /** Writes the latest save that isn't written yet; an older one never replaces a newer one. */
+    private void write() {
+        synchronized (writing) {
+            JSONObject o;
+            synchronized (this) {
+                o = unwritten;
+                unwritten = null;
+            }
+            if (o != null) prefs.edit().putString("stats", o.toString()).apply();
+        }
+    }
+
+    /** Notes everything as it is now; returns whether there is something new to write. */
+    private synchronized boolean stage() {
+        if (restoring || !dirty) return false;
         dirty = false;
         // Keep the busiest channels and about a year of days so the stored data stays small.
         // (A recent failure is kept ahead of channels that were only flicked past, so hiding failed streams works.)
@@ -722,8 +784,10 @@ final class Stats {
                 d.put(x.getKey(), new JSONArray().put(x.getValue()[0]).put(x.getValue()[1]));
             }
             o.put("days", d);
-            prefs.edit().putString("stats", o.toString()).apply();
+            unwritten = o;
+            return true;
         } catch (JSONException ignored) {
+            return false;
         }
     }
 }

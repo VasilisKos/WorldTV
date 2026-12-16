@@ -129,9 +129,8 @@ public class MultiViewSoundTest {
 
     /** A pane's player, made as WorldTV makes one for multi-view. */
     private ExoPlayer pane(int index, String uri) {
-        ExoPlayer p = new ExoPlayer.Builder(context, new WholePictures(context))
+        ExoPlayer p = MainActivity.panePlayer(context, new WholePictures(context), new PaneSelection.Limit(), new PaneLoadControl(), true)
                 .setLooper(thread.getLooper())
-                .setLoadControl(MainActivity.multiViewLoadControl())
                 .build();
         p.setVolume(0f); // silent on a TV someone may be near
         p.addAnalyticsListener(new AnalyticsListener() {

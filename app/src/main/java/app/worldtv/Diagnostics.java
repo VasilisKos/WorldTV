@@ -15,7 +15,6 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -500,9 +499,6 @@ final class Diagnostics {
     }
 
     private static String read(InputStream in) throws IOException {
-        ByteArrayOutputStream b = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        for (int n; b.size() < MAX_READ_BYTES && (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
-        return new String(b.toByteArray(), StandardCharsets.UTF_8);
+        return new String(Util.readStart(in, MAX_READ_BYTES), StandardCharsets.UTF_8);
     }
 }

@@ -11,10 +11,11 @@ android {
         applicationId = 'app.worldtv'
         minSdk = 24
         targetSdk = 35
-        // versionName is what people see: one small step per published release (1.1 -> 1.2).
+        // versionName is what people see: one small step per published release (1.2.11 -> 1.2.12),
+        // a larger one for a big update (1.1.17 -> 1.2.0).
         // versionCode only ever goes up by 1 per release; Android won't install a lower one over a higher one.
-        versionCode = 38
-        versionName = '1.2.12'
+        versionCode = 39
+        versionName = '1.3.0'
         // Device tests: connectedDebugAndroidTest (timing that a unit test can't measure, such as sound starting).
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
     }
@@ -35,6 +36,12 @@ android {
         if (local.exists()) local.withInputStream { signing.load(it) }
     }
     def hasReleaseKey = signing['storeFile'] != null
+    gradle.taskGraph.whenReady { graph ->
+        if (!hasReleaseKey && graph.allTasks.any { it.name == 'packageRelease' }) {
+            logger.warn('WorldTV: no release key found, so this release APK is signed with the debug key. ' +
+                    'It will not install over the published app.')
+        }
+    }
 
     signingConfigs {
         if (hasReleaseKey) {
@@ -88,7 +95,8 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer-dash:$media3"
 
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.json:json:20240303'
+    // Android's own org.json, so JSON behaves in tests as it does on a TV (Maven's org.json differs: nulls, nesting limits).
+    testImplementation 'com.vaadin.external.google:android-json:0.0.20131108.vaadin1'
     testImplementation 'net.sf.kxml:kxml2:2.3.0' // XmlPullParser, built into Android
 
     androidTestImplementation 'androidx.test:runner:1.7.0'

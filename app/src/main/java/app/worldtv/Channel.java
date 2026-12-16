@@ -107,7 +107,7 @@ public class Channel {
         for (int i = 0; i < sources.size(); i++) {
             if (i == stream || !nameAndQuality(i).equals(text)) continue;
             String url = sources.get(stream).url, site = Customs.hostName(url);
-            return site.equals(url) ? "" : "  ·  " + site;
+            return site.equals(url) ? "" : KINDS + site;
         }
         return "";
     }
@@ -116,7 +116,7 @@ public class Channel {
     String nameAndQuality(int stream) {
         Source s = sources.get(stream);
         String text = s.label == null || s.label.isEmpty() ? name : s.label;
-        return s.quality == null || s.quality.isEmpty() ? text : text + "  ·  " + s.quality;
+        return s.quality == null || s.quality.isEmpty() ? text : text + KINDS + s.quality;
     }
 
     public Channel(boolean radio, String id, String name) {
@@ -208,11 +208,7 @@ public class Channel {
         if (stream < 0 || stream >= sources.size()) return locked(about(), allGeoBlocked());
         Source s = sources.get(stream);
         StringBuilder sb = about();
-        if (sources.size() > 1) {
-            sep(sb).append(streamNumber(stream));
-            // The stream number already tells it apart; a web address is noise here.
-            return locked(sep(sb).append(nameAndQuality(stream)), s.geoBlocked);
-        }
+        if (sources.size() > 1) return sep(sb).append(streamLabel(stream)).toString();
         if (s.label != null && !s.label.isEmpty() && !s.label.equals(name)) sep(sb).append(s.label);
         if (s.quality != null && !s.quality.isEmpty()) sep(sb).append(s.quality);
         return locked(sb, s.geoBlocked);
@@ -243,8 +239,27 @@ public class Channel {
     }
 
     private static String locked(StringBuilder sb, boolean locked) {
-        if (locked) sep(sb).append("🔒 ").append(I18n.t("region-locked"));
+        if (locked) sep(sb).append(lockedText());
         return sb.toString();
+    }
+
+    /** The mark of a stream that works only in some countries. */
+    static String lockedText() {
+        return "🔒 " + I18n.t("region-locked");
+    }
+
+    /**
+     * A stream among the channel's others, as Switch stream shows it: "Stream 2 of 5  ·  West  ·  720p". The
+     * number tells it apart, so its site is left out.
+     */
+    String streamLabel(int stream) {
+        stream = Math.min(stream, sources.size() - 1);
+        return locked(new StringBuilder(streamNumber(stream)).append(KINDS).append(nameAndQuality(stream)), sources.get(stream).geoBlocked);
+    }
+
+    /** What sets a stream apart from the channel's others: its title or edition, quality and, if need be, its site. */
+    String streamDescription(int stream) {
+        return locked(new StringBuilder(streamText(stream)), sources.get(stream).geoBlocked);
     }
 
     /** Between several values of one kind, such as categories. */
@@ -272,9 +287,51 @@ public class Channel {
         return n;
     }
 
-    private static StringBuilder sep(StringBuilder sb) {
-        if (sb.length() > 0) sb.append("  ·  ");
+    /** Between different kinds of information ("News  ·  1080p"); values of one kind have {@link #BETWEEN}. */
+    static final String KINDS = "  ·  ";
+
+    /** The same where room is short: the readings in a corner of the picture, a count beside a title. */
+    static final String KINDS_TIGHT = " · ";
+
+    /** Ready for the next kind of information. */
+    static StringBuilder sep(StringBuilder sb) {
+        return sep(sb, KINDS);
+    }
+
+    static StringBuilder sep(StringBuilder sb, String between) {
+        if (sb.length() > 0) sb.append(between);
         return sb;
+    }
+
+    /** With the stream it is tied to, as groups and multi-view keep it. */
+    JSONObject toJsonWithStream() throws JSONException {
+        return toJson().putOpt("stream", groupStream);
+    }
+
+    static Channel fromJsonWithStream(JSONObject o) throws JSONException {
+        return fromJson(o).withStream(Util.optNull(o, "stream"));
+    }
+
+    /** A saved list of channels; entries that can't be read are left out. */
+    static List<Channel> listFromJson(String json) {
+        JSONArray a = Util.array(json);
+        List<Channel> out = new ArrayList<>(a.length());
+        for (int i = 0; i < a.length(); i++) {
+            try {
+                out.add(fromJson(a.getJSONObject(i)));
+            } catch (JSONException ignored) {
+            }
+        }
+        return out;
+    }
+
+    static String listToJson(Iterable<Channel> channels) {
+        JSONArray a = new JSONArray();
+        try {
+            for (Channel c : channels) a.put(c.toJson());
+        } catch (JSONException ignored) {
+        }
+        return a.toString();
     }
 
     public JSONObject toJson() throws JSONException {

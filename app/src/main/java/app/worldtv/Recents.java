@@ -22,16 +22,7 @@ final class Recents {
 
     Recents(SharedPreferences prefs) {
         this.prefs = prefs;
-        try {
-            JSONArray a = new JSONArray(prefs.getString("recents", "[]"));
-            for (int i = 0; i < a.length(); i++) {
-                try {
-                    list.add(Channel.fromJson(a.getJSONObject(i)));
-                } catch (JSONException ignored) {
-                }
-            }
-        } catch (JSONException ignored) {
-        }
+        list.addAll(Channel.listFromJson(prefs.getString("recents", "[]")));
     }
 
     /** Moves the channel to the front (adding it if new) and drops the oldest past {@link #MAX}. */
@@ -65,11 +56,6 @@ final class Recents {
     }
 
     private void save() {
-        JSONArray a = new JSONArray();
-        try {
-            for (Channel c : list) a.put(c.toJson());
-        } catch (JSONException ignored) {
-        }
-        prefs.edit().putString("recents", a.toString()).apply();
+        prefs.edit().putString("recents", Channel.listToJson(list)).apply();
     }
 }

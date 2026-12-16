@@ -2,7 +2,6 @@ package app.worldtv;
 
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -38,7 +37,11 @@ final class TvSync {
     /** Tells this TV apart from the others when it is on Ethernet and Wi-Fi at once and finds itself. */
     static final String SELF_ID = UUID.randomUUID().toString();
 
-    private static final int MAX_REPLY_BYTES = 20 * 1024 * 1024;
+    /**
+     * A reply holds at most one setup and a few words around it. WorldTV 1.2.12 and older send that setup indented,
+     * about twice its size, so this is roomier than what a TV accepts.
+     */
+    static final int MAX_REPLY_BYTES = 20 * 1024 * 1024;
 
     private TvSync() {}
 
@@ -121,7 +124,7 @@ final class TvSync {
                     default:
                         return Result.FAILED;
                 }
-            } catch (Exception e) {
+            } catch (Exception | StackOverflowError e) { // a reply nested thousands deep overflows the parser
                 return Result.FAILED;
             } finally {
                 if (c != null) c.disconnect();
@@ -204,7 +207,7 @@ final class TvSync {
             p.ip = ip;
             p.port = port;
             return p;
-        } catch (Exception e) {
+        } catch (Exception | StackOverflowError e) {
             return null;
         } finally {
             if (c != null) c.disconnect();
@@ -235,14 +238,7 @@ final class TvSync {
 
     private static String read(InputStream in, int max) throws IOException {
         try (InputStream src = in) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[16384];
-            int n;
-            while ((n = src.read(buf)) > 0) {
-                if (out.size() + n > max) throw new IOException("Response too large");
-                out.write(buf, 0, n);
-            }
-            return out.toString("UTF-8");
+            return new String(Util.readAll(src, max), StandardCharsets.UTF_8);
         }
     }
 }

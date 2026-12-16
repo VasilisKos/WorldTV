@@ -60,8 +60,8 @@ final class StreamHealth {
     static String video(int width, int height, float fps, int bitrate) {
         StringBuilder b = new StringBuilder();
         if (width > 0 && height > 0) b.append(width).append('×').append(height);
-        if (fps > 0) join(b).append(Math.round(fps)).append(" fps");
-        if (bitrate > 0) join(b).append(String.format(Locale.ROOT, "%.2f Mbps", bitrate / 1_000_000.0));
+        if (fps > 0) Channel.sep(b, Channel.KINDS_TIGHT).append(Math.round(fps)).append(" fps");
+        if (bitrate > 0) Channel.sep(b, Channel.KINDS_TIGHT).append(String.format(Locale.ROOT, "%.2f Mbps", bitrate / 1_000_000.0));
         return b.toString();
     }
 
@@ -69,9 +69,9 @@ final class StreamHealth {
     static String audio(String codec, int sampleRate, int channels, int bitrate) {
         StringBuilder b = new StringBuilder();
         if (codec != null && !codec.isEmpty()) b.append(codec);
-        if (sampleRate > 0) join(b).append(String.format(Locale.ROOT, "%.1f kHz", sampleRate / 1000.0).replace(".0 ", " "));
-        if (channels > 0) join(b).append(channels).append(" ch");
-        if (bitrate > 0) join(b).append(Math.round(bitrate / 1000.0)).append(" kbps");
+        if (sampleRate > 0) Channel.sep(b, Channel.KINDS_TIGHT).append(String.format(Locale.ROOT, "%.1f kHz", sampleRate / 1000.0).replace(".0 ", " "));
+        if (channels > 0) Channel.sep(b, Channel.KINDS_TIGHT).append(channels).append(" ch");
+        if (bitrate > 0) Channel.sep(b, Channel.KINDS_TIGHT).append(Math.round(bitrate / 1000.0)).append(" kbps");
         return b.toString();
     }
 
@@ -111,9 +111,5 @@ final class StreamHealth {
     static int gravity(String value) {
         String c = corner(value);
         return (c.startsWith("top") ? Gravity.TOP : Gravity.BOTTOM) | (c.endsWith("left") ? Gravity.START : Gravity.END);
-    }
-
-    private static StringBuilder join(StringBuilder b) {
-        return b.length() > 0 ? b.append(" · ") : b;
     }
 }

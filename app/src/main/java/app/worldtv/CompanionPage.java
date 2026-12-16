@@ -300,7 +300,7 @@ $('addFile').onclick=async()=>{const f=$('list').files[0];if(!f){$('addMsg').tex
 async function download(path,name,msg){$(msg).textContent='Downloading…';const r=await get(path,msg);if(!r||r.status===403)return;
  if(!r.ok){$(msg).textContent=FAILED;return}
  try{const a=el('a');a.href=URL.createObjectURL(await r.blob());a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);$(msg).textContent='Downloaded.'}catch(e){$(msg).textContent=LOST}}
-const day=()=>new Date().toISOString().slice(0,10);
+const day=()=>{const d=new Date(),two=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())}; // the date here, not in UTC
 $('save').onclick=()=>download('/backup.json','worldtv-backup-'+day()+'.json','backupMsg');
 $('export').onclick=()=>download('/diagnostics.txt','worldtv-diagnostics-'+day()+'.txt','diagMsg');
 $('restore').onclick=async()=>{const f=$('file').files[0],m=$('backupMsg');if(!f){m.textContent='Choose a backup file first.';return}

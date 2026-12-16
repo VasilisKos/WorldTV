@@ -17,10 +17,9 @@ import java.util.Date;
 final class GuideTimeline extends View {
     /** How much time is on screen. */
     static final long SPAN = 2L * 60 * 60 * 1000;
-    static final long HALF_HOUR = 30L * 60 * 1000;
 
-    /** As in MainActivity. */
-    private static final int PANEL = 0xFF161B22, PANEL2 = 0xFF243042, ACCENT = 0xFF3B82F6, TEXT = 0xFFE6EDF3, MUTED = 0xFF8B949E;
+    private static final int PANEL = Palette.PANEL, PANEL2 = Palette.PANEL2, ACCENT = Palette.ACCENT,
+            TEXT = Palette.TEXT, MUTED = Palette.MUTED;
 
     private final boolean header;
     private final DateFormat clock;
@@ -93,7 +92,7 @@ final class GuideTimeline extends View {
 
     private void drawTimes(Canvas c) {
         float base = getHeight() / 2f - (small.ascent() + small.descent()) / 2;
-        for (long t = from; t < from + SPAN; t += HALF_HOUR) c.drawText(clock(t), x(t) + 4 * dp, base, small);
+        for (long t = from; t < from + SPAN; t += Guide.HALF_HOUR) c.drawText(clock(t), x(t) + 4 * dp, base, small);
     }
 
     private void drawPrograms(Canvas c) {

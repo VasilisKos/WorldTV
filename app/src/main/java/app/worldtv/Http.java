@@ -1,11 +1,8 @@
 package app.worldtv;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -39,6 +36,27 @@ final class Http {
         } finally {
             c.disconnect();
         }
+    }
+
+    /** The server answered with an error. */
+    static final class Status extends IOException {
+        final int code;
+
+        Status(int code) {
+            super("HTTP " + code);
+            this.code = code;
+        }
+    }
+
+    /**
+     * Whether asking again later is pointless: the address itself is wrong or the server says the file isn't
+     * there. No network, a timeout, a busy server (408, 429, 5xx) may all be over in a minute.
+     */
+    static boolean isGone(IOException e) {
+        if (e instanceof java.net.MalformedURLException) return true;
+        if (!(e instanceof Status)) return false;
+        int code = ((Status) e).code;
+        return code >= 400 && code < 500 && code != 408 && code != 429;
     }
 
     private static HttpURLConnection open(String url, boolean allowHttp) throws IOException {
@@ -76,7 +94,7 @@ final class Http {
             }
             if (code >= 400) {
                 c.disconnect();
-                throw new IOException("HTTP " + code);
+                throw new Status(code);
             }
             return c;
         }
@@ -94,15 +112,7 @@ final class Http {
     private static byte[] getBytes(String url, int maxBytes, boolean allowHttp) throws IOException {
         HttpURLConnection c = open(url, allowHttp);
         try (InputStream in = c.getInputStream()) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[16384];
-            int n, total = 0;
-            while ((n = in.read(buf)) > 0) {
-                total += n;
-                if (total > maxBytes) throw new IOException("Response too large");
-                out.write(buf, 0, n);
-            }
-            return out.toByteArray();
+            return Util.readAll(in, maxBytes);
         } finally {
             c.disconnect();
         }
@@ -127,31 +137,13 @@ final class Http {
     }
 
     private static void download(String url, File dest, boolean allowHttp, long maxBytes) throws IOException {
-        File parent = dest.getParentFile();
-        if (parent != null && !parent.exists()) parent.mkdirs();
-        File tmp = File.createTempFile(dest.getName() + ".", ".part", parent);
-        boolean ok = false;
-        HttpURLConnection c = null;
-        try {
-            c = open(url, allowHttp);
-            long total = 0;
-            try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    total += n;
-                    if (total > maxBytes) throw new IOException("Download too large");
-                    out.write(buf, 0, n);
-                }
+        Util.writeAtomically(dest, out -> {
+            HttpURLConnection c = open(url, allowHttp);
+            try (InputStream in = c.getInputStream()) {
+                Util.copy(in, out, maxBytes);
+            } finally {
+                c.disconnect();
             }
-            if (!tmp.renameTo(dest)) {
-                if (dest.exists() && !dest.delete()) throw new IOException("Can't replace " + dest.getName());
-                if (!tmp.renameTo(dest)) throw new IOException("Can't save " + dest.getName());
-            }
-            ok = true;
-        } finally {
-            if (c != null) c.disconnect();
-            if (!ok) tmp.delete();
-        }
+        });
     }
 }

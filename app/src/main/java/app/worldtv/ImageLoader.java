@@ -10,16 +10,10 @@ import android.widget.ImageView;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.math.BigInteger;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -34,11 +28,10 @@ final class ImageLoader {
             return value.getByteCount();
         }
     };
-    private static final int MAX_FAILED_CACHE = 500;
     private static final long MAX_DISK_BYTES = 30L * 1024 * 1024, KEEP_MS = 30L * 24 * 3600 * 1000;
     private static final int MAX_STORED_BYTES = 512 * 1024;
     private final File folder;
-    private final Set<String> failed = Collections.synchronizedSet(new HashSet<>());
+    private final FailedImages failed = new FailedImages();
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
     private final PendingImages<ImageView> pending = new PendingImages<>();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -61,29 +54,18 @@ final class ImageLoader {
             }
         }
         byte[] data = Http.getBytes(url, 3 * 1024 * 1024);
-        if (data.length > 0 && data.length <= MAX_STORED_BYTES && (folder.isDirectory() || folder.mkdirs())) {
-            File tmp = null;
+        if (data.length > 0 && data.length <= MAX_STORED_BYTES) {
             try {
-                tmp = File.createTempFile("logo", ".part", folder);
-                try (FileOutputStream out = new FileOutputStream(tmp)) {
-                    out.write(data);
-                }
-                if (!tmp.renameTo(f)) throw new IOException();
-            } catch (IOException e) { // shown all the same
-                if (tmp != null) //noinspection ResultOfMethodCallIgnored
-                    tmp.delete();
+                Util.writeAtomically(f, out -> out.write(data));
+            } catch (IOException ignored) {
+                // shown all the same
             }
         }
         return data;
     }
 
     private static String fileName(String url) {
-        try {
-            byte[] d = MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8));
-            return String.format("%032x", new BigInteger(1, d));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e); // every Android has it
-        }
+        return Util.sha256Hex(url);
     }
 
     /** Once per start: deletes the oldest downloads when they take too much space, and unfinished ones. */
@@ -92,8 +74,8 @@ final class ImageLoader {
         if (files == null) return;
         long now = System.currentTimeMillis(), total = 0;
         Map<File, Long> age = new HashMap<>(); // read once: a file may change while sorting
+        Util.deleteUnfinished(folder, now);
         for (File f : files) {
-            if (f.getName().endsWith(".part") && now - f.lastModified() > 60_000 && f.delete()) continue;
             age.put(f, f.lastModified());
             total += f.length();
         }
@@ -112,7 +94,7 @@ final class ImageLoader {
         Object previous = iv.getTag();
         if (previous instanceof String) pending.detach((String) previous, iv);
         iv.setTag(key);
-        if (url == null || url.isEmpty() || failed.contains(url)) {
+        if (url == null || url.isEmpty() || failed.skip(url, System.currentTimeMillis())) {
             iv.setImageDrawable(null);
             return;
         }
@@ -128,6 +110,8 @@ final class ImageLoader {
             pool.execute(() -> {
                 if (!pending.start(key)) return;
                 Bitmap bmp = null;
+                // Only a picture that can't be shown at all is given up on: the network may be back in a minute.
+                boolean forGood = false;
                 try {
                     byte[] data = bytes(url);
                     BitmapFactory.Options o = new BitmapFactory.Options();
@@ -138,14 +122,18 @@ final class ImageLoader {
                     o = new BitmapFactory.Options();
                     o.inSampleSize = sample;
                     bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                    if (bmp == null) { // not a picture (an error page, for one): not kept for a month either
+                        forGood = true;
+                        //noinspection ResultOfMethodCallIgnored
+                        new File(folder, fileName(url)).delete();
+                    }
+                } catch (IOException e) {
+                    forGood = Http.isGone(e);
                 } catch (Exception | OutOfMemoryError ignored) {
                 }
                 final Bitmap result = bmp;
                 if (result == null) {
-                    synchronized (failed) {
-                        if (failed.size() >= MAX_FAILED_CACHE) failed.clear();
-                        failed.add(url);
-                    }
+                    failed.add(url, forGood, System.currentTimeMillis());
                 } else {
                     cache.put(key, result);
                 }
@@ -164,6 +152,7 @@ final class ImageLoader {
 
     void clearCache() {
         cache.evictAll();
+        failed.clear();
     }
 
     void shutdown() {

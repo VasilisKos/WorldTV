@@ -31,7 +31,7 @@ final class ChannelGroups {
     ChannelGroups(SharedPreferences prefs, String favoritesName) {
         this.prefs = prefs;
         if (prefs.contains("groups")) {
-            JSONArray a = array(prefs.getString("groups", "[]"));
+            JSONArray a = Util.array(prefs.getString("groups", "[]"));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.optJSONObject(i);
                 String name = o == null ? "" : o.optString("name").trim();
@@ -39,7 +39,7 @@ final class ChannelGroups {
                 read(create(name), o.optJSONArray("channels"));
             }
         } else {
-            JSONArray favorites = array(prefs.getString("favorites", "[]"));
+            JSONArray favorites = Util.array(prefs.getString("favorites", "[]"));
             if (favorites.length() > 0) {
                 read(create(favoritesName), favorites);
                 save();
@@ -48,19 +48,10 @@ final class ChannelGroups {
         index();
     }
 
-    private static JSONArray array(String json) {
-        try {
-            return new JSONArray(json);
-        } catch (JSONException e) {
-            return new JSONArray();
-        }
-    }
-
     private static void read(Entry e, JSONArray channels) {
         for (int i = 0; channels != null && i < channels.length(); i++) {
             try {
-                JSONObject o = channels.getJSONObject(i);
-                Channel c = Channel.fromJson(o).withStream(Util.optNull(o, "stream"));
+                Channel c = Channel.fromJsonWithStream(channels.getJSONObject(i));
                 e.channels.put(c.key(), c);
             } catch (JSONException ignored) {
             }
@@ -219,11 +210,7 @@ final class ChannelGroups {
         try {
             for (Entry e : all) {
                 JSONArray channels = new JSONArray();
-                for (Channel c : e.channels.values()) {
-                    JSONObject o = c.toJson();
-                    if (c.groupStreamUrl() != null) o.put("stream", c.groupStreamUrl());
-                    channels.put(o);
-                }
+                for (Channel c : e.channels.values()) channels.put(c.toJsonWithStream());
                 a.put(new JSONObject().put("name", e.name).put("channels", channels));
             }
         } catch (JSONException ignored) {

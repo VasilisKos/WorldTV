@@ -12,7 +12,6 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -55,7 +54,7 @@ final class Guide {
     private static final int CACHE_FORMAT = 5;
     private static final int MAX_DESCRIPTION = 512;
     private static final Program[] EMPTY = new Program[0];
-    private static final long HALF_HOUR = 30L * 60 * 1000;
+    static final long HALF_HOUR = 30L * 60 * 1000;
 
     /** One program. Times are milliseconds since 1970. */
     static final class Program {
@@ -321,13 +320,22 @@ final class Guide {
         return dir > 0 ? (to > end ? cursor : to) : Math.max(now, to);
     }
 
-    /** The time at the left edge, on the half hour, so that the cursor is well in view; moves only when it has to. */
-    static long window(long from, long cursor, long now, long span) {
-        long first = now - now % HALF_HOUR;
+    /**
+     * The time at the left edge, on the half hour, so that the cursor is well in view; moves only when it has to.
+     *
+     * @param zone how far the TV's clock is ahead of UTC, in ms: half hours are the clock's (not UTC's, which
+     *             are a quarter of an hour off in Nepal, for one)
+     */
+    static long window(long from, long cursor, long now, long span, long zone) {
+        long first = onHalfHour(now, zone);
         if (from < first) from = first;
-        if (cursor < from) from = cursor - cursor % HALF_HOUR;
-        else if (cursor >= from + span * 3 / 4) from = cursor - cursor % HALF_HOUR - HALF_HOUR;
+        if (cursor < from) from = onHalfHour(cursor, zone);
+        else if (cursor >= from + span * 3 / 4) from = onHalfHour(cursor, zone) - HALF_HOUR;
         return Math.max(first, from);
+    }
+
+    private static long onHalfHour(long t, long zone) {
+        return t - Math.floorMod(t + zone, HALF_HOUR);
     }
 
     private static int at(Program[] p, long t) {
@@ -463,18 +471,14 @@ final class Guide {
     }
 
     private static void writeIndex(List<Entry> entries, File f) throws IOException {
-        File tmp = new File(f.getPath() + ".part");
-        try (BufferedWriter w = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8))) {
+        Util.writeAtomically(f, raw -> {
+            BufferedWriter w = new BufferedWriter(new OutputStreamWriter(raw, StandardCharsets.UTF_8));
             for (Entry e : entries) {
                 w.write(e.channel + "\t" + e.feed + "\t" + e.file + "\t" + e.id);
                 w.write('\n');
             }
-        }
-        if (!tmp.renameTo(f)) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            throw new IOException("Can't save the guide index");
-        }
+            w.flush();
+        });
     }
 
     private static Map<String, List<Ref>> readIndex(File f) throws IOException {
@@ -623,8 +627,8 @@ final class Guide {
     }
 
     static void writeSchedule(Map<String, Program[]> s, File f, String file, long ahead) throws IOException {
-        File tmp = new File(f.getPath() + ".part");
-        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 65536))) {
+        Util.writeAtomically(f, raw -> {
+            DataOutputStream out = new DataOutputStream(new BufferedOutputStream(raw, 65536));
             out.writeInt(CACHE_FORMAT);
             out.writeUTF(file);
             out.writeLong(ahead);
@@ -639,12 +643,8 @@ final class Guide {
                     out.writeUTF(p.title.length() > 200 ? p.title.substring(0, 200) : p.title);
                 }
             }
-        }
-        if (!tmp.renameTo(f)) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            throw new IOException("Can't save " + f.getName());
-        }
+            out.flush();
+        });
     }
 
     /** What was kept, if it reaches as far ahead as asked for. */

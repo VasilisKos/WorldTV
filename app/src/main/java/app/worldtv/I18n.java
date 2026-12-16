@@ -44,6 +44,14 @@ final class I18n {
         return tr != null && tr[col] != null ? tr[col] : en;
     }
 
+    /** Whether a text has a translation into every menu language. */
+    static boolean translated(String en) {
+        String[] tr = T.get(en);
+        if (tr == null) return false;
+        for (String x : tr) if (x == null || x.isEmpty()) return false;
+        return true;
+    }
+
     /** Translates a template, then fills in its %s / %d. Numbers are kept plain (no 1.674 vs 1,674). */
     static String f(String en, Object... args) {
         return String.format(Locale.ROOT, t(en), args);
@@ -296,6 +304,8 @@ final class I18n {
         m("Sleep timer ended  ·  press ▶ to resume", "Temporizador terminado  ·  pulsa ▶ para reanudar", "Minuterie terminée  ·  appuyez sur ▶ pour reprendre", "Sleep-Timer abgelaufen  ·  ▶ zum Fortsetzen", "Temporizador encerrado  ·  pressione ▶ para continuar", "Timer terminato  ·  premi ▶ per riprendere");
         m("OK  choose  ·  ◀ or BACK  go back", "OK  elegir  ·  ◀ o ATRÁS  volver", "OK  choisir  ·  ◀ ou RETOUR  revenir", "OK  wählen  ·  ◀ oder ZURÜCK  zurückgehen", "OK  escolher  ·  ◀ ou VOLTAR  voltar", "OK  scegli  ·  ◀ o INDIETRO  torna");
         m("Previous channel", "Canal anterior", "Chaîne précédente", "Vorheriger Sender", "Canal anterior", "Canale precedente");
+        m("Previous station", "Emisora anterior", "Station précédente", "Vorheriger Sender", "Estação anterior", "Stazione precedente");
+        m("No previous station yet", "Aún no hay emisora anterior", "Aucune station précédente", "Noch kein vorheriger Sender", "Nenhuma estação anterior ainda", "Nessuna stazione precedente");
         m("No previous channel yet", "Aún no hay canal anterior", "Aucune chaîne précédente", "Noch kein vorheriger Sender", "Nenhum canal anterior ainda", "Nessun canale precedente");
         m("OK  ·  play something from this list", "OK  ·  reproducir algo de esta lista", "OK  ·  lire au hasard dans cette liste", "OK  ·  etwas aus dieser Liste abspielen", "OK  ·  reproduzir algo desta lista", "OK  ·  riproduci qualcosa da questo elenco");
         m("◀ ▶  ·  other lists", "◀ ▶  ·  otras listas", "◀ ▶  ·  autres listes", "◀ ▶  ·  andere Listen", "◀ ▶  ·  outras listas", "◀ ▶  ·  altri elenchi");
@@ -352,7 +362,7 @@ final class I18n {
         m("Copy your setup to or from another TV on your home network", "Copia tu configuración a otro televisor de tu red doméstica, o desde él", "Copiez votre configuration vers ou depuis une autre TV de votre réseau domestique", "Deine Einrichtung auf einen anderen Fernseher im Heimnetz kopieren oder von dort holen", "Copie sua configuração para outra TV da rede doméstica, ou dela", "Copia la configurazione verso o da un'altra TV della rete di casa");
         m("Looking for other TVs…", "Buscando otros televisores…", "Recherche d'autres TV…", "Suche nach anderen Fernsehern…", "Procurando outras TVs…", "Ricerca di altre TV…");
         m("No other TVs found", "No se encontraron otros televisores", "Aucune autre TV trouvée", "Keine anderen Fernseher gefunden", "Nenhuma outra TV encontrada", "Nessun'altra TV trovata");
-        m("Open WorldTV on the other TV. Wi-Fi and Ethernet both work.", "Abre WorldTV en el otro televisor. Funciona por Wi-Fi y por Ethernet.", "Ouvrez WorldTV sur l'autre TV. Le Wi-Fi et l'Ethernet conviennent.", "Öffne WorldTV auf dem anderen Fernseher. WLAN und Ethernet funktionieren beide.", "Abra o WorldTV na outra TV. Funciona por Wi-Fi e por Ethernet.", "Apri WorldTV sull'altra TV. Vanno bene sia Wi-Fi sia Ethernet.");
+        m("Open WorldTV on the other TV on your home network.", "Abre WorldTV en el otro televisor de tu red doméstica.", "Ouvrez WorldTV sur l'autre TV de votre réseau domestique.", "Öffne WorldTV auf dem anderen Fernseher im Heimnetz.", "Abra o WorldTV na outra TV da sua rede doméstica.", "Apri WorldTV sull'altra TV della rete di casa.");
         m("Scan again", "Buscar de nuevo", "Rechercher à nouveau", "Erneut suchen", "Procurar de novo", "Cerca di nuovo");
         m("Copy from %s to this TV", "Copiar de %s a este televisor", "Copier de %s vers cette TV", "Von %s auf diesen Fernseher kopieren", "Copiar de %s para esta TV", "Copia da %s a questa TV");
         m("Send this TV's setup to %s", "Enviar la configuración de este televisor a %s", "Envoyer la configuration de cette TV à %s", "Einrichtung dieses Fernsehers an %s senden", "Enviar a configuração desta TV para %s", "Invia la configurazione di questa TV a %s");
@@ -633,7 +643,18 @@ final class I18n {
         m("Over the internet", "Por internet", "Sur Internet", "Über das Internet", "Pela internet", "Su Internet");
         m("Channel lists come from iptv-org and radio-browser.info, which also receives your radio searches. Streams and logos come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.", "Las listas vienen de iptv-org y radio-browser.info, que también recibe tus búsquedas de radio. Las emisiones y logos vienen de sus propios servidores; las guías de programación, de GitHub y epg.kanya.io; las actualizaciones, de GitHub. Como cualquier web, pueden ver tu dirección de internet.", "Les listes viennent d'iptv-org et de radio-browser.info, qui reçoit aussi vos recherches de radios. Les flux et logos viennent de leurs propres serveurs, les guides des programmes de GitHub et d'epg.kanya.io, les mises à jour de GitHub. Comme tout site web, ils peuvent voir votre adresse Internet.", "Senderlisten kommen von iptv-org und radio-browser.info, das auch deine Radiosuchen erhält. Streams und Logos kommen von ihren eigenen Servern, Programmübersichten von GitHub und epg.kanya.io, Updates von GitHub. Wie jede Website können sie deine Internetadresse sehen.", "As listas vêm do iptv-org e do radio-browser.info, que também recebe suas buscas de rádio. Transmissões e logos vêm dos próprios servidores; guias de programação, do GitHub e do epg.kanya.io; atualizações, do GitHub. Como qualquer site, eles podem ver seu endereço de internet.", "Gli elenchi vengono da iptv-org e radio-browser.info, che riceve anche le tue ricerche radio. Flussi e loghi vengono dai rispettivi server, le guide TV da GitHub ed epg.kanya.io, gli aggiornamenti da GitHub. Come ogni sito, possono vedere il tuo indirizzo Internet.");
         m("On your home network", "En tu red doméstica", "Sur votre réseau domestique", "In deinem Heimnetz", "Na sua rede doméstica", "Sulla tua rete di casa");
-        m("While WorldTV is open, any device at home can use the companion website, including its backups.", "Mientras WorldTV está abierto, cualquier dispositivo de casa puede usar el sitio web complementario, incluidas las copias de seguridad.", "Quand WorldTV est ouvert, tout appareil de la maison peut utiliser le site web compagnon, sauvegardes comprises.", "Solange WorldTV offen ist, kann jedes Gerät im Heimnetz die Begleit-Website nutzen, auch die Backups.", "Enquanto o WorldTV está aberto, qualquer aparelho da casa pode usar o site complementar, inclusive os backups.", "Quando WorldTV è aperto, ogni dispositivo di casa può usare il sito web associato, backup compresi.");
+        m("While WorldTV is open, any device at home can use the companion website: see stats and Recent, change settings, add channels and download backups.",
+                "Mientras WorldTV está abierto, cualquier dispositivo de casa puede usar el sitio web complementario: ver las estadísticas y Recientes, cambiar los ajustes, añadir canales y descargar copias de seguridad.",
+                "Quand WorldTV est ouvert, tout appareil de la maison peut utiliser le site web compagnon : voir les statistiques et Récents, modifier les réglages, ajouter des chaînes et télécharger des sauvegardes.",
+                "Solange WorldTV offen ist, kann jedes Gerät im Heimnetz die Begleit-Website nutzen: Statistiken und Zuletzt gesehen ansehen, Einstellungen ändern, Sender hinzufügen und Backups herunterladen.",
+                "Enquanto o WorldTV está aberto, qualquer aparelho da casa pode usar o site complementar: ver as estatísticas e Recentes, mudar as configurações, adicionar canais e baixar backups.",
+                "Quando WorldTV è aperto, ogni dispositivo di casa può usare il sito web associato: vedere statistiche e Recenti, cambiare le impostazioni, aggiungere canali e scaricare i backup.");
+        m("Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you choose Allow on this TV.",
+                "Otros televisores de casa con WorldTV pueden ver el nombre, el modelo y el número de grupos de este televisor. Solo reciben o reemplazan su configuración después de que elijas Permitir en este televisor.",
+                "Les autres téléviseurs de la maison avec WorldTV peuvent voir le nom, le modèle et le nombre de groupes de ce téléviseur. Ils ne reçoivent ou ne remplacent sa configuration qu'après que vous avez choisi Autoriser sur ce téléviseur.",
+                "Andere Fernseher im Heimnetz mit WorldTV sehen Name, Modell und Anzahl der Gruppen dieses Fernsehers. Sie erhalten oder ersetzen seine Einrichtung erst, wenn du auf diesem Fernseher Zulassen wählst.",
+                "Outras TVs da casa com o WorldTV podem ver o nome, o modelo e o número de grupos desta TV. Elas só recebem ou substituem a configuração dela depois que você escolhe Permitir nesta TV.",
+                "Gli altri televisori di casa con WorldTV possono vedere nome, modello e numero di gruppi di questo televisore. Ne ricevono o sostituiscono la configurazione solo dopo che hai scelto Consenti su questo televisore.");
         m("WorldTV hosts no video or audio; it only plays publicly listed streams.", "WorldTV no aloja vídeo ni audio; solo reproduce fuentes públicas.", "WorldTV n'héberge ni vidéo ni audio ; il lit seulement des flux publics.", "WorldTV hostet weder Video noch Audio, sondern spielt nur öffentlich gelistete Streams.", "O WorldTV não hospeda vídeo nem áudio; só toca transmissões públicas.", "WorldTV non ospita video né audio; riproduce solo flussi pubblici.");
 
         // ---- TV categories (iptv-org)

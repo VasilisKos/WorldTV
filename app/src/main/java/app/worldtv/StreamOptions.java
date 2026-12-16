@@ -72,10 +72,15 @@ final class StreamOptions {
         key = next;
         ignoreBufferBefore = 0;
         captions = null;
+        newStream();
+        return true;
+    }
+
+    /** Another of the channel's streams, or another channel: quality is automatic again and nothing learned applies. */
+    void newStream() {
         quality(0, false);
         uncapped = false;
         forgetSizes();
-        return true;
     }
 
     boolean captions(boolean defaultOn) {
