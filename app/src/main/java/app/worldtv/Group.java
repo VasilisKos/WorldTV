@@ -26,6 +26,11 @@ public class Group {
         return i >= 0 ? label.substring(i + 2) : label;
     }
 
+    /** Settings with its icon: its menu entry and the title of its page. */
+    static String settingsLabel() {
+        return "⚙️  " + I18n.t("Settings");
+    }
+
     /** Both guides use the same left pane. */
     static List<Group> menu(boolean radio) {
         List<Group> g = new ArrayList<>();
@@ -35,10 +40,10 @@ public class Group {
         g.add(new Group(Group.GLOBE, "globe", "🌍  " + I18n.t("Globe"), 0));
         g.add(new Group(Group.RECENT, "recent", "🕘  " + I18n.t("Recent"), 0));
         g.add(new Group(Group.GROUPS, "fav", "📁  " + I18n.t("Groups"), 0));
-        g.add(new Group(Group.CUSTOM, "custom", "➕  " + I18n.t(radio ? "My stations" : "My channels"), 0));
+        g.add(new Group(Group.CUSTOM, "custom", "➕️  " + I18n.t(radio ? "My stations" : "My channels"), 0));
         g.add(new Group(Group.STATS, "stats", "📊  " + I18n.t("Stats"), 0));
-        g.add(new Group(Group.SETTINGS, "settings", "⚙  " + I18n.t("Settings"), 0));
-        g.add(new Group(Group.REFRESH, "refresh", "↻  " + I18n.t(radio ? "Refresh stations" : "Refresh channel list"), 0));
+        g.add(new Group(Group.SETTINGS, "settings", settingsLabel(), 0));
+        g.add(new Group(Group.REFRESH, "refresh", "🔄  " + I18n.t(radio ? "Refresh stations" : "Refresh channel list"), 0));
         return g;
     }
 }

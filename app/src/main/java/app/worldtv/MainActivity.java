@@ -218,12 +218,14 @@ public class MainActivity extends Activity {
     private TextView middleCount;
     private LinearLayout leftPane, midPane, rightPane;
     private boolean leftCollapsed;
-    private TextView modeTv, modeRadio, searchButton, globeButton, globeName, globeMeta, middleTitle, emptyText, nowName, nowMeta, infoName, infoMeta, infoProgram, infoDescription, infoHint;
+    private TextView modeTv, modeRadio, globeName, globeMeta, middleTitle, emptyText, nowName, nowMeta, infoName, infoMeta, infoProgram, infoDescription, infoHint;
     private EditText searchBox;
     // Search & browse (TV): chip rows under the search box; the country and category narrow the results.
     private LinearLayout browseTabs, browseBar, recentSearchRow, browseCountryRow;
     private String browseCountry, browseCategory;
     private static final int MAX_RECENT_SEARCHES = 8;
+    /** Text size (sp) of the entries in the left menu and in Settings' section list: one size for both. */
+    private static final int MENU_TEXT_SP = 17;
     private FrameLayout globeOverlay;
     private GlobeView globe;
     private View previewSlot;
@@ -456,7 +458,7 @@ public class MainActivity extends Activity {
         note.bottomMargin = dp(14); // below the key hints
         root.addView(busy, note);
 
-        // Left column: title with the 🔍 / 🌍 shortcuts, the TV / Radio switch, then countries/categories
+        // Left column: title, the TV / Radio switch, then the menu
         LinearLayout left = vbox();
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -479,12 +481,6 @@ public class MainActivity extends Activity {
         title.setSingleLine(true);
         title.setPadding(dp(10), 0, 0, 0);
         header.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1));
-        searchButton = modeButton("🔍");
-        globeButton = modeButton("🌍");
-        LinearLayout.LayoutParams h1 = new LinearLayout.LayoutParams(dp(46), WRAP);
-        h1.rightMargin = dp(6);
-        header.addView(searchButton, h1);
-        header.addView(globeButton, new LinearLayout.LayoutParams(dp(46), WRAP));
         left.addView(header);
 
         // TV / Radio sit on their own row, in one tray, so they read as a switch rather than more buttons.
@@ -626,8 +622,6 @@ public class MainActivity extends Activity {
         // Behaviour
         modeTv.setOnClickListener(v -> switchMode(false));
         modeRadio.setOnClickListener(v -> switchMode(true));
-        searchButton.setOnClickListener(v -> openSearch(false));
-        globeButton.setOnClickListener(v -> showGlobe());
 
         // Moving through the menu only highlights entries; OK opens one.
         leftList.setOnItemClickListener((parent, view, position, id) -> {
@@ -732,11 +726,7 @@ public class MainActivity extends Activity {
             h.add("BACK  ·  exit");
         } else if (f == modeTv || f == modeRadio) {
             h.add("OK  ·  switch between TV and Radio");
-            h.add("▲  ·  🔍 search and 🌍 globe");
             h.add("▼  ·  back to the menu");
-        } else if (f == searchButton || f == globeButton) {
-            h.add(f == searchButton ? "OK  ·  search" : "OK  ·  open the globe");
-            h.add("▼  ·  TV / Radio switch");
         } else if (f == searchBox) {
             h.add("OK  ·  search");
             h.add("Type a name, then ✓ on the keyboard");
@@ -1015,7 +1005,7 @@ public class MainActivity extends Activity {
 
         LinearLayout nav = vbox();
         TextView title = text(24, TEXT, true);
-        title.setText("⚙  " + I18n.t("Settings"));
+        title.setText(Group.settingsLabel());
         title.setPadding(dp(10), 0, 0, dp(4));
         nav.addView(title);
         TextView sub = text(13, MUTED, false);
@@ -1786,7 +1776,7 @@ public class MainActivity extends Activity {
         for (String[] i : SETTINGS_ICONS) if (i[0].equals(label)) icon = i[1];
         settingsModel.section(icon, I18n.t(label));
         final int index = settingsSections.size();
-        TextView item = text(17, TEXT, true);
+        TextView item = text(MENU_TEXT_SP, TEXT, true);
         item.setText(icon + "  " + I18n.t(label));
         marquee(item, false);
         item.setPadding(dp(16), dp(11), dp(16), dp(11));
@@ -4109,7 +4099,7 @@ public class MainActivity extends Activity {
             case Group.CUSTOM: {
                 List<Group> add = new ArrayList<>();
                 add.add(new Group(Group.ADD_CUSTOM, "add", "＋  " + I18n.t(radioMode ? "Add a station" : "Add a channel"), 0));
-                setResults("➕  " + I18n.t(radioMode ? "My stations" : "My channels"), add, customs.list(radioMode), "");
+                setResults(g.label, add, customs.list(radioMode), "");
                 break;
             }
             case Group.RECENT:
@@ -7482,7 +7472,7 @@ public class MainActivity extends Activity {
         quickMenuTitle.setText(ch.name);
         if (!ch.radio) {
             if (splitCount < MAX_SPLIT) {
-                quickRow("➕  " + I18n.t("Add stream"), multiView()
+                quickRow("➕️  " + I18n.t("Add stream"), multiView()
                         ? I18n.f("%d of %d streams", splitCount, MAX_SPLIT)
                         : I18n.t("Watch up to 4 channels at once"), () -> openPickerFromMenu(true));
             }
@@ -9634,21 +9624,14 @@ public class MainActivity extends Activity {
         // at about the same height and Android's nearest-view search would otherwise hop sideways into them.
         if (!fullscreen && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) {
             boolean upKey = k == KeyEvent.KEYCODE_DPAD_UP;
-            if (searchButton.hasFocus() || globeButton.hasFocus()) {
-                // 🔍 / 🌍 are the top of the screen; ↓ goes to the TV / Radio switch.
-                if (down && !upKey) (searchButton.hasFocus() ? modeTv : modeRadio).requestFocus();
-                return true;
-            }
             if (modeTv.hasFocus() || modeRadio.hasFocus()) {
-                if (down && e.getRepeatCount() == 0) {
-                    if (upKey) (modeTv.hasFocus() ? searchButton : globeButton).requestFocus();
-                    else focusLeft();
-                }
+                // The switch is the top of the screen; ↓ goes back to the menu.
+                if (down && e.getRepeatCount() == 0 && !upKey) focusLeft();
                 return true; // the rest of a held ↑ stays on the switch
             }
         }
 
-        // Holding ↑: in the menu, jump straight to the TV / Radio / 🔍 / 🌍 row; in a list, to its top.
+        // Holding ↑: in the menu, jump straight to the TV / Radio switch; in a list, to its top.
         if (k == KeyEvent.KEYCODE_DPAD_UP && down && !fullscreen) {
             if (e.getRepeatCount() > 0 && leftList.hasFocus()) {
                 if (e.getRepeatCount() == 1) {
@@ -9922,9 +9905,9 @@ public class MainActivity extends Activity {
 
     private boolean replayingBack;
 
-    /** Whether the highlight is in the menu on the left, or on the buttons above it. */
+    /** Whether the highlight is in the menu on the left, or on the TV / Radio switch above it. */
     private boolean menuHasFocus() {
-        return leftList.hasFocus() || modeTv.hasFocus() || modeRadio.hasFocus() || searchButton.hasFocus() || globeButton.hasFocus();
+        return leftList.hasFocus() || modeTv.hasFocus() || modeRadio.hasFocus();
     }
 
     // ------------------------------------------------------------------ adapters
@@ -9941,11 +9924,11 @@ public class MainActivity extends Activity {
             if (row == null || !(row.getTag() instanceof TextView[])) {
                 LinearLayout l = new LinearLayout(MainActivity.this);
                 l.setGravity(Gravity.CENTER_VERTICAL);
-                l.setPadding(dp(10), dp(9), dp(10), dp(9));
+                l.setPadding(dp(10), dp(7), dp(10), dp(7));
                 l.setBackground(itemBackground());
-                TextView label = text(15, TEXT, false);
+                TextView label = text(MENU_TEXT_SP, TEXT, false);
                 marquee(label, false);
-                TextView count = text(12, MUTED, false);
+                TextView count = text(14, MUTED, false);
                 count.setPadding(dp(10), 0, 0, 0); // a gap where a long, scrolling name meets the count
                 l.addView(label, new LinearLayout.LayoutParams(0, WRAP, 1));
                 l.addView(count);

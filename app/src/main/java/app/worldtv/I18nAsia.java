@@ -437,11 +437,8 @@ final class I18nAsia {
         a("Hold ▲  ·  jump to the top of the list", "按住 ▲  ·  跳到列表顶部", "▲ 長押し  ·  一覧の先頭へ移動", "▲ 길게 누르기  ·  목록 맨 위로 이동", "▲ दबाए रखें  ·  सूची में सबसे ऊपर जाएं", "Giữ ▲  ·  nhảy lên đầu danh sách", "กด ▲ ค้าง  ·  ไปบนสุดของรายการ", "Tahan ▲  ·  lompat ke atas daftar");
         a("Hold OK  ·  remove from this list", "按住 OK  ·  从此列表移除", "OK 長押し  ·  この一覧から削除", "OK 길게 누르기  ·  이 목록에서 삭제", "OK दबाए रखें  ·  इस सूची से हटाएं", "Giữ OK  ·  xóa khỏi danh sách này", "กด OK ค้าง  ·  ลบออกจากรายการนี้", "Tahan OK  ·  hapus dari daftar ini");
         a("OK  ·  switch between TV and Radio", "OK  ·  在电视和电台之间切换", "OK  ·  テレビとラジオを切り替え", "OK  ·  TV와 라디오 전환", "OK  ·  टीवी और रेडियो के बीच बदलें", "OK  ·  chuyển giữa TV và Radio", "OK  ·  สลับระหว่างทีวีและวิทยุ", "OK  ·  beralih antara TV dan Radio");
-        a("▲  ·  🔍 search and 🌍 globe", "▲  ·  🔍 搜索和 🌍 地球仪", "▲  ·  🔍 検索と 🌍 地球儀", "▲  ·  🔍 검색 및 🌍 지구본", "▲  ·  🔍 खोज और 🌍 ग्लोब", "▲  ·  🔍 tìm kiếm và 🌍 quả địa cầu", "▲  ·  🔍 ค้นหาและ 🌍 ลูกโลก", "▲  ·  🔍 cari dan 🌍 globe");
         a("▼  ·  back to the menu", "▼  ·  回到菜单", "▼  ·  メニューに戻る", "▼  ·  메뉴로 돌아가기", "▼  ·  मेन्यू पर लौटें", "▼  ·  về menu", "▼  ·  กลับไปที่เมนู", "▼  ·  kembali ke menu");
         a("OK  ·  search", "OK  ·  搜索", "OK  ·  検索", "OK  ·  검색", "OK  ·  खोजें", "OK  ·  tìm kiếm", "OK  ·  ค้นหา", "OK  ·  cari");
-        a("OK  ·  open the globe", "OK  ·  打开地球仪", "OK  ·  地球儀を開く", "OK  ·  지구본 열기", "OK  ·  ग्लोब खोलें", "OK  ·  mở quả địa cầu", "OK  ·  เปิดลูกโลก", "OK  ·  buka globe");
-        a("▼  ·  TV / Radio switch", "▼  ·  电视 / 电台切换", "▼  ·  テレビ / ラジオ切替", "▼  ·  TV / 라디오 전환", "▼  ·  टीवी / रेडियो स्विच", "▼  ·  nút chuyển TV / Radio", "▼  ·  สวิตช์ทีวี / วิทยุ", "▼  ·  pengalih TV / Radio");
         a("Type a name, then ✓ on the keyboard", "输入名称，然后按键盘上的 ✓", "名前を入力して、キーボードの ✓", "이름을 입력한 다음 키보드의 ✓", "नाम लिखें, फिर कीबोर्ड पर ✓", "Nhập tên, rồi nhấn ✓ trên bàn phím", "พิมพ์ชื่อ แล้วกด ✓ บนแป้นพิมพ์", "Ketik nama, lalu ✓ di keyboard");
         a("▼  ·  results", "▼  ·  结果", "▼  ·  結果", "▼  ·  결과", "▼  ·  नतीजे", "▼  ·  kết quả", "▼  ·  ผลลัพธ์", "▼  ·  hasil");
 

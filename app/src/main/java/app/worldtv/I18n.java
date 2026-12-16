@@ -594,11 +594,8 @@ final class I18n {
         m("Hold ▲  ·  jump to the top of the list", "Mantén ▲  ·  ir al inicio de la lista", "▲ maintenu  ·  aller en haut de la liste", "▲ halten  ·  zum Anfang der Liste", "Segure ▲  ·  ir ao topo da lista", "Tieni premuto ▲  ·  vai all'inizio dell'elenco");
         m("Hold OK  ·  remove from this list", "Mantén OK  ·  quitar de esta lista", "OK maintenu  ·  retirer de cette liste", "OK halten  ·  aus dieser Liste entfernen", "Segure OK  ·  remover desta lista", "Tieni premuto OK  ·  togli da questo elenco");
         m("OK  ·  switch between TV and Radio", "OK  ·  cambiar entre TV y Radio", "OK  ·  passer de la TV à la radio", "OK  ·  zwischen TV und Radio wechseln", "OK  ·  alternar entre TV e Rádio", "OK  ·  passa tra TV e Radio");
-        m("▲  ·  🔍 search and 🌍 globe", "▲  ·  🔍 buscar y 🌍 globo", "▲  ·  🔍 recherche et 🌍 globe", "▲  ·  🔍 Suche und 🌍 Globus", "▲  ·  🔍 pesquisa e 🌍 globo", "▲  ·  🔍 cerca e 🌍 globo");
         m("▼  ·  back to the menu", "▼  ·  volver al menú", "▼  ·  retour au menu", "▼  ·  zurück zum Menü", "▼  ·  voltar ao menu", "▼  ·  torna al menu");
         m("OK  ·  search", "OK  ·  buscar", "OK  ·  rechercher", "OK  ·  suchen", "OK  ·  pesquisar", "OK  ·  cerca");
-        m("OK  ·  open the globe", "OK  ·  abrir el globo", "OK  ·  ouvrir le globe", "OK  ·  Globus öffnen", "OK  ·  abrir o globo", "OK  ·  apri il globo");
-        m("▼  ·  TV / Radio switch", "▼  ·  selector TV / Radio", "▼  ·  choix TV / Radio", "▼  ·  TV-/Radio-Schalter", "▼  ·  seletor TV / Rádio", "▼  ·  selettore TV / Radio");
         m("Type a name, then ✓ on the keyboard", "Escribe un nombre y pulsa ✓ en el teclado", "Tapez un nom, puis ✓ sur le clavier", "Namen eingeben, dann ✓ auf der Tastatur", "Digite um nome e depois ✓ no teclado", "Scrivi un nome, poi ✓ sulla tastiera");
         m("▼  ·  results", "▼  ·  resultados", "▼  ·  résultats", "▼  ·  Ergebnisse", "▼  ·  resultados", "▼  ·  risultati");
 
