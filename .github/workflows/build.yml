@@ -28,7 +28,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
 
       # The signing key lives only in repository secrets. Refuse to publish an APK signed with
       # anything else, since it wouldn't install over the copy already on the TV.
