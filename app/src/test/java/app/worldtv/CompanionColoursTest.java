@@ -11,7 +11,10 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** The companion website looks like Rewind's (owner, 2026-12-17): its colours, each named once, its type and its layout. */
+/**
+ * The companion website has the app's blue for its highlights and buttons, on near-black surfaces and in a layout that are
+ * Rewind's website's (owner, 2026-12-17). Each colour is named once.
+ */
 public class CompanionColoursTest {
     private static final String PAGE = CompanionPage.HTML,
             STYLES = PAGE.substring(PAGE.indexOf("<style>"), PAGE.indexOf("</style>"));
@@ -26,13 +29,15 @@ public class CompanionColoursTest {
         return vars;
     }
 
-    /** Read off Rewind 1.4.0's website. */
+    /** The surfaces and text read off Rewind 1.4.0's website; the highlights and buttons in WorldTV's blues, as on the TV. */
     @Test
-    public void itsColoursAreRewinds() {
+    public void itsHighlightsAreTheAppsBlueOnRewindsSurfaces() {
         Map<String, String> vars = variables();
-        String[][] rewind = {{"--bg", "#0E1012"}, {"--panel", "#0A0C0D"}, {"--card", "#1B1F22"}, {"--card2", "#2A3035"},
-                {"--line", "#262C31"}, {"--text", "#F2F4F5"}, {"--muted", "#9AA3A8"}, {"--acc", "#5EE37A"}, {"--accd", "#06210D"}};
-        for (String[] colour : rewind) assertEquals(colour[0], colour[1], vars.get(colour[0]));
+        String[][] colours = {{"--bg", "#0E1012"}, {"--panel", "#0A0C0D"}, {"--card", "#1B1F22"}, {"--card2", "#2A3035"},
+                {"--line", "#262C31"}, {"--text", "#F2F4F5"}, {"--muted", "#9AA3A8"}, {"--acc", "#3B82F6"}, {"--btn", "#2563EB"}};
+        for (String[] colour : colours) assertEquals(colour[0], colour[1], vars.get(colour[0]));
+        assertFalse("Rewind's green is still in the page", PAGE.toUpperCase().contains("5EE37A"));
+        assertEquals("the app's highlight and chosen pill", "#3B82F6 #2563EB", Palette.css(Palette.ACCENT) + " " + Palette.css(Palette.PILL_ON));
     }
 
     @Test
@@ -42,11 +47,11 @@ public class CompanionColoursTest {
             assertEquals(var + " is written only in :root", 2, STYLES.split(var.getValue(), -1).length);
             assertTrue(var.getKey() + " is used", STYLES.contains("var(" + var.getKey() + ")"));
         }
-        // No other colour is written out: every one in the styles is a variable's, but for TV's and radio's in the charts.
+        // No other colour is written out: every one in the styles is a variable's, but for radio's in the charts.
         Matcher written = Pattern.compile("#[0-9A-Fa-f]{6}\\b").matcher(STYLES);
         while (written.find()) {
             assertTrue(written.group() + " has no name", vars.containsValue(written.group())
-                    || written.group().equals(Palette.css(Palette.ACCENT)) || written.group().equals(Palette.css(Palette.RADIO)));
+                    || written.group().equals(Palette.css(Palette.RADIO)));
         }
         Matcher used = Pattern.compile("var\\((--[a-z0-9]+)\\)").matcher(STYLES);
         while (used.find()) assertTrue(used.group(1) + " is set", vars.containsKey(used.group(1)));
@@ -58,7 +63,7 @@ public class CompanionColoursTest {
     public void everyTextStandsOutOnWhatItIsWrittenOn() {
         String[][] pairs = {{"--text", "--bg"}, {"--text", "--panel"}, {"--text", "--card"}, {"--text", "--card2"}, {"--text", "--field"},
                 {"--muted", "--bg"}, {"--muted", "--panel"}, {"--muted", "--card"}, {"--acc", "--bg"}, {"--acc", "--card"},
-                {"--accd", "--acc"}, {"--ink", "--acc"}, {"--bad", "--card"}};
+                {"--acc", "--inset"}, {"--text", "--btn"}, {"--bad", "--card"}};
         for (String[] pair : pairs) {
             double contrast = PaletteTest.contrast(colour(pair[0]), colour(pair[1]));
             assertTrue(pair[0] + " on " + pair[1] + ": " + contrast, contrast >= 4.5);

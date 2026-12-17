@@ -13,7 +13,7 @@ final class CompanionPage {
 <meta name='theme-color' content='#0E1012'><title>WorldTV</title>
 <link rel='icon' type='image/png' href='/worldtv/icon.png'><link rel='apple-touch-icon' href='/worldtv/icon.png'>
 <style>
-:root{--bg:#0E1012;--panel:#0A0C0D;--field:#121518;--ink:#0B0D0E;--card:#1B1F22;--card2:#2A3035;--line:#262C31;--text:#F2F4F5;--muted:#9AA3A8;--acc:#5EE37A;--accd:#06210D;--bad:#FF6B6B;--inset:#15191C;--soft:#CFD6DA;--bar:#3A4248}
+:root{--bg:#0E1012;--panel:#0A0C0D;--field:#121518;--ink:#0B0D0E;--card:#1B1F22;--card2:#2A3035;--line:#262C31;--text:#F2F4F5;--muted:#9AA3A8;--acc:ACCENT_COLOR;--btn:BUTTON_COLOR;--bad:#FF6B6B;--inset:#15191C;--soft:#CFD6DA;--bar:#3A4248}
 html{overflow-y:scroll;scrollbar-color:var(--bar) var(--bg)}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;font:16px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--text);background:var(--bg);background:linear-gradient(90deg,var(--panel) max(270px,calc(50% - 320px)),var(--bg) 0)}
@@ -26,7 +26,7 @@ svg{width:1.25em;height:1.25em;fill:currentColor;vertical-align:-.27em}
 nav{display:flex;flex-direction:column;gap:4px}
 nav a{display:flex;align-items:center;gap:12px;padding:9px 14px;border-radius:12px;border:2px solid transparent;color:var(--text);text-decoration:none;font-weight:700;font-size:17px}
 nav a i{font-style:normal;width:24px;height:24px;flex:none}nav a i svg{width:100%;height:100%;display:block}
-nav a:hover{background:var(--card2)}nav a.on{background:var(--card);color:var(--acc)}nav a:focus-visible{background:var(--acc);color:var(--ink);outline:none}
+nav a:hover{background:var(--card2)}nav a.on{background:var(--card);color:var(--acc)}nav a:focus-visible{background:var(--btn);color:var(--text);outline:none}
 nav span{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:14px 14px 2px}
 main{padding:26px 30px 80px;min-width:0;max-width:820px}
 h1{color:var(--acc);font-size:30px;margin:4px 0 6px}h2{margin:0 0 2px;font-size:18px}h3{margin:20px 0 6px;font-size:16px}
@@ -41,8 +41,8 @@ input[type=checkbox],input[type=radio]{flex:none;width:22px;height:22px;margin:1
 input[type=text],input[type=url],select{width:100%;font:inherit;font-size:17px;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--text);outline:none}
 input[type=text]:focus,input[type=url]:focus,select:focus{border-color:var(--acc)}
 input[type=file]{font-size:16px;color:var(--text);padding:6px 0;max-width:100%;display:block}
-input[type=file]::file-selector-button{font:inherit;font-weight:700;padding:11px 16px;margin-right:14px;border:0;border-radius:10px;background:var(--acc);color:var(--accd);cursor:pointer}
-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:700;padding:11px 16px;border-radius:10px;border:2px solid transparent;margin:12px 8px 0 0;background:var(--acc);color:var(--accd);cursor:pointer}
+input[type=file]::file-selector-button{font:inherit;font-weight:700;padding:11px 16px;margin-right:14px;border:0;border-radius:10px;background:var(--btn);color:var(--text);cursor:pointer}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:700;padding:11px 16px;border-radius:10px;border:2px solid transparent;margin:12px 8px 0 0;background:var(--btn);color:var(--text);cursor:pointer}
 button.plain{background:var(--card2);color:var(--text)}button:hover{border-color:var(--acc)}button:disabled{opacity:.4;cursor:default;border-color:transparent}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .seg{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 4px;border:0;padding:0}.seg label{display:flex;gap:10px;line-height:24px;cursor:pointer}
@@ -59,7 +59,7 @@ details>b{display:block;margin-top:8px}.bad{color:var(--bad)}#sessions pre{margi
 .chart button[aria-pressed=true]{background:var(--field);border-color:var(--acc)}
 .chart span{width:100%;max-width:22px;min-height:2px;background:var(--card2);border-radius:3px}
 .reading{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:14px;font-variant-numeric:tabular-nums}
-.reading span:first-of-type{color:TV_COLOR}.reading span:last-of-type{color:RADIO_COLOR}
+.reading span:first-of-type{color:var(--acc)}.reading span:last-of-type{color:RADIO_COLOR}
 #peers .hrow{flex-wrap:wrap;gap:8px}#peers .hrow>div{flex-basis:180px}
 @media(max-width:820px){body{background:var(--bg)}.app{display:block}aside{height:auto;z-index:5;background:var(--bg);background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:14px 16px 10px;border-bottom:1px solid var(--line)}
 .brand b{font-size:20px}.hint{margin:4px 0 8px}nav{flex-direction:row;align-items:center;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}nav span{padding:0 8px}
@@ -171,7 +171,7 @@ function chart(title,series,monthly){
   button.type='button';button.setAttribute('aria-label',day+' · '+tv+' · '+radio);
   button.setAttribute('aria-pressed','false');button.tabIndex=-1;
   bar.style.height=100*(a+b)/peak+'%';
-  if(a+b)bar.style.background='linear-gradient(to top,TV_COLOR '+100*a/(a+b)+'%,RADIO_COLOR 0)';
+  if(a+b)bar.style.background='linear-gradient(to top,var(--acc) '+100*a/(a+b)+'%,RADIO_COLOR 0)';
   function select(){
    if(selected===button)return;
    if(selected){selected.setAttribute('aria-pressed','false');selected.tabIndex=-1}
@@ -378,10 +378,12 @@ show();poll();
             .replace("ICON_TABLE", Icons.script("➕📁💾🩺📊📺🌐🚀🔎🎬ℹ🔒"));
 
     /**
-     * TV and radio in the charts are coloured as in the app's Stats. The rest of the page's look (colours, sizes,
-     * layout) is that of Rewind's website (owner, 2026-12-17), its colours named once, in :root.
+     * The highlights are the app's blue, and so are the buttons, as its chosen pills (owner, 2026-12-17, after 1.4.0);
+     * TV and radio in the charts are coloured as in the app's Stats. The rest of the look (the near-black surfaces,
+     * type, sizes and layout) is that of Rewind's website. Each colour is named once, in :root.
      */
     private static String colours(String page) {
-        return page.replace("TV_COLOR", Palette.css(Palette.ACCENT)).replace("RADIO_COLOR", Palette.css(Palette.RADIO));
+        return page.replace("ACCENT_COLOR", Palette.css(Palette.ACCENT)).replace("BUTTON_COLOR", Palette.css(Palette.PILL_ON))
+                .replace("RADIO_COLOR", Palette.css(Palette.RADIO));
     }
 }

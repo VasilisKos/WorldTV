@@ -2848,13 +2848,14 @@ public class WorldTVAuditTest {
         assertFalse("no placeholder left unfilled", left.find());
     }
 
-    /** The first two colours (#RRGGBB) the page writes from where on. */
+    /** The first two colours (#RRGGBB) the page uses from where on, written out or by the highlight's name. */
     private static List<String> colours(String page, String where) {
         int at = page.indexOf(where);
         assertTrue("the page has no " + where, at >= 0);
-        java.util.regex.Matcher colour = java.util.regex.Pattern.compile("#[0-9A-Fa-f]{6}\\b").matcher(page).region(at, page.length());
+        java.util.regex.Matcher colour = java.util.regex.Pattern.compile("#[0-9A-Fa-f]{6}\\b|var\\(--acc\\)").matcher(page).region(at, page.length());
+        String highlight = page.split("--acc:")[1].substring(0, 7);
         List<String> out = new ArrayList<>();
-        while (out.size() < 2 && colour.find()) out.add(colour.group());
+        while (out.size() < 2 && colour.find()) out.add(colour.group().startsWith("#") ? colour.group() : highlight);
         return out;
     }
 
