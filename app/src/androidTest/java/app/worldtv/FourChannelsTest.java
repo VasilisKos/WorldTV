@@ -42,14 +42,11 @@ public class FourChannelsTest {
             Reach.tv(scenario);
             List<Channel> candidates = new ArrayList<>();
             scenario.onActivity(a -> {
-                List<Channel> all = ((TvRepository) Reach.field(a, "tv")).data().all;
                 for (String name : STEADY) {
-                    for (Channel c : all) if (c.name.equals(name) && c.sources.size() == 1) candidates.add(c);
+                    candidates.addAll(Reach.channels(a, c -> c.name.equals(name) && c.sources.size() == 1, Integer.MAX_VALUE));
                 }
-                for (Channel c : all) {
-                    if (candidates.size() == 30) break;
-                    if (c.sources.size() == 1 && !c.sources.get(0).geoBlocked && !candidates.contains(c)) candidates.add(c);
-                }
+                candidates.addAll(Reach.channels(a, c -> c.sources.size() == 1 && Reach.unblocked(c) && !candidates.contains(c),
+                        30 - candidates.size()));
                 Reach.call(a, "play", candidates, 0, true);
                 for (int i = 1; i < 4; i++) Reach.call(a, "addMultiViewStream", candidates, i);
             });

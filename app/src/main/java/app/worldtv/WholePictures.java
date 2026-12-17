@@ -3,9 +3,11 @@ package app.worldtv;
 import android.content.Context;
 import android.os.Handler;
 
+import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.decoder.DecoderInputBuffer;
+import androidx.media3.exoplayer.DecoderReuseEvaluation;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.Renderer;
 import androidx.media3.common.audio.AudioProcessor;
@@ -94,6 +96,23 @@ final class WholePictures extends DefaultRenderersFactory {
             }
             return super.shouldDiscardDecoderInputBuffer(buffer);
         }
+
+        @Override
+        protected DecoderReuseEvaluation canReuseCodec(MediaCodecInfo codec, Format oldFormat, Format newFormat) {
+            DecoderReuseEvaluation reuse = super.canReuseCodec(codec, oldFormat, newFormat);
+            if (reuse.result == DecoderReuseEvaluation.REUSE_RESULT_NO || !renewForSize(codec.name, oldFormat, newFormat)) return reuse;
+            return new DecoderReuseEvaluation(codec.name, oldFormat, newFormat,
+                    DecoderReuseEvaluation.REUSE_RESULT_NO, DecoderReuseEvaluation.DISCARD_REASON_WORKAROUND);
+        }
+    }
+
+    /**
+     * Whether a stream of another picture size needs a decoder of its own. The emulator's decoders (goldfish) put
+     * a picture of a new size into the old size's buffers: it shows small in a corner, or enlarged, over the last
+     * picture. Real TVs' decoders change size by themselves (Fire TV checked), and keep the quick reuse.
+     */
+    static boolean renewForSize(String decoder, Format before, Format now) {
+        return decoder.contains(".goldfish.") && (before.width != now.width || before.height != now.height);
     }
 
     /** Whether the bytes before the buffer's position hold (part of) a picture, not only its settings. */

@@ -11,7 +11,6 @@ import android.media.MediaFormat;
 import android.os.Build;
 import android.net.Uri;
 import android.os.Handler;
-import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.media3.common.MediaItem;
@@ -29,8 +28,6 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
 
 /** Multi-view panes' players for device tests, made and fed as WorldTV makes and feeds its own. */
 @UnstableApi
@@ -71,19 +68,10 @@ final class PanePlayers {
         return p;
     }
 
-    /** Runs work on the players' thread and returns what it gave. */
-    static <T> T on(Handler handler, Callable<T> work) throws Exception {
-        FutureTask<T> task = new FutureTask<>(work);
-        handler.post(task);
-        return task.get(5, TimeUnit.SECONDS);
-    }
-
     /** Waits until done (checked on the players' thread); fails naming what, with the state when it gave up. */
-    static void waitFor(Handler handler, String what, long ms, Callable<Boolean> done, Callable<String> state) throws Exception {
-        long end = SystemClock.elapsedRealtime() + ms;
-        while (!on(handler, done)) {
-            if (SystemClock.elapsedRealtime() > end) throw new AssertionError("timed out waiting for " + what + on(handler, state));
-            SystemClock.sleep(20);
+    static void waitFor(Handler handler, String what, long ms, Callable<Boolean> done, Callable<String> state) {
+        if (!Reach.waitUntil(() -> Reach.on(handler, done), ms, 20)) {
+            throw new AssertionError("timed out waiting for " + what + Reach.on(handler, state));
         }
     }
 

@@ -12,6 +12,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
 import org.junit.Before;
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -26,6 +27,19 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 @RunWith(AndroidJUnit4.class)
 public class GroupStreamsTest {
+    /** Puts back what playing real channels changed (Recent, Stats, the last channel), once the activity has closed. */
+    private Runnable putBack;
+
+    @Before
+    public void keepPlays() {
+        putBack = Reach.keepPlays();
+    }
+
+    @After
+    public void putBackPlays() {
+        putBack.run();
+    }
+
     private static final String GROUP = "Stream test";
 
     @Before
@@ -36,16 +50,7 @@ public class GroupStreamsTest {
     @Test
     public void holdOkAddsTheStreamChosenAndSeveralStreamsOfOneChannel() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Reach.tv(scenario);
-            AtomicReference<Channel> found = new AtomicReference<>();
-            scenario.onActivity(a -> {
-                for (Channel c : ((TvRepository) Reach.field(a, "tv")).data().all) {
-                    if (c.streams(-1).size() >= 3 && (found.get() == null || c.name.equals("BBC News"))) found.set(c);
-                }
-                groups(a).add(GROUP);
-            });
-            Channel ch = found.get();
-            assertNotNull("no channel with three streams", ch);
+            Channel ch = threeStreamsAndTheTestGroup(scenario);
             List<Integer> streams = ch.streams(-1);
             int first = streams.get(0), third = streams.get(2);
             try {
@@ -89,17 +94,10 @@ public class GroupStreamsTest {
     @Test
     public void theStreamPlayingIsTheRowMarkedTheOneResumedAndOneChannelForMultiView() throws Exception {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Reach.tv(scenario);
-            AtomicReference<Channel> found = new AtomicReference<>();
-            scenario.onActivity(a -> {
-                for (Channel c : ((TvRepository) Reach.field(a, "tv")).data().all) {
-                    if (c.streams(-1).size() >= 3 && (found.get() == null || c.name.equals("BBC News"))) found.set(c);
-                }
-                groups(a).add(GROUP);
-            });
-            Channel ch = found.get();
+            Channel ch = threeStreamsAndTheTestGroup(scenario);
             int first = ch.streams(-1).get(0), third = ch.streams(-1).get(2);
-            Object[] was = new Object[3];
+            Object[] was = new Object[2];
+            AtomicReference<Runnable> last = new AtomicReference<>();
             try {
                 AtomicReference<String> result = new AtomicReference<>();
                 scenario.onActivity(a -> {
@@ -110,7 +108,7 @@ public class GroupStreamsTest {
                     android.content.SharedPreferences state = (android.content.SharedPreferences) Reach.field(a, "statePrefs");
                     was[0] = Reach.field(pane, "channel");
                     was[1] = Reach.field(pane, "sourceIndex");
-                    was[2] = state.getString("last", null);
+                    last.set(Reach.keep(state, "last"));
                     // The third stream plays, from a copy of the channel listing its streams the other way round.
                     Channel reversed = new Channel(false, ch.id, ch.name);
                     for (int i = ch.sources.size() - 1; i >= 0; i--) reversed.sources.add(ch.sources.get(i));
@@ -136,13 +134,27 @@ public class GroupStreamsTest {
                     Object pane = Reach.call(a, "active");
                     Reach.set(pane, "channel", was[0]);
                     Reach.set(pane, "sourceIndex", was[1]);
-                    android.content.SharedPreferences state = (android.content.SharedPreferences) Reach.field(a, "statePrefs");
-                    if (was[2] == null) state.edit().remove("last").commit();
-                    else state.edit().putString("last", (String) was[2]).commit();
+                    if (last.get() != null) last.get().run();
                     groups(a).delete(GROUP);
                 });
             }
         }
+    }
+
+    /**
+     * TV, and a real channel with three streams or more (BBC News if it has them): with the test's group made.
+     */
+    private static Channel threeStreamsAndTheTestGroup(ActivityScenario<MainActivity> scenario) {
+        Reach.tv(scenario);
+        AtomicReference<Channel> found = new AtomicReference<>();
+        scenario.onActivity(a -> {
+            for (Channel c : Reach.channels(a, c -> c.streams(-1).size() >= 3, Integer.MAX_VALUE)) {
+                if (found.get() == null || c.name.equals("BBC News")) found.set(c);
+            }
+            groups(a).add(GROUP);
+        });
+        assertNotNull("no channel with three streams", found.get());
+        return found.get();
     }
 
     private static ChannelGroups groups(MainActivity a) {

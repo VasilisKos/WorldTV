@@ -19,7 +19,9 @@ final class GuideTimeline extends View {
     static final long SPAN = 2L * 60 * 60 * 1000;
 
     private static final int PANEL = Palette.PANEL, PANEL2 = Palette.PANEL2, ACCENT = Palette.ACCENT,
-            TEXT = Palette.TEXT, MUTED = Palette.MUTED;
+            TEXT = Palette.TEXT, MUTED = Palette.MUTED,
+            /** What has already been shown of the program on now. */
+            SHOWN = Palette.alpha(ACCENT, 0x70);
 
     private final boolean header;
     private final DateFormat clock;
@@ -31,6 +33,14 @@ final class GuideTimeline extends View {
     private Guide.Program[] programs;
     private String message = "";
     private long from, now, cursor;
+    /** The times last drawn: a new time is drawn only when it looks different (see {@link #times}). */
+    private long shownFrom = Long.MIN_VALUE, shownNow, shownCursor;
+    /** Each program's title and times, shortened to fit its block: worked out again only when its room changes. */
+    private final GuideDrawing titles = new GuideDrawing(), periods = new GuideDrawing(), gap = new GuideDrawing(),
+            times = new GuideDrawing();
+    private final GuideDrawing.Fit fitTitle = (i, room) -> fit(programs[i].title, title, room),
+            fitPeriod = (i, room) -> fit(clock(programs[i].start) + "–" + clock(programs[i].stop), small, room),
+            fitGap = (i, room) -> fit(message, small, room);
 
     GuideTimeline(Context context, boolean header, DateFormat clock) {
         super(context);
@@ -43,29 +53,43 @@ final class GuideTimeline extends View {
         small.setColor(MUTED);
         small.setTextSize(11 * sp);
         line.setStyle(Paint.Style.STROKE);
-        line.setStrokeWidth(3 * dp);
+        line.setStrokeWidth(2 * dp); // as thin as every highlight's ring
         line.setColor(ACCENT);
     }
 
     /** The programs, by start time; the message shows when there are none. */
     void programs(Guide.Program[] p, String message) {
         if (programs == p && this.message.equals(message)) return;
+        if (programs != p) {
+            titles.forget();
+            periods.forget();
+        }
         programs = p;
         this.message = message;
         invalidate();
     }
 
-    /** The time at the left edge, the time now, and the time whose program is highlighted in the selected row. */
+    /**
+     * The time at the left edge, the time now, and the time whose program is highlighted in the selected row.
+     * Drawn again only when that looks different: the time moves on with every refresh, mostly by less than a pixel.
+     */
     void times(long from, long now, long cursor) {
         if (this.from == from && this.now == now && this.cursor == cursor) return;
         this.from = from;
         this.now = now;
         this.cursor = cursor;
-        invalidate();
+        if (from != shownFrom || GuideDrawing.nowMoved(programs, from, SPAN, getWidth(), shownNow, now)
+                || GuideDrawing.cursorMoved(programs, shownCursor, cursor)) {
+            invalidate();
+        }
     }
 
     private float x(long t) {
-        return Math.max(0, Math.min(getWidth(), (t - from) / (float) SPAN * getWidth()));
+        return GuideDrawing.x(from, SPAN, getWidth(), t);
+    }
+
+    private static String fit(String text, TextPaint paint, float room) {
+        return TextUtils.ellipsize(text, paint, room, TextUtils.TruncateAt.END).toString();
     }
 
     private String clock(long t) {
@@ -75,8 +99,11 @@ final class GuideTimeline extends View {
 
     @Override
     protected void onDraw(Canvas c) {
+        shownFrom = from;
+        shownNow = now;
+        shownCursor = cursor;
         if (header) {
-            drawNow(c);
+            drawNow(c, getHeight() / 2f + (small.descent() - small.ascent()) / 2); // under the times, not through them
             drawTimes(c);
         } else {
             drawPrograms(c);
@@ -84,15 +111,16 @@ final class GuideTimeline extends View {
     }
 
     /** Below the words, which would be hard to read with a line through them. */
-    private void drawNow(Canvas c) {
+    private void drawNow(Canvas c, float top) {
         if (now < from || now >= from + SPAN) return;
         fill.setColor(ACCENT);
-        c.drawRect(x(now) - dp, 0, x(now) + dp, getHeight(), fill);
+        c.drawRect(x(now) - dp, top, x(now) + dp, getHeight(), fill);
     }
 
     private void drawTimes(Canvas c) {
         float base = getHeight() / 2f - (small.ascent() + small.descent()) / 2;
-        for (long t = from; t < from + SPAN; t += Guide.HALF_HOUR) c.drawText(clock(t), x(t) + 4 * dp, base, small);
+        String[] labels = times.labels(from, (int) (SPAN / Guide.HALF_HOUR), Guide.HALF_HOUR, this::clock);
+        for (int i = 0; i < labels.length; i++) c.drawText(labels[i], x(from + i * Guide.HALF_HOUR) + 4 * dp, base, small);
     }
 
     private void drawPrograms(Canvas c) {
@@ -109,14 +137,15 @@ final class GuideTimeline extends View {
             fill.setColor(PANEL);
             block(c, 0, getWidth() - 2 * dp, fill);
         }
-        drawNow(c);
+        drawNow(c, 0);
         if (drawn) {
-            for (Guide.Program p : programs) {
+            for (int i = 0; i < programs.length; i++) {
+                Guide.Program p = programs[i];
                 if (p.start >= from + SPAN) break;
-                if (p.stop > from) drawWords(c, p);
+                if (p.stop > from) drawWords(c, i);
             }
         } else {
-            c.drawText(TextUtils.ellipsize(message, small, getWidth() - 16 * dp, TextUtils.TruncateAt.END).toString(), 8 * dp, getHeight() / 2f - (small.ascent() + small.descent()) / 2, small);
+            c.drawText(gap.fitted(message, 1, 0, getWidth() - 16 * dp, fitGap), 8 * dp, getHeight() / 2f - (small.ascent() + small.descent()) / 2, small);
         }
         if (!isSelected()) return;
         long start = from, stop = from + SPAN;
@@ -132,8 +161,8 @@ final class GuideTimeline extends View {
                 }
             }
         }
-        float l = x(start) + 1.5f * dp, r = x(stop) - 3.5f * dp;
-        if (r > l) c.drawRoundRect(l, 1.5f * dp, r, getHeight() - 1.5f * dp, 7 * dp, 7 * dp, line);
+        float l = x(start) + dp, r = x(stop) - 3 * dp; // the ring's middle, half its width inside the block
+        if (r > l) c.drawRoundRect(l, dp, r, getHeight() - dp, 7 * dp, 7 * dp, line);
     }
 
     private void block(Canvas c, float l, float r, Paint p) {
@@ -150,19 +179,19 @@ final class GuideTimeline extends View {
         if (on && x(now) > l) {
             c.save();
             c.clipRect(l, 0, x(now), getHeight());
-            fill.setColor(0x703B82F6);
+            fill.setColor(SHOWN);
             block(c, l, r, fill);
             c.restore();
         }
     }
 
-    private void drawWords(Canvas c, Guide.Program p) {
+    private void drawWords(Canvas c, int i) {
+        Guide.Program p = programs[i];
         float l = x(p.start), r = x(p.stop) - 2 * dp;
         float room = r - l - 14 * dp;
         if (room < 14 * dp) return;
         float middle = getHeight() / 2f;
-        c.drawText(TextUtils.ellipsize(p.title, title, room, TextUtils.TruncateAt.END).toString(), l + 8 * dp, middle - 2 * dp, title);
-        c.drawText(TextUtils.ellipsize(clock(p.start) + "–" + clock(p.stop), small, room, TextUtils.TruncateAt.END).toString(),
-                l + 8 * dp, middle + 14 * dp, small);
+        c.drawText(titles.fitted(programs, programs.length, i, room, fitTitle), l + 8 * dp, middle - 2 * dp, title);
+        c.drawText(periods.fitted(programs, programs.length, i, room, fitPeriod), l + 8 * dp, middle + 14 * dp, small);
     }
 }

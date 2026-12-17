@@ -48,7 +48,7 @@ final class I18nAsia {
         a("Settings", "设置", "設定", "설정", "सेटिंग", "Cài đặt", "การตั้งค่า", "Setelan");
         a("Refresh channel list", "刷新频道列表", "チャンネル一覧を更新", "채널 목록 새로고침", "चैनल सूची रीफ़्रेश करें", "Làm mới danh sách kênh", "รีเฟรชรายการช่อง", "Segarkan daftar saluran");
         a("Refresh stations", "刷新电台", "局一覧を更新", "방송국 새로고침", "स्टेशन रीफ़्रेश करें", "Làm mới đài", "รีเฟรชสถานี", "Segarkan stasiun");
-        a("Other / unsorted", "其他 / 未分类", "その他 / 未分類", "기타 / 미분류", "अन्य / बिना श्रेणी", "Khác / chưa phân loại", "อื่นๆ / ไม่ได้จัดหมวด", "Lainnya / belum diurutkan");
+        a("Other / unsorted", "其他 / 未分类", "その他 / 未分類", "기타 / 미분류", "अन्य / बिना श्रेणी", "Khác / chưa phân loại", "อื่นๆ / ไม่ได้จัดหมวด", "Lainnya / tanpa kategori");
         a("Type a name…", "输入名称…", "名前を入力…", "이름 입력…", "नाम लिखें…", "Nhập tên…", "พิมพ์ชื่อ…", "Ketik nama…");
         a("Nothing playing", "没有在播放", "再生していません", "재생 중인 항목 없음", "कुछ नहीं चल रहा", "Không có gì đang phát", "ไม่มีอะไรกำลังเล่น", "Tidak ada yang diputar");
         a("Pick a channel", "选择一个频道", "チャンネルを選んでください", "채널을 선택하세요", "कोई चैनल चुनें", "Chọn một kênh", "เลือกช่อง", "Pilih saluran");
@@ -76,8 +76,8 @@ final class I18nAsia {
         a("Busiest day", "最活跃的一天", "最も多かった日", "가장 활발한 날", "सबसे व्यस्त दिन", "Ngày sôi nổi nhất", "วันที่ดูมากที่สุด", "Hari tersibuk");
         a("Streams that failed most", "最常失败的频道", "失敗の多かった配信", "가장 자주 실패한 스트림", "सबसे ज़्यादा विफल स्ट्रीम", "Luồng lỗi nhiều nhất", "สตรีมที่ล้มเหลวบ่อยที่สุด", "Siaran yang paling sering gagal");
         a("Failed %d of %d tries", "%2$d 次中失败 %1$d 次", "%2$d 回中 %1$d 回失敗", "%2$d번 중 %1$d번 실패", "%2$d में से %1$d बार विफल", "Lỗi %d trên %d lần thử", "ล้มเหลว %d จาก %d ครั้ง", "Gagal %d dari %d percobaan");
-        a("OK on a channel or station plays it", "在频道或电台上按 OK 即可播放", "チャンネルや局で OK を押すと再生", "채널이나 방송국에서 OK를 누르면 재생", "किसी चैनल या स्टेशन पर OK दबाकर चलाएँ", "Nhấn OK trên kênh hoặc đài để phát", "กด OK ที่ช่องหรือสถานีเพื่อเล่น", "OK pada saluran atau stasiun untuk memutarnya");
-        a("BACK to return to Stats", "返回 回到统计", "戻る で統計に戻る", "뒤로 눌러 통계로 돌아가기", "BACK से आंकड़ों पर लौटें", "QUAY LẠI để về Thống kê", "BACK เพื่อกลับไปที่สถิติ", "KEMBALI ke Statistik");
+        a("BACK  ·  back to Stats", "返回  ·  回到统计", "戻る  ·  統計に戻る", "뒤로  ·  통계로 돌아가기", "BACK  ·  आंकड़ों पर लौटें", "QUAY LẠI  ·  về Thống kê", "BACK  ·  กลับไปที่สถิติ", "KEMBALI  ·  ke Statistik");
+        a("BACK  ·  close", "返回  ·  关闭", "戻る  ·  閉じる", "뒤로  ·  닫기", "BACK  ·  बंद करें", "QUAY LẠI  ·  đóng", "BACK  ·  ปิด", "KEMBALI  ·  tutup");
         a("Countries you've tuned in to", "你收看收听过的国家", "視聴した国", "시청·청취한 국가", "जिन देशों को आपने देखा-सुना", "Các quốc gia bạn đã xem hoặc nghe", "ประเทศที่คุณเคยดูหรือฟัง", "Negara yang pernah Anda tonton atau dengar");
         a("Hide streams that failed", "隐藏播放失败的频道", "再生に失敗した配信を隠す", "실패한 스트림 숨기기", "विफल स्ट्रीम छिपाएँ", "Ẩn các luồng bị lỗi", "ซ่อนสตรีมที่เล่นไม่ได้", "Sembunyikan siaran yang gagal");
         a("Channels and stations that didn't play the last time; they're tried again after a week", "上次无法播放的频道和电台；一周后会再次尝试", "前回再生できなかったチャンネルと局。1 週間後に再び試します", "지난번 재생되지 않은 채널과 방송국. 일주일 후 다시 시도합니다", "पिछली बार न चलने वाले चैनल और स्टेशन; एक हफ़्ते बाद फिर आज़माए जाते हैं", "Kênh và đài không phát được lần trước; sẽ được thử lại sau một tuần", "ช่องและสถานีที่เล่นไม่ได้ครั้งล่าสุด จะลองใหม่หลังจากหนึ่งสัปดาห์", "Saluran dan stasiun yang gagal diputar terakhir kali; dicoba lagi setelah seminggu");
@@ -98,14 +98,14 @@ final class I18nAsia {
         a("Sleep timer off", "睡眠定时已关闭", "スリープタイマー オフ", "취침 타이머 꺼짐", "स्लीप टाइमर बंद", "Đã tắt hẹn giờ", "ปิดตัวตั้งเวลาแล้ว", "Pengatur waktu mati");
         a("Sleep timer: %d min", "睡眠定时：%d 分钟", "スリープタイマー: %d 分", "취침 타이머: %d분", "स्लीप टाइमर: %d मिनट", "Hẹn giờ tắt: %d phút", "ตั้งเวลาปิด: %d นาที", "Pengatur waktu: %d mnt");
         a("Sleep timer: stopping in 1 minute", "睡眠定时：1 分钟后停止", "スリープタイマー: あと 1 分で停止", "취침 타이머: 1분 후 중지", "स्लीप टाइमर: 1 मिनट में बंद होगा", "Hẹn giờ: sẽ dừng sau 1 phút", "ตั้งเวลาปิด: จะหยุดในอีก 1 นาที", "Pengatur waktu: berhenti dalam 1 menit");
-        a("Sleep timer ended  ·  press ▶ to resume", "定时已结束  ·  按 ▶ 继续播放", "タイマーが終了しました  ·  ▶ で再開", "취침 타이머 종료  ·  ▶ 눌러 재개", "स्लीप टाइमर पूरा हुआ  ·  चलाने के लिए ▶ दबाएँ", "Đã hết giờ hẹn  ·  nhấn ▶ để phát lại", "หมดเวลาแล้ว  ·  กด ▶ เพื่อเล่นต่อ", "Waktu habis  ·  tekan ▶ untuk melanjutkan");
+        a("Sleep timer ended  ·  press OK or Play to resume", "定时已结束  ·  按 OK 或播放键继续播放", "タイマーが終了しました  ·  OK または再生ボタンで再開", "취침 타이머 종료  ·  OK 또는 재생 버튼을 눌러 재개", "स्लीप टाइमर पूरा हुआ  ·  चलाने के लिए OK या Play दबाएँ", "Đã hết giờ hẹn  ·  nhấn OK hoặc nút Phát để phát lại", "หมดเวลาแล้ว  ·  กด OK หรือปุ่มเล่นเพื่อเล่นต่อ", "Waktu habis  ·  tekan OK atau Play untuk melanjutkan");
         a("OK  choose  ·  ◀ or BACK  go back", "OK  选择  ·  ◀ 或返回  上一级", "OK  選択  ·  ◀ または戻る  前の画面", "OK  선택  ·  ◀ 또는 뒤로  이전 화면", "OK  चुनें  ·  ◀ या BACK  पीछे जाएँ", "OK  chọn  ·  ◀ hoặc QUAY LẠI  màn hình trước", "OK  เลือก  ·  ◀ หรือ BACK  ย้อนกลับ", "OK  pilih  ·  ◀ atau KEMBALI  layar sebelumnya");
         a("Previous channel", "上一个频道", "前のチャンネル", "이전 채널", "पिछला चैनल", "Kênh trước", "ช่องก่อนหน้า", "Saluran sebelumnya");
         a("Previous station", "上一个电台", "前の局", "이전 방송국", "पिछला स्टेशन", "Đài trước", "สถานีก่อนหน้า", "Stasiun sebelumnya");
         a("No previous station yet", "还没有上一个电台", "前の局はまだありません", "이전 방송국이 아직 없습니다", "अभी कोई पिछला स्टेशन नहीं है", "Chưa có đài trước đó", "ยังไม่มีสถานีก่อนหน้า", "Belum ada stasiun sebelumnya");
         a("No previous channel yet", "还没有上一个频道", "前のチャンネルはまだありません", "이전 채널이 아직 없습니다", "अभी कोई पिछला चैनल नहीं है", "Chưa có kênh trước đó", "ยังไม่มีช่องก่อนหน้า", "Belum ada saluran sebelumnya");
+        a("OK  ·  play something from your search", "OK  ·  从你的搜索中随机播放", "OK  ·  検索結果からランダムに再生", "OK  ·  검색 결과에서 무작위 재생", "OK  ·  अपनी खोज से कुछ भी चलाएँ", "OK  ·  phát ngẫu nhiên từ kết quả tìm kiếm", "OK  ·  เล่นแบบสุ่มจากผลการค้นหา", "OK  ·  putar acak dari hasil pencarian");
         a("OK  ·  play something from this list", "OK  ·  从此列表随机播放", "OK  ·  この一覧からランダムに再生", "OK  ·  이 목록에서 무작위 재생", "OK  ·  इस सूची से कुछ भी चलाएँ", "OK  ·  phát ngẫu nhiên từ danh sách này", "OK  ·  เล่นแบบสุ่มจากรายการนี้", "OK  ·  putar acak dari daftar ini");
-        a("◀ ▶  ·  other lists", "◀ ▶  ·  其他列表", "◀ ▶  ·  他の一覧", "◀ ▶  ·  다른 목록", "◀ ▶  ·  अन्य सूचियाँ", "◀ ▶  ·  danh sách khác", "◀ ▶  ·  รายการอื่น", "◀ ▶  ·  daftar lain");
         a("Groups", "分组", "グループ", "그룹", "समूह", "Nhóm", "กลุ่ม", "Grup");
         a("New group", "新建分组", "新しいグループ", "새 그룹", "नया समूह", "Nhóm mới", "กลุ่มใหม่", "Grup baru");
         a("Group name", "分组名称", "グループ名", "그룹 이름", "समूह का नाम", "Tên nhóm", "ชื่อกลุ่ม", "Nama grup");
@@ -140,7 +140,7 @@ final class I18nAsia {
         a("Focus", "聚焦", "フォーカス", "집중", "फ़ोकस", "Tiêu điểm", "โฟกัส", "Fokus");
         a("Put in main view", "设为主画面", "メインに表示", "주 화면으로 표시", "मुख्य स्क्रीन पर दिखाएँ", "Đưa lên màn hình chính", "แสดงเป็นจอหลัก", "Jadikan layar utama");
         a("Add stream", "添加频道", "ストリームを追加", "스트림 추가", "स्ट्रीम जोड़ें", "Thêm kênh", "เพิ่มช่อง", "Tambah siaran");
-        a("%d of %d streams", "%d / %d 个频道", "%d / %d 画面", "%d / %d개 스트림", "%d में से %d स्ट्रीम", "%d / %d kênh", "%d จาก %d ช่อง", "%d dari %d siaran");
+        a("%d of %d streams", "%d / %d 个频道", "%d / %d 画面", "%d / %d개 스트림", "%2$d में से %1$d स्ट्रीम", "%d / %d kênh", "%d จาก %d ช่อง", "%d dari %d siaran");
         a("Remove this stream", "移除此频道", "この画面を閉じる", "이 스트림 닫기", "यह स्ट्रीम हटाएँ", "Đóng kênh này", "ปิดช่องนี้", "Hapus siaran ini");
         a("%d streams", "%d 个播放源", "ストリーム %d 件", "스트림 %d개", "%d स्ट्रीम", "%d nguồn phát", "%d สตรีม", "%d sumber siaran");
         a("No more channels available", "没有更多可用频道", "これ以上チャンネルがありません", "더 이상 채널이 없습니다", "और कोई चैनल उपलब्ध नहीं है", "Không còn kênh nào khác", "ไม่มีช่องเพิ่มเติม", "Tidak ada saluran lagi");
@@ -156,7 +156,7 @@ final class I18nAsia {
         a("From a phone or computer on your home network", "从家庭网络中的手机或电脑", "ホームネットワーク上のスマホやパソコンから", "홈 네트워크의 휴대폰 또는 컴퓨터에서", "होम नेटवर्क के फ़ोन या कंप्यूटर से", "Từ điện thoại hoặc máy tính trong mạng gia đình", "จากโทรศัพท์หรือคอมพิวเตอร์ในเครือข่ายบ้าน", "Dari ponsel atau komputer di jaringan rumah");
         a("Not connected to a network", "未连接网络", "ネットワークに未接続", "네트워크에 연결되지 않음", "नेटवर्क से जुड़ा नहीं है", "Chưa kết nối mạng", "ไม่ได้เชื่อมต่อเครือข่าย", "Tidak terhubung ke jaringan");
         a("Sync with another TV", "与另一台电视同步", "他のテレビと同期", "다른 TV와 동기화", "दूसरे टीवी से सिंक करें", "Đồng bộ với TV khác", "ซิงค์กับทีวีเครื่องอื่น", "Sinkronkan dengan TV lain");
-        a("Copy your setup to or from another TV on your home network", "在家庭网络中的电视之间复制您的设置和列表", "ホームネットワーク上の他のテレビとの間で設定一式をコピー", "홈 네트워크의 다른 TV와 설정을 주고받습니다", "होम नेटवर्क के दूसरे टीवी पर या उससे अपना सेटअप कॉपी करें", "Sao chép thiết lập sang hoặc từ TV khác trong mạng gia đình", "คัดลอกการตั้งค่าไปยังหรือจากทีวีเครื่องอื่นในเครือข่ายบ้าน", "Salin pengaturan Anda ke atau dari TV lain di jaringan rumah");
+        a("Copy your setup to or from another TV on your home network", "在家庭网络中的电视之间复制你的设置和列表", "ホームネットワーク上の他のテレビとの間で設定一式をコピー", "홈 네트워크의 다른 TV와 설정을 주고받습니다", "होम नेटवर्क के दूसरे टीवी पर या उससे अपना सेटअप कॉपी करें", "Sao chép thiết lập sang hoặc từ TV khác trong mạng gia đình", "คัดลอกการตั้งค่าไปยังหรือจากทีวีเครื่องอื่นในเครือข่ายบ้าน", "Salin pengaturan Anda ke atau dari TV lain di jaringan rumah");
         a("Looking for other TVs…", "正在查找其他电视…", "他のテレビを探しています…", "다른 TV를 찾는 중…", "दूसरे टीवी खोजे जा रहे हैं…", "Đang tìm TV khác…", "กำลังค้นหาทีวีเครื่องอื่น…", "Mencari TV lain…");
         a("No other TVs found", "未找到其他电视", "他のテレビが見つかりません", "다른 TV를 찾지 못했습니다", "कोई दूसरा टीवी नहीं मिला", "Không tìm thấy TV khác", "ไม่พบทีวีเครื่องอื่น", "TV lain tidak ditemukan");
         a("Open WorldTV on the other TV on your home network.", "请在家庭网络中的另一台电视上打开 WorldTV。", "ホームネットワーク上のもう一台のテレビで WorldTV を開いてください。", "홈 네트워크의 다른 TV에서 WorldTV를 여세요.", "होम नेटवर्क के दूसरे टीवी पर WorldTV खोलें।", "Mở WorldTV trên TV kia trong mạng gia đình.", "เปิด WorldTV บนทีวีอีกเครื่องในเครือข่ายบ้าน", "Buka WorldTV di TV lain di jaringan rumah.");
@@ -178,6 +178,8 @@ final class I18nAsia {
         a("%s is busy. Try again in a minute.", "%s 正忙，请稍后再试。", "%s は使用中です。1 分後にもう一度お試しください。", "%s이(가) 사용 중입니다. 잠시 후 다시 시도하세요.", "%s व्यस्त है। एक मिनट में फिर कोशिश करें।", "%s đang bận. Hãy thử lại sau một phút.", "%s ไม่ว่าง ลองใหม่ในอีกหนึ่งนาที", "%s sedang sibuk. Coba lagi sebentar lagi.");
         a("Couldn't sync with %s", "无法与 %s 同步", "%s と同期できませんでした", "%s와(과) 동기화하지 못했습니다", "%s से सिंक नहीं हो सका", "Không thể đồng bộ với %s", "ซิงค์กับ %s ไม่ได้", "Gagal menyinkronkan dengan %s");
         a("Open this address in a web browser. It works whenever WorldTV is open on this TV:", "在浏览器中打开此地址。只要 WorldTV 在此电视上打开即可使用：", "ブラウザでこのアドレスを開いてください。このテレビで WorldTV を開いていればいつでも使えます：", "브라우저에서 이 주소를 여세요. 이 TV에서 WorldTV가 열려 있으면 언제든지 작동합니다:", "ब्राउज़र में यह पता खोलें। इस टीवी पर WorldTV खुला होने पर यह काम करता है:", "Mở địa chỉ này trong trình duyệt. Dùng được bất cứ khi nào WorldTV đang mở trên TV này:", "เปิดที่อยู่นี้ในเบราว์เซอร์ ใช้ได้ทุกเมื่อที่ WorldTV เปิดอยู่บนทีวีเครื่องนี้:", "Buka alamat ini di browser. Berfungsi kapan pun WorldTV terbuka di TV ini:");
+        a("Or scan with a phone", "或用手机扫描", "またはスマホで読み取る", "또는 휴대폰으로 스캔", "या फ़ोन से स्कैन करें", "Hoặc quét bằng điện thoại", "หรือสแกนด้วยโทรศัพท์", "Atau pindai dengan ponsel");
+        a("This TV", "这台电视", "このテレビ", "이 TV", "यह टीवी", "TV này", "ทีวีเครื่องนี้", "TV ini");
         a("Close", "关闭", "閉じる", "닫기", "बंद करें", "Đóng", "ปิด", "Tutup");
         a("Couldn't start local backup server", "无法启动本地备份服务", "ローカルサーバーを起動できませんでした", "로컬 백업 서버를 시작할 수 없습니다", "लोकल बैकअप सर्वर शुरू नहीं हो सका", "Không thể khởi động máy chủ sao lưu", "ไม่สามารถเริ่มเซิร์ฟเวอร์สำรองได้", "Gagal memulai server cadangan lokal");
         a("Backup restored", "备份已恢复", "バックアップを復元しました", "백업이 복원되었습니다", "बैकअप रीस्टोर हो गया", "Đã khôi phục sao lưu", "กู้คืนข้อมูลสำรองแล้ว", "Cadangan dipulihkan");
@@ -225,7 +227,8 @@ final class I18nAsia {
         a("This channel isn't working right now.\nIt may be offline or blocked in your region.", "此频道暂时无法播放。\n它可能已下线，或在你所在的地区被屏蔽。", "このチャンネルは現在再生できません。\nオフラインか、お住まいの地域でブロックされている可能性があります。", "지금은 이 채널을 재생할 수 없습니다.\n오프라인이거나 지역에서 차단되었을 수 있습니다.", "यह चैनल अभी नहीं चल रहा।\nयह ऑफ़लाइन हो सकता है या आपके क्षेत्र में ब्लॉक हो सकता है।", "Kênh này hiện không hoạt động.\nCó thể kênh đang ngoại tuyến hoặc bị chặn ở khu vực của bạn.", "ช่องนี้ใช้งานไม่ได้ในขณะนี้\nอาจออฟไลน์หรือถูกบล็อกในภูมิภาคของคุณ", "Saluran ini sedang tidak berfungsi.\nMungkin sedang offline atau diblokir di wilayah Anda.");
         a("This station isn't working right now.\nIt may be offline or blocked in your region.", "此电台暂时无法播放。\n它可能已下线，或在你所在的地区被屏蔽。", "この局は現在再生できません。\nオフラインか、お住まいの地域でブロックされている可能性があります。", "지금은 이 방송국을 재생할 수 없습니다.\n오프라인이거나 지역에서 차단되었을 수 있습니다.", "यह स्टेशन अभी नहीं चल रहा।\nयह ऑफ़लाइन हो सकता है या आपके क्षेत्र में ब्लॉक हो सकता है।", "Đài này hiện không hoạt động.\nCó thể đài đang ngoại tuyến hoặc bị chặn ở khu vực của bạn.", "สถานีนี้ใช้งานไม่ได้ในขณะนี้\nอาจออฟไลน์หรือถูกบล็อกในภูมิภาคของคุณ", "Stasiun ini sedang tidak berfungsi.\nMungkin sedang offline atau diblokir di wilayah Anda.");
         a("Press ▲ or ▼ for another one.", "按 ▲ 或 ▼ 换一个。", "▲ か ▼ で別のものに切り替えます。", "▲ 또는 ▼를 눌러 다른 항목으로 바꾸세요.", "दूसरे के लिए ▲ या ▼ दबाएं।", "Nhấn ▲ hoặc ▼ để chọn cái khác.", "กด ▲ หรือ ▼ เพื่อเปลี่ยน", "Tekan ▲ atau ▼ untuk yang lain.");
-        a("Paused  ·  press ▶ to resume", "已暂停  ·  按 ▶ 继续", "一時停止中  ·  ▶ で再開", "일시정지됨  ·  ▶를 눌러 계속", "रुका हुआ  ·  फिर से चलाने के लिए ▶ दबाएं", "Đã tạm dừng  ·  nhấn ▶ để tiếp tục", "หยุดชั่วคราว  ·  กด ▶ เพื่อเล่นต่อ", "Dijeda  ·  tekan ▶ untuk melanjutkan");
+        a("Paused  ·  press OK or Play to resume", "已暂停  ·  按 OK 或播放键继续", "一時停止中  ·  OK または再生ボタンで再開", "일시정지됨  ·  OK 또는 재생 버튼을 눌러 계속", "रुका हुआ  ·  फिर से चलाने के लिए OK या Play दबाएं", "Đã tạm dừng  ·  nhấn OK hoặc nút Phát để tiếp tục", "หยุดชั่วคราว  ·  กด OK หรือปุ่มเล่นเพื่อเล่นต่อ", "Dijeda  ·  tekan OK atau Play untuk melanjutkan");
+        a("Paused  ·  press Play to resume", "已暂停  ·  按播放键继续", "一時停止中  ·  再生ボタンで再開", "일시정지됨  ·  재생 버튼을 눌러 계속", "रुका हुआ  ·  फिर से चलाने के लिए Play दबाएं", "Đã tạm dừng  ·  nhấn nút Phát để tiếp tục", "หยุดชั่วคราว  ·  กดปุ่มเล่นเพื่อเล่นต่อ", "Dijeda  ·  tekan Play untuk melanjutkan");
         a("Stream %d of %d", "源 %d/%d", "ストリーム %d/%d", "스트림 %d/%d", "स्ट्रीम %d / %d", "Nguồn %d/%d", "สตรีม %d จาก %d", "Stream %d dari %d");
         a("▲ ▼  change channel", "▲ ▼  换台", "▲ ▼  チャンネル切替", "▲ ▼  채널 변경", "▲ ▼  चैनल बदलें", "▲ ▼  đổi kênh", "▲ ▼  เปลี่ยนช่อง", "▲ ▼  ganti saluran");
         a("▲ ▼  change station", "▲ ▼  换电台", "▲ ▼  局を切替", "▲ ▼  방송국 변경", "▲ ▼  स्टेशन बदलें", "▲ ▼  đổi đài", "▲ ▼  เปลี่ยนสถานี", "▲ ▼  ganti stasiun");
@@ -250,7 +253,7 @@ final class I18nAsia {
         a("Quality", "画质", "画質", "화질", "गुणवत्ता", "Chất lượng", "คุณภาพ", "Kualitas");
         a("Shown", "已显示", "表示", "표시", "दिख रहा", "Đang hiện", "แสดงอยู่", "Ditampilkan");
         a("Stream health", "播放状态", "配信の状態", "스트림 상태", "स्ट्रीम की स्थिति", "Tình trạng luồng", "สถานะสตรีม", "Kondisi siaran");
-        a("Stream health position", "直播状态的位置", "ストリームの状態の位置", "스트림 상태 위치", "स्ट्रीम की स्थिति का स्थान", "Vị trí tình trạng luồng", "ตำแหน่งสถานะสตรีม", "Posisi kondisi siaran");
+        a("Stream health position", "播放状态的位置", "配信の状態の位置", "스트림 상태 위치", "स्ट्रीम की स्थिति का स्थान", "Vị trí tình trạng luồng", "ตำแหน่งสถานะสตรีม", "Posisi kondisi siaran");
         a("The corner where they appear", "显示的位置", "表示する隅", "표시되는 모서리", "वह कोना जहाँ ये दिखते हैं", "Góc hiển thị", "มุมที่แสดง", "Sudut tempat ditampilkan");
         a("The stream has ended.", "直播已结束。", "配信は終了しました。", "방송이 종료되었습니다.", "स्ट्रीम समाप्त हो गई है।", "Buổi phát đã kết thúc.", "สตรีมจบแล้ว", "Siaran telah berakhir.");
         a("Time buffering", "缓冲时间", "バッファ時間", "버퍼링 시간", "बफ़र समय", "Thời gian tải đệm", "เวลาบัฟเฟอร์", "Waktu buffering");
@@ -316,7 +319,6 @@ final class I18nAsia {
         a("Refresh", "刷新", "更新", "새로고침", "रीफ़्रेश", "Làm mới", "รีเฟรช", "Segarkan");
         a("Updating the channel list…", "正在更新频道列表…", "チャンネル一覧を更新中…", "채널 목록 업데이트 중…", "चैनल सूची अपडेट हो रही है…", "Đang cập nhật danh sách kênh…", "กำลังอัปเดตรายการช่อง…", "Memperbarui daftar saluran…");
         a("Updating the stations…", "正在更新电台…", "ラジオ局を更新中…", "방송국 업데이트 중…", "स्टेशन अपडेट हो रहे हैं…", "Đang cập nhật các đài…", "กำลังอัปเดตสถานี…", "Memperbarui stasiun…");
-        a("Updating the guide…", "正在更新节目指南…", "番組表を更新中…", "편성표 업데이트 중…", "गाइड अपडेट हो रही है…", "Đang cập nhật lịch phát sóng…", "กำลังอัปเดตผังรายการ…", "Memperbarui panduan…");
         a("Checking for updates…", "正在检查更新…", "アップデートを確認中…", "업데이트 확인 중…", "अपडेट जांचे जा रहे हैं…", "Đang kiểm tra bản cập nhật…", "กำลังตรวจหาการอัปเดต…", "Memeriksa pembaruan…");
         a("Downloading the update…", "正在下载更新…", "アップデートをダウンロード中…", "업데이트 다운로드 중…", "अपडेट डाउनलोड हो रहा है…", "Đang tải bản cập nhật…", "กำลังดาวน์โหลดการอัปเดต…", "Mengunduh pembaruan…");
         a("Couldn't update the channel list", "无法更新频道列表", "チャンネル一覧を更新できませんでした", "채널 목록을 업데이트할 수 없습니다", "चैनल सूची अपडेट नहीं हो सकी", "Không thể cập nhật danh sách kênh", "อัปเดตรายการช่องไม่ได้", "Tidak dapat memperbarui daftar saluran");
@@ -348,14 +350,14 @@ final class I18nAsia {
         a("Over the internet", "通过互联网", "インターネット経由", "인터넷 연결", "इंटरनेट पर", "Qua internet", "ผ่านอินเทอร์เน็ต", "Melalui internet");
         a("Channel lists come from iptv-org and radio-browser.info, which also receives your radio searches. Streams and logos come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.", "频道列表来自 iptv-org 和 radio-browser.info，后者也会收到你的电台搜索内容。直播源和台标来自各自的服务器，节目指南来自 GitHub 和 epg.kanya.io，更新来自 GitHub。和任何网站一样，它们能看到你的 IP 地址。", "チャンネル一覧は iptv-org と radio-browser.info から取得し、ラジオの検索語は後者に送られます。ストリームとロゴは各サーバー、番組表は GitHub と epg.kanya.io、更新は GitHub から届きます。一般のウェブサイトと同様、相手には IP アドレスが見えます。", "채널 목록은 iptv-org와 radio-browser.info에서 가져오며, 라디오 검색어는 radio-browser.info로 전송됩니다. 스트림과 로고는 각 서버에서, 편성표는 GitHub와 epg.kanya.io에서, 업데이트는 GitHub에서 받습니다. 다른 웹사이트와 마찬가지로 IP 주소를 볼 수 있습니다.", "चैनल सूचियाँ iptv-org और radio-browser.info से आती हैं; आपकी रेडियो खोजें भी radio-browser.info को जाती हैं। स्ट्रीम और लोगो उनके अपने सर्वर से, कार्यक्रम गाइड GitHub और epg.kanya.io से, अपडेट GitHub से आते हैं। किसी भी वेबसाइट की तरह वे आपका इंटरनेट पता देख सकते हैं।", "Danh sách kênh lấy từ iptv-org và radio-browser.info, nơi cũng nhận nội dung bạn tìm đài radio. Luồng phát và logo đến từ máy chủ riêng, lịch phát sóng từ GitHub và epg.kanya.io, bản cập nhật từ GitHub. Như mọi trang web, họ có thể thấy địa chỉ internet của bạn.", "รายการช่องมาจาก iptv-org และ radio-browser.info ซึ่งได้รับคำค้นหาวิทยุของคุณด้วย สตรีมและโลโก้มาจากเซิร์ฟเวอร์ของแต่ละแห่ง ผังรายการมาจาก GitHub และ epg.kanya.io อัปเดตมาจาก GitHub และเช่นเดียวกับเว็บไซต์ทั่วไป พวกเขาเห็นที่อยู่อินเทอร์เน็ตของคุณได้", "Daftar saluran berasal dari iptv-org dan radio-browser.info, yang juga menerima pencarian radio Anda. Stream dan logo berasal dari server masing-masing, panduan acara dari GitHub dan epg.kanya.io, pembaruan dari GitHub. Seperti situs web lain, mereka dapat melihat alamat internet Anda.");
         a("On your home network", "在你的家庭网络中", "ホームネットワーク内", "홈 네트워크에서", "आपके घर के नेटवर्क पर", "Trong mạng gia đình", "ในเครือข่ายภายในบ้าน", "Di jaringan rumah Anda");
-        a("While WorldTV is open, any device at home can use the companion website: see stats and Recent, change settings, add channels and download backups.",
-                "WorldTV 打开时，家中的任何设备都可以使用配套网页：查看统计和“最近”、更改设置、添加频道以及下载备份。",
-                "WorldTV を開いている間は、家の中のどの機器からも連携ウェブページを使えます：統計と最近の再生の閲覧、設定の変更、チャンネルの追加、バックアップのダウンロード。",
-                "WorldTV가 열려 있는 동안 집 안의 모든 기기에서 연동 웹페이지를 사용할 수 있습니다: 통계와 최근 항목 보기, 설정 변경, 채널 추가, 백업 다운로드.",
-                "WorldTV खुला रहने पर घर का कोई भी डिवाइस साथी वेबसाइट इस्तेमाल कर सकता है: आँकड़े और हाल ही में देखना, सेटिंग बदलना, चैनल जोड़ना और बैकअप डाउनलोड करना।",
-                "Khi WorldTV đang mở, mọi thiết bị trong nhà đều dùng được trang web đi kèm: xem thống kê và Gần đây, đổi cài đặt, thêm kênh và tải bản sao lưu.",
-                "ขณะเปิด WorldTV อุปกรณ์ทุกเครื่องในบ้านใช้เว็บไซต์คู่หูได้: ดูสถิติและรายการล่าสุด เปลี่ยนการตั้งค่า เพิ่มช่อง และดาวน์โหลดข้อมูลสำรอง",
-                "Selama WorldTV terbuka, perangkat apa pun di rumah dapat memakai situs pendamping: melihat statistik dan Terbaru, mengubah pengaturan, menambah saluran, dan mengunduh cadangan.");
+        a("While WorldTV is open, any device at home can use the companion website: see this TV's name, model, Android version and home network address, see stats and Recent, change settings, add channels and download backups.",
+                "WorldTV 打开时，家中的任何设备都可以使用配套网页：查看这台电视的名称、型号、Android 版本和家庭网络地址，查看统计和“最近”、更改设置、添加频道以及下载备份。",
+                "WorldTV を開いている間は、家の中のどの機器からも連携ウェブページを使えます：このテレビの名前、機種、Android バージョン、ホームネットワーク上のアドレスの表示、統計と最近の再生の閲覧、設定の変更、チャンネルの追加、バックアップのダウンロード。",
+                "WorldTV가 열려 있는 동안 집 안의 모든 기기에서 연동 웹페이지를 사용할 수 있습니다: 이 TV의 이름, 모델, Android 버전, 홈 네트워크 주소 보기, 통계와 최근 항목 보기, 설정 변경, 채널 추가, 백업 다운로드.",
+                "WorldTV खुला रहने पर घर का कोई भी डिवाइस साथी वेबसाइट इस्तेमाल कर सकता है: इस टीवी का नाम, मॉडल, Android वर्शन और घर के नेटवर्क का पता देखना, आँकड़े और हाल ही में देखना, सेटिंग बदलना, चैनल जोड़ना और बैकअप डाउनलोड करना।",
+                "Khi WorldTV đang mở, mọi thiết bị trong nhà đều dùng được trang web đi kèm: xem tên, kiểu máy, phiên bản Android và địa chỉ trong mạng gia đình của TV này, xem thống kê và Gần đây, đổi cài đặt, thêm kênh và tải bản sao lưu.",
+                "ขณะเปิด WorldTV อุปกรณ์ทุกเครื่องในบ้านใช้เว็บไซต์คู่หูได้: ดูชื่อ รุ่น เวอร์ชัน Android และที่อยู่ในเครือข่ายภายในบ้านของทีวีเครื่องนี้ ดูสถิติและรายการล่าสุด เปลี่ยนการตั้งค่า เพิ่มช่อง และดาวน์โหลดข้อมูลสำรอง",
+                "Selama WorldTV terbuka, perangkat apa pun di rumah dapat memakai situs pendamping: melihat nama, model, versi Android, dan alamat jaringan rumah TV ini, melihat statistik dan Terbaru, mengubah pengaturan, menambah saluran, dan mengunduh cadangan.");
         a("Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you choose Allow on this TV.",
                 "家中其他装有 WorldTV 的电视可以看到这台电视的名称、型号和分组数量。只有在你于这台电视上选择“允许”后，它们才能获取或替换其设置。",
                 "家にある WorldTV の入った他のテレビからは、このテレビの名前、機種、グループ数が見えます。このテレビで「許可」を選ぶまで、その設定を受け取ったり置き換えたりすることはできません。",
@@ -363,12 +365,12 @@ final class I18nAsia {
                 "घर के WorldTV वाले दूसरे टीवी इस टीवी का नाम, मॉडल और समूहों की संख्या देख सकते हैं। वे इसका सेटअप तभी पाते या बदलते हैं जब आप इस टीवी पर अनुमति दें चुनते हैं।",
                 "Các TV khác trong nhà có WorldTV có thể thấy tên, kiểu máy và số nhóm của TV này. Chúng chỉ nhận hoặc thay thế thiết lập của nó sau khi bạn chọn Cho phép trên TV này.",
                 "ทีวีเครื่องอื่นในบ้านที่มี WorldTV จะเห็นชื่อ รุ่น และจำนวนกลุ่มของทีวีเครื่องนี้ และจะรับหรือแทนที่การตั้งค่าได้หลังจากที่คุณเลือก อนุญาต บนทีวีเครื่องนี้เท่านั้น",
-                "TV lain di rumah yang memakai WorldTV dapat melihat nama, model, dan jumlah grup TV ini. TV itu baru menerima atau mengganti pengaturannya setelah kamu memilih Izinkan di TV ini.");
+                "TV lain di rumah yang memakai WorldTV dapat melihat nama, model, dan jumlah grup TV ini. TV itu baru menerima atau mengganti pengaturannya setelah Anda memilih Izinkan di TV ini.");
         a("WorldTV hosts no video or audio; it only plays publicly listed streams.", "WorldTV 不托管任何视频或音频，只播放公开列出的直播源。", "WorldTV は動画や音声をホストしていません。公開されているストリームを再生するだけです。", "WorldTV는 영상이나 오디오를 호스팅하지 않으며 공개된 스트림만 재생합니다.", "WorldTV कोई वीडियो या ऑडियो होस्ट नहीं करता; यह सिर्फ़ सार्वजनिक रूप से सूचीबद्ध स्ट्रीम चलाता है।", "WorldTV không lưu trữ video hay âm thanh; ứng dụng chỉ phát các nguồn được công bố công khai.", "WorldTV ไม่ได้โฮสต์วิดีโอหรือเสียง แต่เล่นเฉพาะสตรีมที่เผยแพร่สาธารณะเท่านั้น", "WorldTV tidak menghosting video atau audio; aplikasi ini hanya memutar stream yang tercantum secara publik.");
 
         // ---- Stats
         a("Stats", "统计", "統計", "통계", "आंकड़े", "Thống kê", "สถิติ", "Statistik");
-        a("Time spent watching and listening on this TV  ·  BACK to close", "这台电视上的观看和收听时间  ·  按返回关闭", "このテレビでの視聴時間  ·  戻るで閉じる", "이 TV에서 보고 들은 시간  ·  뒤로 버튼으로 닫기", "इस टीवी पर देखने और सुनने का समय  ·  बंद करने के लिए BACK", "Thời gian xem và nghe trên TV này  ·  QUAY LẠI để đóng", "เวลาที่ดูและฟังบนทีวีเครื่องนี้  ·  กด BACK เพื่อปิด", "Waktu menonton dan mendengarkan di TV ini  ·  KEMBALI untuk menutup");
+        a("Time spent watching and listening on this TV", "这台电视上的观看和收听时间", "このテレビでの視聴時間", "이 TV에서 보고 들은 시간", "इस टीवी पर देखने और सुनने का समय", "Thời gian xem và nghe trên TV này", "เวลาที่ดูและฟังบนทีวีเครื่องนี้", "Waktu menonton dan mendengarkan di TV ini");
         a("Watched in total", "总观看时间", "合計視聴時間", "총 시청 시간", "कुल देखा गया", "Tổng thời gian xem", "เวลาดูทั้งหมด", "Total ditonton");
         a("Listened in total", "总收听时间", "合計再生時間", "총 청취 시간", "कुल सुना गया", "Tổng thời gian nghe", "เวลาฟังทั้งหมด", "Total didengarkan");
         a("Last 7 days", "最近 7 天", "過去 7 日間", "최근 7일", "पिछले 7 दिन", "7 ngày qua", "7 วันที่ผ่านมา", "7 hari terakhir");
@@ -380,6 +382,9 @@ final class I18nAsia {
         a("Nothing yet", "暂无记录", "まだありません", "아직 없음", "अभी कुछ नहीं", "Chưa có gì", "ยังไม่มี", "Belum ada");
         a("%d h %d min", "%d 小时 %d 分钟", "%d 時間 %d 分", "%d시간 %d분", "%d घंटे %d मिनट", "%d giờ %d phút", "%d ชม. %d นาที", "%d jam %d mnt");
         a("%d min", "%d 分钟", "%d 分", "%d분", "%d मिनट", "%d phút", "%d นาที", "%d mnt");
+        a("%s s", "%s 秒", "%s 秒", "%s초", "%s से.", "%s giây", "%s วิ", "%s dtk");
+        a("%d h", "%d 小时", "%d 時間", "%d시간", "%d घंटे", "%d giờ", "%d ชม.", "%d jam");
+        a("%d d", "%d 天", "%d 日", "%d일", "%d दिन", "%d ngày", "%d วัน", "%d hari");
         a("under a minute", "不到 1 分钟", "1 分未満", "1분 미만", "एक मिनट से कम", "dưới một phút", "ไม่ถึงหนึ่งนาที", "kurang dari semenit");
         a("Stats are kept only on this TV.", "统计数据仅保存在这台电视上。", "統計はこのテレビにのみ保存されます。", "통계는 이 TV에만 저장됩니다.", "आंकड़े सिर्फ़ इसी टीवी पर रहते हैं।", "Thống kê chỉ được lưu trên TV này.", "สถิติจะเก็บไว้ในทีวีเครื่องนี้เท่านั้น", "Statistik hanya disimpan di TV ini.");
         a("Clear stats", "清除统计", "統計を消去", "통계 지우기", "आंकड़े साफ़ करें", "Xóa thống kê", "ล้างสถิติ", "Hapus statistik");
@@ -423,27 +428,30 @@ final class I18nAsia {
         a("Couldn't read that link", "无法读取该链接", "そのリンクを読み込めませんでした", "해당 링크를 읽을 수 없습니다", "वह लिंक पढ़ा नहीं जा सका", "Không đọc được liên kết đó", "อ่านลิงก์นั้นไม่ได้", "Tautan itu tidak dapat dibaca");
         a("Removed %s", "已移除：%s", "削除しました：%s", "삭제됨: %s", "हटाया गया: %s", "Đã xóa: %s", "ลบแล้ว: %s", "Dihapus: %s");
 
-        a("Sort lists", "列表排序", "一覧の並び順", "목록 정렬", "सूचियाँ क्रम से लगाएं", "Sắp xếp danh sách", "เรียงรายการ", "Urutkan daftar");
-        a("A–Z", "按名称", "名前順", "이름순", "नाम से (A–Z)", "A–Z", "ตามชื่อ", "A–Z");
 
         // ---- On-screen key hints
         a("OK  ·  open", "OK  ·  打开", "OK  ·  開く", "OK  ·  열기", "OK  ·  खोलें", "OK  ·  mở", "OK  ·  เปิด", "OK  ·  buka");
         a("▶  ·  go into the list", "▶  ·  进入列表", "▶  ·  一覧へ", "▶  ·  목록으로", "▶  ·  सूची में जाएं", "▶  ·  vào danh sách", "▶  ·  เข้าไปในรายการ", "▶  ·  masuk ke daftar");
+        a("BACK  ·  close the menu", "返回  ·  关闭菜单", "戻る  ·  メニューを閉じる", "뒤로  ·  메뉴 닫기", "BACK  ·  मेन्यू बंद करें", "QUAY LẠI  ·  đóng menu", "BACK  ·  ปิดเมนู", "KEMBALI  ·  tutup menu");
+        a("▶ or BACK  ·  close the menu", "▶ 或返回  ·  关闭菜单", "▶ または戻る  ·  メニューを閉じる", "▶ 또는 뒤로  ·  메뉴 닫기", "▶ या BACK  ·  मेन्यू बंद करें", "▶ hoặc QUAY LẠI  ·  đóng menu", "▶ หรือ BACK  ·  ปิดเมนู", "▶ atau KEMBALI  ·  tutup menu");
         a("BACK  ·  exit", "返回  ·  退出", "戻る  ·  終了", "뒤로  ·  종료", "BACK  ·  बाहर निकलें", "QUAY LẠI  ·  thoát", "BACK  ·  ออก", "KEMBALI  ·  keluar");
         a("◀  ·  show the menu", "◀  ·  显示菜单", "◀  ·  メニューを表示", "◀  ·  메뉴 표시", "◀  ·  मेन्यू दिखाएं", "◀  ·  hiện menu", "◀  ·  แสดงเมนู", "◀  ·  tampilkan menu");
+        a("◀ or BACK  ·  show the menu", "◀ 或返回  ·  显示菜单", "◀ または戻る  ·  メニューを表示", "◀ 또는 뒤로  ·  메뉴 표시", "◀ या BACK  ·  मेन्यू दिखाएं", "◀ hoặc QUAY LẠI  ·  hiện menu", "◀ หรือ BACK  ·  แสดงเมนู", "◀ atau KEMBALI  ·  tampilkan menu");
+        a("BACK  ·  show the menu", "返回  ·  显示菜单", "戻る  ·  メニューを表示", "뒤로  ·  메뉴 표시", "BACK  ·  मेन्यू दिखाएं", "QUAY LẠI  ·  hiện menu", "BACK  ·  แสดงเมนู", "KEMBALI  ·  tampilkan menu");
         a("▲ at the top  ·  choose a group", "在顶部按 ▲  ·  选择分组", "先頭で ▲  ·  グループを選択", "맨 위에서 ▲  ·  그룹 선택", "सबसे ऊपर ▲  ·  समूह चुनें", "▲ ở đầu danh sách  ·  chọn nhóm", "▲ ที่บนสุด  ·  เลือกกลุ่ม", "▲ di paling atas  ·  pilih grup");
         a("▲ at the top  ·  go to the filters", "在顶部按 ▲  ·  前往筛选", "先頭で ▲  ·  絞り込みへ", "맨 위에서 ▲  ·  필터로 이동", "सबसे ऊपर ▲  ·  फ़िल्टर पर जाएं", "▲ ở đầu danh sách  ·  đến bộ lọc", "กด ▲ ที่ด้านบนสุด  ·  ไปที่ตัวกรอง", "▲ di paling atas  ·  ke filter");
         a("Hold ▲ ▼  ·  jump by letter", "按住 ▲ ▼  ·  按字母跳转", "▲ ▼ 長押し  ·  頭文字で移動", "▲ ▼ 길게 누르기  ·  첫 글자로 이동", "▲ ▼ दबाए रखें  ·  अक्षर से जाएँ", "Giữ ▲ ▼  ·  nhảy theo chữ cái", "กด ▲ ▼ ค้าง  ·  ข้ามตามตัวอักษร", "Tahan ▲ ▼  ·  lompat per huruf");
         a("Hold OK  ·  remove from this list", "按住 OK  ·  从此列表移除", "OK 長押し  ·  この一覧から削除", "OK 길게 누르기  ·  이 목록에서 삭제", "OK दबाए रखें  ·  इस सूची से हटाएं", "Giữ OK  ·  xóa khỏi danh sách này", "กด OK ค้าง  ·  ลบออกจากรายการนี้", "Tahan OK  ·  hapus dari daftar ini");
-        a("OK  ·  switch between TV and Radio", "OK  ·  在电视和电台之间切换", "OK  ·  テレビとラジオを切り替え", "OK  ·  TV와 라디오 전환", "OK  ·  टीवी और रेडियो के बीच बदलें", "OK  ·  chuyển giữa TV và Radio", "OK  ·  สลับระหว่างทีวีและวิทยุ", "OK  ·  beralih antara TV dan Radio");
+        a("◀ ▶  ·  TV or Radio", "◀ ▶  ·  电视或电台", "◀ ▶  ·  テレビかラジオ", "◀ ▶  ·  TV 또는 라디오", "◀ ▶  ·  टीवी या रेडियो", "◀ ▶  ·  TV hoặc Radio", "◀ ▶  ·  ทีวีหรือวิทยุ", "◀ ▶  ·  TV atau Radio");
+        a("▼  ·  filters", "▼  ·  筛选", "▼  ·  絞り込み", "▼  ·  필터", "▼  ·  फ़िल्टर", "▼  ·  bộ lọc", "▼  ·  ตัวกรอง", "▼  ·  filter");
+        a("▼  ·  search box", "▼  ·  搜索框", "▼  ·  検索ボックス", "▼  ·  검색창", "▼  ·  खोज बॉक्स", "▼  ·  ô tìm kiếm", "▼  ·  ช่องค้นหา", "▼  ·  kotak pencarian");
+        a("▼  ·  choose a group", "▼  ·  选择分组", "▼  ·  グループを選択", "▼  ·  그룹 선택", "▼  ·  समूह चुनें", "▼  ·  chọn nhóm", "▼  ·  เลือกกลุ่ม", "▼  ·  pilih grup");
         a("▼  ·  back to the menu", "▼  ·  回到菜单", "▼  ·  メニューに戻る", "▼  ·  메뉴로 돌아가기", "▼  ·  मेन्यू पर लौटें", "▼  ·  về menu", "▼  ·  กลับไปที่เมนู", "▼  ·  kembali ke menu");
         a("OK  ·  search", "OK  ·  搜索", "OK  ·  検索", "OK  ·  검색", "OK  ·  खोजें", "OK  ·  tìm kiếm", "OK  ·  ค้นหา", "OK  ·  cari");
         a("Type a name, then ✓ on the keyboard", "输入名称，然后按键盘上的 ✓", "名前を入力して、キーボードの ✓", "이름을 입력한 다음 키보드의 ✓", "नाम लिखें, फिर कीबोर्ड पर ✓", "Nhập tên, rồi nhấn ✓ trên bàn phím", "พิมพ์ชื่อ แล้วกด ✓ บนแป้นพิมพ์", "Ketik nama, lalu ✓ di keyboard");
         a("▼  ·  results", "▼  ·  结果", "▼  ·  結果", "▼  ·  결과", "▼  ·  नतीजे", "▼  ·  kết quả", "▼  ·  ผลลัพธ์", "▼  ·  hasil");
 
 
-        a("Channels and stations by name, or what you play most first", "频道和电台按名称排序，或先显示你播放最多的", "チャンネルと局を名前順、またはよく再生する順に", "채널과 방송국을 이름순 또는 많이 재생한 순으로", "चैनल और स्टेशन नाम से, या जो आप सबसे ज़्यादा चलाते हैं वे पहले", "Kênh và đài theo tên, hoặc những gì bạn phát nhiều nhất trước", "ช่องและสถานีตามชื่อ หรือที่คุณเล่นบ่อยที่สุดก่อน", "Saluran dan stasiun menurut nama, atau yang paling sering Anda putar lebih dulu");
-        a("Most played by you", "你播放最多的", "よく再生する順", "내가 많이 재생한 순", "आपके सबसे ज़्यादा चलाए गए", "Bạn phát nhiều nhất", "ที่คุณเล่นบ่อยที่สุด", "Paling sering Anda putar");
         a("Show captions", "显示字幕", "字幕を表示", "자막 표시", "कैप्शन दिखाएँ", "Hiện phụ đề", "แสดงคำบรรยาย", "Tampilkan teks");
         a("Size", "大小", "サイズ", "크기", "आकार", "Kích thước", "ขนาด", "Ukuran");
         a("Caption text size", "字幕文字大小", "字幕の文字サイズ", "자막 글자 크기", "कैप्शन के अक्षरों का आकार", "Cỡ chữ phụ đề", "ขนาดตัวอักษรคำบรรยาย", "Ukuran huruf teks");
@@ -452,7 +460,7 @@ final class I18nAsia {
         a("Top", "顶部", "上", "위쪽", "ऊपर", "Trên", "ด้านบน", "Atas");
         a("Middle", "中间", "中央", "가운데", "बीच में", "Giữa", "ตรงกลาง", "Tengah");
         a("Bottom", "底部", "下", "아래쪽", "नीचे", "Dưới", "ด้านล่าง", "Bawah");
-        a("Closed Captions", "字幕", "字幕", "자막", "कैप्शन", "Phụ đề", "คำบรรยาย", "Teks");
+        a("Closed captions", "字幕", "字幕", "자막", "कैप्शन", "Phụ đề", "คำบรรยาย", "Teks");
         a("Shown when a channel includes them", "频道提供字幕时显示", "チャンネルに字幕があるときに表示", "채널에 자막이 있을 때 표시", "जब चैनल में कैप्शन हों तब दिखते हैं", "Hiện khi kênh có phụ đề", "แสดงเมื่อช่องมีคำบรรยาย", "Ditampilkan jika saluran menyediakannya");
         a("Same as the TV", "与电视设置相同", "テレビの設定に合わせる", "TV 설정과 동일", "टीवी की सेटिंग जैसा", "Theo cài đặt TV", "ตามการตั้งค่าทีวี", "Sama dengan TV");
         // ---- TV categories (iptv-org)
@@ -485,6 +493,7 @@ final class I18nAsia {
         a("Sports", "体育", "スポーツ", "스포츠", "खेल", "Thể thao", "กีฬา", "Olahraga");
         a("Travel", "旅游", "旅行", "여행", "यात्रा", "Du lịch", "ท่องเที่ยว", "Wisata");
         a("Weather", "天气", "天気", "날씨", "मौसम", "Thời tiết", "สภาพอากาศ", "Cuaca");
+        a("Woman", "女性", "女性", "여성", "महिलाएँ", "Phụ nữ", "ผู้หญิง", "Wanita");
 
         // ---- Radio genres
         a("Talk", "谈话", "トーク", "토크", "टॉक", "Trò chuyện", "รายการพูดคุย", "Obrolan");
@@ -494,6 +503,8 @@ final class I18nAsia {
         a("Metal", "金属", "メタル", "메탈", "मेटल", "Metal", "เมทัล", "Metal");
         a("Country music", "乡村音乐", "カントリー", "컨트리", "कंट्री संगीत", "Nhạc đồng quê", "คันทรี", "Musik country");
         a("Oldies & classics", "怀旧 & 经典", "懐メロ & 名曲", "올디스 & 클래식", "पुराने गाने और क्लासिक", "Nhạc xưa & kinh điển", "เพลงเก่า & คลาสสิก", "Lagu lawas & klasik");
+        a("80s", "80 年代", "80 年代", "80년대", "80 का दशक", "Thập niên 80", "ยุค 80", "80-an");
+        a("90s", "90 年代", "90 年代", "90년대", "90 का दशक", "Thập niên 90", "ยุค 90", "90-an");
         a("Dance & electronic", "舞曲 & 电子", "ダンス & エレクトロ", "댄스 & 일렉트로닉", "डांस और इलेक्ट्रॉनिक", "Dance & điện tử", "แดนซ์ & อิเล็กทรอนิก", "Dansa & elektronik");
         a("Hip-hop & rap", "嘻哈 & 说唱", "ヒップホップ & ラップ", "힙합 & 랩", "हिप-हॉप और रैप", "Hip-hop & rap", "ฮิปฮอป & แร็ป", "Hip-hop & rap");
         a("R&B & soul", "R&B & 灵魂乐", "R&B & ソウル", "R&B & 소울", "R&B और सोल", "R&B & soul", "อาร์แอนด์บี & โซล", "R&B & soul");

@@ -110,6 +110,8 @@ final class Stats {
     // Independent of the bounded channel and day histories. TV first, radio second.
     private final long[] lifetime = new long[2];
     private boolean dirty;
+    /** Changes to what counts as failing since WorldTV started; see {@link #hiddenChanges}. */
+    private final java.util.concurrent.atomic.AtomicInteger hiddenChanges = new java.util.concurrent.atomic.AtomicInteger();
 
     Stats(SharedPreferences prefs) {
         this.prefs = prefs;
@@ -283,10 +285,12 @@ final class Stats {
         if (e.failStreak > 0) {
             e.failStreak = 0;
             dirty = true;
+            hiddenChanges.incrementAndGet();
         }
         Stream s = stream < 0 || stream >= c.sources.size() ? null : e.streams.get(c.sources.get(stream).url);
         if (s == null) return;
         s.works++;
+        if (s.failing) hiddenChanges.incrementAndGet();
         s.failing = false;
         dirty = true;
     }
@@ -303,6 +307,7 @@ final class Stats {
         s.failing = true;
         s.lastFail = System.currentTimeMillis();
         dirty = true;
+        hiddenChanges.incrementAndGet();
     }
 
     /** Every stream for the channel failed: that counts for the channel, not for each stream. */
@@ -318,13 +323,30 @@ final class Stats {
         e.failStreak++;
         e.lastFail = System.currentTimeMillis();
         dirty = true;
+        hiddenChanges.incrementAndGet();
     }
 
-    /** The stream failed the last time it was tried, within the last week, while the channel has others. */
+    /**
+     * Changes whenever something is noted as failing or as working again (it only ever grows), so a list worked
+     * out from what is failing need not be worked out again while it stays the same.
+     */
+    int hiddenChanges() {
+        return hiddenChanges.get();
+    }
+
+    /** The stream failed the last time it was tried, within the last week. */
     boolean streamFailing(Channel c, int stream) {
         Entry e = entries.get(c.key());
         Stream s = e == null ? null : e.streams.get(c.sources.get(stream).url);
         return s != null && s.failing && System.currentTimeMillis() - s.lastFail < HIDE_FAILED_FOR;
+    }
+
+    /**
+     * The stream failed while its channel has others, so it counts by itself (the Guide shows the channel with
+     * another one). A channel's only stream failing is the channel failing: recentlyFailed().
+     */
+    boolean oneOfSeveralFailing(Channel c, int stream) {
+        return c.sources.size() > 1 && streamFailing(c, stream);
     }
 
     /**
@@ -352,10 +374,13 @@ final class Stats {
 
     /** Everything counts as working again until it fails the next time; the totals stay. */
     void forgetFailing() {
+        boolean any = false;
         for (Entry e : entries.values()) {
+            any |= markedFailing(e);
             e.failStreak = 0;
             for (Stream s : e.streams.values()) s.failing = false;
         }
+        if (any) hiddenChanges.incrementAndGet();
         dirty = true;
         save();
     }
@@ -373,21 +398,6 @@ final class Stats {
     long msFor(String key) {
         Entry e = entries.get(key);
         return e == null ? 0 : e.ms;
-    }
-
-    /** Moves what has been played to the front, longest first; everything else keeps its order. */
-    void mostPlayedFirst(List<Channel> list) {
-        List<Channel> played = new ArrayList<>(), rest = new ArrayList<>(list.size());
-        for (Channel c : list) (msFor(c.key()) > 0 ? played : rest).add(c);
-        if (played.isEmpty()) return;
-        Collections.sort(played, (a, b) -> Long.compare(msFor(b.key()), msFor(a.key())));
-        list.clear();
-        list.addAll(played);
-        list.addAll(rest);
-    }
-
-    boolean isEmpty() {
-        return lifetime[0] == 0 && lifetime[1] == 0;
     }
 
     long total(boolean radio) {
@@ -601,8 +611,11 @@ final class Stats {
     }
 
     private static String displayName(Entry e, Stream s) {
-        return s == null || s.name == null || s.name.isEmpty() || s.name.equals(e.name)
-                ? e.name : e.name + Channel.KINDS_TIGHT + s.name;
+        if (s == null || s.name == null || s.name.isEmpty()) return e.name;
+        // A stream's name can be the channel's, also with its quality behind it: said once.
+        boolean named = s.name.startsWith(e.name) && (s.name.length() == e.name.length() || s.name.startsWith(Channel.KINDS, e.name.length())
+                || s.name.startsWith(Channel.KINDS_TIGHT, e.name.length()));
+        return named ? s.name : e.name + Channel.KINDS_TIGHT + s.name;
     }
 
     // ---- the year ----
@@ -660,12 +673,18 @@ final class Stats {
     }
 
     private static long keepScore(Entry e) {
-        boolean failing = e.failStreak > 0;
-        for (Stream s : e.streams.values()) failing |= s.failing;
-        return e.ms + (failing ? 1 : 0);
+        return e.ms + (markedFailing(e) ? 1 : 0);
+    }
+
+    /** Marked as failing, the channel or any of its streams (however long ago). */
+    private static boolean markedFailing(Entry e) {
+        if (e.failStreak > 0) return true;
+        for (Stream s : e.streams.values()) if (s.failing) return true;
+        return false;
     }
 
     void clear() {
+        hiddenChanges.incrementAndGet();
         entries.clear();
         days.clear();
         lifetime[0] = lifetime[1] = 0;
@@ -741,7 +760,10 @@ final class Stats {
         List<Entry> all = new ArrayList<>(entries.values());
         Collections.sort(all, (a, b) -> Long.compare(keepScore(b), keepScore(a)));
         if (all.size() > MAX_ENTRIES) {
-            for (Entry e : all.subList(MAX_ENTRIES, all.size())) entries.remove(e.key);
+            for (Entry e : all.subList(MAX_ENTRIES, all.size())) {
+                entries.remove(e.key);
+                if (markedFailing(e)) hiddenChanges.incrementAndGet(); // no longer hidden
+            }
         }
         Calendar cutoff = Calendar.getInstance();
         cutoff.add(Calendar.DAY_OF_YEAR, -KEEP_DAYS);

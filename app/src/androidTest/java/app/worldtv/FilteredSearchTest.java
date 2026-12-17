@@ -21,8 +21,8 @@ import java.util.List;
 
 /**
  * Search & browse and the Change channel pop-up with real channels and stations: a search keeps to the filters
- * in use (a United States filter shows only United States channels), and the rows leave out the country and
- * category a filter already names (owner, 2026-12-16). A search offers no other countries or categories once
+ * in use (a United States filter shows only United States channels), and the rows keep their country and
+ * categories whatever the filters (owner, 2026-12-17). A search offers no other countries or categories once
  * one is chosen, and what plays from the list changes channel through the filtered one.
  */
 @RunWith(AndroidJUnit4.class)
@@ -37,7 +37,7 @@ public class FilteredSearchTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    public void tvSearchesKeepToTheFiltersAndRowsLeaveOutWhatTheyName() {
+    public void tvSearchesKeepToTheFiltersAndRowsKeepTheirInformation() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             String[] saved = new String[2];
@@ -49,7 +49,7 @@ public class FilteredSearchTest {
                 // No filters: rows say their country and categories.
                 browse(scenario, null, null, "");
                 rows(scenario, false, null, null);
-                // A country: every search shows only its channels, which don't repeat it.
+                // A country: every search shows only its channels, which still name it.
                 for (String q : QUERIES) {
                     browse(scenario, "US", null, q);
                     rows(scenario, false, "US", null);
@@ -66,7 +66,7 @@ public class FilteredSearchTest {
                     browse(scenario, country, "weather", "");
                     rows(scenario, false, country, "weather");
                 }
-                // A category alone: countries show again, the category doesn't.
+                // A category alone.
                 browse(scenario, null, "news", "");
                 rows(scenario, false, null, "news");
 
@@ -236,7 +236,7 @@ public class FilteredSearchTest {
 
     /**
      * Every channel listed is from the country chosen and in the category chosen (null: any), and its row
-     * names its country and categories only where no filter does.
+     * names its country and categories, also when a filter does.
      */
     @SuppressWarnings("unchecked")
     private static void rows(ActivityScenario<MainActivity> scenario, boolean pop, String country, String category) {
@@ -260,12 +260,12 @@ public class FilteredSearchTest {
                 if (!c.countryName.isEmpty()) {
                     checked[1]++;
                     boolean shows = meta.contains(I18n.country(c.country, c.countryName));
-                    if (shows != (country == null)) wrong.add(c.name + ": “" + meta + "” with country " + country);
+                    if (!shows) wrong.add(c.name + ": “" + meta + "” with country " + country);
                 }
                 if (!c.tags.isEmpty()) {
                     checked[2]++;
                     boolean shows = meta.contains(c.tags);
-                    if (shows != (category == null)) wrong.add(c.name + ": “" + meta + "” with category " + category);
+                    if (!shows) wrong.add(c.name + ": “" + meta + "” with category " + category);
                 }
             }
         });

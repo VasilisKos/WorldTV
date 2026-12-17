@@ -24,22 +24,28 @@ final class KeyHints {
 
     /** Each text on a line of its own. */
     static CharSequence lines(String... texts) {
-        return build("\n", false, texts);
+        return build("\n", "  ", false, texts);
     }
 
     /** All in one row, wrapping between the keys where needed. */
     static CharSequence row(String... texts) {
-        return build("  ", true, texts);
+        return build("  ", "  ", true, texts);
     }
 
-    private static CharSequence build(String between, boolean whole, String... texts) {
+    /** Every key on a line of its own, never broken inside: for a narrow card (the globe's). */
+    static CharSequence stacked(String... texts) {
+        return build("\n", "\n", true, texts);
+    }
+
+    /** @param betweenItems what goes between the keys of one text; @param whole keeps each description and remark on one line */
+    private static CharSequence build(String between, String betweenItems, boolean whole, String... texts) {
         SpannableStringBuilder b = new SpannableStringBuilder();
         for (String text : texts) {
             if (text == null || text.isEmpty()) continue;
             if (b.length() > 0) b.append(between);
             boolean first = true;
             for (String[] item : parse(text)) {
-                if (!first) b.append("  ");
+                if (!first) b.append(betweenItems);
                 first = false;
                 if (item[0] != null) {
                     int at = b.length();
@@ -47,7 +53,7 @@ final class KeyHints {
                     b.setSpan(new Keycap(), at, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     b.append("  "); // the description stays with its key
                 }
-                b.append(whole && item[0] != null ? item[1].replace(' ', '\u00A0') : item[1]);
+                b.append(whole ? item[1].replace(' ', '\u00A0') : item[1]);
             }
         }
         return b;
@@ -66,9 +72,25 @@ final class KeyHints {
         return out;
     }
 
-    private static final class Keycap extends ReplacementSpan {
+    /**
+     * A key's name drawn as a keycap. It keeps no settings of its own (box is scratch for each draw), so any two look
+     * alike: equal, so a hint built again is seen as the same text (UiWrites) and not drawn anew.
+     */
+    static final class Keycap extends ReplacementSpan {
         private static final Rect GLYPH = new Rect();
+        /** Filled in by each draw rather than made anew: keycaps are only drawn on the UI thread, as GLYPH is used. */
+        private static final Paint.FontMetrics METRICS = new Paint.FontMetrics();
         private final RectF box = new RectF();
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Keycap;
+        }
+
+        @Override
+        public int hashCode() {
+            return Keycap.class.hashCode();
+        }
 
         @Override
         public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
@@ -101,7 +123,8 @@ final class KeyHints {
             int color = paint.getColor();
             Typeface before = paint.getTypeface();
             float size = paint.getTextSize(), width = width(paint, text, start, end) + size;
-            Paint.FontMetrics fm = paint.getFontMetrics();
+            Paint.FontMetrics fm = METRICS;
+            paint.getFontMetrics(fm);
             box.set(x, y + fm.ascent - size * 0.04f, x + width, y + fm.descent + size * 0.04f);
             paint.setColor(CAP);
             canvas.drawRoundRect(box, size * 0.35f, size * 0.35f, paint);

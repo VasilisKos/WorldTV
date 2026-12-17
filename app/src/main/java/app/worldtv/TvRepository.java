@@ -4,9 +4,6 @@ import android.util.JsonReader;
 import android.util.JsonToken;
 
 import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -82,7 +79,7 @@ final class TvRepository {
         return data;
     }
 
-    private static final String[] FILES = {"countries.json", "categories.json", "channels.json", "logos.json", "streams.json", "feeds.json"};
+    static final String[] FILES = {"countries.json", "categories.json", "channels.json", "logos.json", "streams.json", "feeds.json"};
     private static final String CATALOG = "catalog.bin";
     /** Raise when the layout or what is merged into the catalog changes. */
     private static final int CATALOG_FORMAT = 2;
@@ -99,6 +96,11 @@ final class TvRepository {
      * files do. Lists due for a refresh are still shown at once; see {@link #refresh}.
      */
     synchronized void load(File dir, boolean force, Progress p) throws IOException {
+        load(dir, API, force, p);
+    }
+
+    /** @param from where the lists are published */
+    synchronized void load(File dir, String from, boolean force, Progress p) throws IOException {
         File merged = new File(dir, CATALOG);
         if (!force) {
             try {
@@ -108,7 +110,7 @@ final class TvRepository {
                 // made again below
             }
         }
-        data = arrange(update(dir, force, p));
+        data = arrange(update(dir, from, force, p));
     }
 
     /** Some list is older than the Refresh lists setting. */
@@ -119,19 +121,30 @@ final class TvRepository {
 
     /** Downloads the lists that are due and merges them for the next start; what is on screen stays as it is. */
     synchronized void refresh(File dir) throws IOException {
+        refresh(dir, API);
+    }
+
+    /**
+     * @param from where the lists are published. The server is asked only for what changed: a list it says is
+     *             unchanged keeps its file as it is, and when none changed the merged catalog stays as it is too.
+     */
+    synchronized void refresh(File dir, String from) throws IOException {
         String before = signature(dir);
         for (String name : FILES) {
             try {
-                fetch(name, dir, false, m -> { });
+                fetch(from, name, dir, false, m -> { });
             } catch (IOException e) {
                 if (!name.equals("feeds.json")) throw e; // the only one the lists can do without
             }
         }
-        if (!signature(dir).equals(before)) update(dir, false, m -> { });
+        if (!signature(dir).equals(before)) update(dir, from, false, m -> { });
     }
 
-    /** Which downloads a merged catalog was made from. */
-    private static String signature(File dir) {
+    /**
+     * Which downloads a merged catalog was made from. A list the server found unchanged keeps its file untouched
+     * (see {@link Http#download(String, File, boolean)}), so the signature changes only with new content.
+     */
+    static String signature(File dir) {
         StringBuilder b = new StringBuilder();
         for (String name : FILES) {
             File f = new File(dir, name);
@@ -140,15 +153,15 @@ final class TvRepository {
         return b.toString();
     }
 
-    private static Catalog update(File dir, boolean force, Progress p) throws IOException {
-        File fCountries = fetch("countries.json", dir, force, p);
-        File fCategories = fetch("categories.json", dir, force, p);
-        File fChannels = fetch("channels.json", dir, force, p);
-        File fLogos = fetch("logos.json", dir, force, p);
-        File fStreams = fetch("streams.json", dir, force, p);
+    private static Catalog update(File dir, String from, boolean force, Progress p) throws IOException {
+        File fCountries = fetch(from, "countries.json", dir, force, p);
+        File fCategories = fetch(from, "categories.json", dir, force, p);
+        File fChannels = fetch(from, "channels.json", dir, force, p);
+        File fLogos = fetch(from, "logos.json", dir, force, p);
+        File fStreams = fetch(from, "streams.json", dir, force, p);
         File fFeeds = null;
         try {
-            fFeeds = fetch("feeds.json", dir, force, p);
+            fFeeds = fetch(from, "feeds.json", dir, force, p);
         } catch (IOException ignored) {
             // Feeds are optional: broadcast language filtering degrades gracefully if offline.
         }
@@ -339,6 +352,9 @@ final class TvRepository {
     /** The lists by country and category, named in the menu language. */
     static Data arrange(Catalog catalog) {
         Map<String, String[]> countries = catalog.countries;
+        Map<String, String> names = new HashMap<>();
+        for (Map.Entry<String, String[]> e : countries.entrySet()) names.put(e.getKey(), e.getValue()[0]);
+        I18n.catalogCountryNames(names);
         Map<String, String> categoryNames = catalog.categoryNames;
         List<Channel> all = catalog.all;
         for (Channel c : all) {
@@ -360,11 +376,10 @@ final class TvRepository {
         }
 
         List<Group> countryGroups = new ArrayList<>();
-        Group unsorted = null;
         for (Map.Entry<String, List<Channel>> e : byCountry.entrySet()) {
             String code = e.getKey();
             if (code.equals(UNSORTED)) {
-                unsorted = new Group(Group.COUNTRY, code, "🌐  " + I18n.t("Other / unsorted"), e.getValue().size());
+                countryGroups.add(new Group(Group.COUNTRY, code, "🌐  " + I18n.t("Other / unsorted"), e.getValue().size()));
                 continue;
             }
             String[] cn = countries.get(code);
@@ -373,7 +388,6 @@ final class TvRepository {
             countryGroups.add(new Group(Group.COUNTRY, code, flag + "  " + name, e.getValue().size()));
         }
         Collections.sort(countryGroups, (a, b) -> I18n.compare(a.name(), b.name()));
-        if (unsorted != null) countryGroups.add(unsorted);
 
         List<Group> categoryGroups = new ArrayList<>();
         for (Map.Entry<String, List<Channel>> e : byCategory.entrySet()) {
@@ -388,98 +402,35 @@ final class TvRepository {
     // ------------------------------------------------------------------ the merged catalog on disk
 
     static void write(Catalog c, File file, String signature) throws IOException {
-        Util.writeAtomically(file, raw -> {
-            DataOutputStream out = new DataOutputStream(new BufferedOutputStream(raw, 65536));
-            out.writeInt(CATALOG_FORMAT);
-            out.writeUTF(signature);
+        DataFile.write(file, CATALOG_FORMAT, signature, out -> {
             out.writeInt(c.countries.size());
             for (Map.Entry<String, String[]> e : c.countries.entrySet()) {
-                put(out, e.getKey());
-                put(out, e.getValue()[0]);
-                put(out, e.getValue()[1]);
+                DataFile.put(out, e.getKey());
+                DataFile.put(out, e.getValue()[0]);
+                DataFile.put(out, e.getValue()[1]);
             }
             out.writeInt(c.categoryNames.size());
             for (Map.Entry<String, String> e : c.categoryNames.entrySet()) {
-                put(out, e.getKey());
-                put(out, e.getValue());
+                DataFile.put(out, e.getKey());
+                DataFile.put(out, e.getValue());
             }
             out.writeInt(c.all.size());
-            for (Channel ch : c.all) {
-                put(out, ch.id);
-                put(out, ch.name);
-                put(out, ch.country);
-                put(out, ch.countryName);
-                put(out, ch.logo);
-                put(out, ch.categories);
-                put(out, ch.languages);
-                out.writeShort(ch.sources.size());
-                for (Channel.Source src : ch.sources) {
-                    put(out, src.url);
-                    put(out, src.referrer);
-                    put(out, src.userAgent);
-                    put(out, src.quality);
-                    put(out, src.label);
-                    out.writeBoolean(src.geoBlocked);
-                    put(out, src.feed);
-                }
-            }
-            out.writeInt(CATALOG_FORMAT); // complete
-            out.flush();
+            for (Channel ch : c.all) DataFile.putChannel(out, ch);
         });
     }
 
     /** @throws IOException when there is none, or it was made from other downloads */
     static Catalog read(File file, String signature) throws IOException {
-        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file), 65536))) {
-            if (in.readInt() != CATALOG_FORMAT || !in.readUTF().equals(signature)) throw new IOException("Outdated");
+        return DataFile.read(file, CATALOG_FORMAT, signature, in -> {
             Map<String, String> same = new HashMap<>(); // one copy of values that repeat
             Catalog c = new Catalog();
-            for (int n = in.readInt(); n > 0; n--) c.countries.put(get(in, same), new String[]{get(in, null), get(in, null)});
-            for (int n = in.readInt(); n > 0; n--) c.categoryNames.put(get(in, same), get(in, null));
             for (int n = in.readInt(); n > 0; n--) {
-                Channel ch = new Channel(false, get(in, null), get(in, null));
-                ch.country = get(in, same);
-                ch.countryName = get(in, same);
-                ch.logo = get(in, null);
-                ch.categories = getAll(in, same);
-                ch.languages = getAll(in, same);
-                for (int i = in.readShort(); i > 0; i--) {
-                    ch.sources.add(new Channel.Source(get(in, null), get(in, same), get(in, same), get(in, same),
-                            get(in, same), in.readBoolean(), get(in, same)));
-                }
-                c.all.add(ch);
+                c.countries.put(DataFile.get(in, same), new String[]{DataFile.get(in, null), DataFile.get(in, null)});
             }
-            if (in.readInt() != CATALOG_FORMAT) throw new IOException("Damaged");
+            for (int n = in.readInt(); n > 0; n--) c.categoryNames.put(DataFile.get(in, same), DataFile.get(in, null));
+            for (int n = in.readInt(); n > 0; n--) c.all.add(DataFile.getChannel(in, false, same));
             return c;
-        } catch (RuntimeException e) {
-            throw new IOException("Damaged", e);
-        }
-    }
-
-    private static void put(DataOutputStream out, String s) throws IOException {
-        out.writeBoolean(s != null);
-        if (s != null) out.writeUTF(s);
-    }
-
-    private static void put(DataOutputStream out, String[] list) throws IOException {
-        out.writeShort(list.length);
-        for (String s : list) put(out, s);
-    }
-
-    private static String get(DataInputStream in, Map<String, String> same) throws IOException {
-        if (!in.readBoolean()) return null;
-        String s = in.readUTF();
-        if (same == null) return s;
-        String first = same.get(s);
-        if (first != null) return first;
-        same.put(s, s);
-        return s;
-    }
-
-    private static String[] getAll(DataInputStream in, Map<String, String> same) throws IOException {
-        String[] list = new String[in.readShort()];
-        for (int i = 0; i < list.length; i++) list[i] = get(in, same);
-        return list;
+        });
     }
 
     private static final java.util.regex.Pattern PLAIN_FEED = java.util.regex.Pattern.compile("[SFUH]?H?D|4K");
@@ -493,16 +444,18 @@ final class TvRepository {
         return l;
     }
 
-    private static boolean fresh(File f) {
-        return f.exists() && System.currentTimeMillis() - f.lastModified() < maxAgeMs;
+    /** Downloaded, or found unchanged on the server, within the Refresh lists interval. */
+    static boolean fresh(File f) {
+        return System.currentTimeMillis() - Http.checkedAt(f) < maxAgeMs;
     }
 
-    private static File fetch(String name, File dir, boolean force, Progress p) throws IOException {
+    /** @param force downloaded in full in any case (Refresh channel list), which also repairs a damaged copy */
+    static File fetch(String from, String name, File dir, boolean force, Progress p) throws IOException {
         File f = new File(dir, name);
         if (!force && fresh(f)) return f;
         p.update(I18n.f("Downloading the channel list (%s)…", name));
         try {
-            Http.download(API + name, f);
+            Http.download(from + name, f, !force);
         } catch (IOException e) {
             if (f.exists()) return f; // fall back to the stale copy
             throw e;
@@ -517,6 +470,7 @@ final class TvRepository {
         };
     }
 
+    /** A list that can't be read (cut short, damaged) is downloaded in full the next time; see {@link Http#forget}. */
     private static void forEachObject(File f, ObjectHandler h) throws IOException {
         try (JsonReader r = new JsonReader(new InputStreamReader(
                 new BufferedInputStream(new FileInputStream(f), 65536), StandardCharsets.UTF_8))) {
@@ -527,6 +481,9 @@ final class TvRepository {
                 r.endObject();
             }
             r.endArray();
+        } catch (IOException | RuntimeException e) {
+            Http.forget(f);
+            throw e instanceof IOException ? (IOException) e : new IOException("Unreadable " + f.getName(), e);
         }
     }
 

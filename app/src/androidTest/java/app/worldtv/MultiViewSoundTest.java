@@ -120,7 +120,7 @@ public class MultiViewSoundTest {
     }
 
     private <T> T on(Callable<T> work) throws Exception {
-        return PanePlayers.on(handler, work);
+        return Reach.on(handler, work);
     }
 
     private void waitFor(String what, long ms, Callable<Boolean> done) throws Exception {

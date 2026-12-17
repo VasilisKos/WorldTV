@@ -5,11 +5,8 @@ import org.xmlpull.v1.XmlPullParserException;
 import org.xmlpull.v1.XmlPullParserFactory;
 
 import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FilterInputStream;
@@ -51,7 +48,7 @@ final class Guide {
     /** A guide file that couldn't be loaded is tried again after this long. */
     private static final long RETRY_MS = 30L * 60 * 1000;
     private static final long MAX_DOWNLOAD = 40L * 1024 * 1024;
-    private static final int CACHE_FORMAT = 5;
+    private static final int CACHE_FORMAT = 6;
     private static final int MAX_DESCRIPTION = 512;
     private static final Program[] EMPTY = new Program[0];
     static final long HALF_HOUR = 30L * 60 * 1000;
@@ -96,12 +93,23 @@ final class Guide {
         }
     }
 
+    /** Where every stream's guide is published, and which channels each guide file has to be read for. */
+    static final class Index {
+        /** Channel id → where its streams' guides are, the preferred ones first. */
+        final Map<String, List<Ref>> byChannel;
+        /** Guide file → the ids of the channels in it that WorldTV knows, each once (an array: it stays in memory). */
+        final Map<String, String[]> idsByFile;
+
+        Index(Map<String, List<Ref>> byChannel, Map<String, String[]> idsByFile) {
+            this.byChannel = byChannel;
+            this.idsByFile = idsByFile;
+        }
+    }
+
     private final File dir;
-    /** Told when a download starts (true) and ends (false), on the guide's thread. */
-    private final java.util.function.Consumer<Boolean> downloading;
     private volatile long aheadMs = DEFAULT_AHEAD_HOURS * 2 * HALF_HOUR;
-    /** Channel id → where its streams' guides are; null until read. */
-    private volatile Map<String, List<Ref>> index;
+    /** Null until read. */
+    private volatile Index index;
     /** Guide file → channel id in it → programs, by start time. */
     private final Map<String, Map<String, Program[]>> schedules = new ConcurrentHashMap<>();
     private final Map<String, Long> loadedAt = new ConcurrentHashMap<>();
@@ -115,9 +123,8 @@ final class Guide {
         return t;
     });
 
-    Guide(File dir, java.util.function.Consumer<Boolean> downloading) {
+    Guide(File dir) {
         this.dir = dir;
-        this.downloading = downloading;
     }
 
     /** How far ahead to keep programs. What was kept for a shorter time is loaded again when it's on screen. */
@@ -146,7 +153,7 @@ final class Guide {
     }
 
     private List<Channel> withGuides = Collections.emptyList(), withGuidesFrom;
-    private Map<String, List<Ref>> withGuidesIndex;
+    private Index withGuidesIndex;
 
     /**
      * The channels in {@code all} that have a guide published anywhere, in the same order. Worked out once for
@@ -154,11 +161,11 @@ final class Guide {
      * On the UI thread only.
      */
     List<Channel> withGuides(List<Channel> all) {
-        Map<String, List<Ref>> i = index;
+        Index i = index;
         if (all != withGuidesFrom || i != withGuidesIndex) {
             List<Channel> out = new ArrayList<>();
             if (i != null) for (Channel c : all) {
-                List<Ref> r = i.get(c.id);
+                List<Ref> r = i.byChannel.get(c.id);
                 if (r != null && !r.isEmpty()) out.add(c);
             }
             withGuides = out;
@@ -176,43 +183,60 @@ final class Guide {
 
     /** Where a channel's streams' guides are published, the preferred ones first; empty when none is. */
     List<Ref> refs(String channelId) {
-        Map<String, List<Ref>> i = index;
-        List<Ref> r = i != null ? i.get(channelId) : null;
+        Index i = index;
+        List<Ref> r = i != null ? i.byChannel.get(channelId) : null;
         return r != null ? r : Collections.emptyList();
     }
 
-    /** Reads the index, downloading it again when it is older than the lists; then runs done (on this thread). */
+    /**
+     * Reads the index, asking for it again when it is older than the lists (downloaded only when it changed);
+     * then runs done (on this thread) if the index differs from the one there when this was asked: one that was
+     * fresh or unchanged changes nothing to fill. Compared with the one at the time of asking, not when the work
+     * starts: a request still queued behind another that brought the first index (the info bar's, say) is then
+     * told of it too.
+     */
     void loadIndex(Runnable done, java.util.function.Consumer<IOException> failed) {
+        Index before = index;
         work.execute(() -> {
-            File f = new File(dir, "guides.txt");
             try {
-                boolean fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < TvRepository.maxAgeMs;
-                if (index == null && f.exists()) {
-                    try {
-                        index = readIndex(f);
-                    } catch (IOException e) {
-                        fresh = false;
-                    }
-                }
-                if (!fresh) {
-                    downloading.accept(true);
-                    try {
-                        List<Entry> entries = downloadIndex();
-                        dropMissing(entries);
-                        writeIndex(entries, f);
-                        index = arrange(entries);
-                    } catch (IOException e) {
-                        if (index == null) throw e; // an older index will do
-                        Diagnostics.log("The guide index couldn't be refreshed: " + e);
-                    } finally {
-                        downloading.accept(false);
-                    }
-                }
-                done.run();
+                loadIndex(INDEX_URL);
+                if (index != before) done.run();
             } catch (IOException e) {
                 failed.accept(e);
             }
         });
+    }
+
+    /** @param from where iptv-org publishes the index */
+    void loadIndex(String from) throws IOException {
+        loadIndex(from, false);
+    }
+
+    /** @param allowHttp whether {@code from} may be plain HTTP: only a test's own server is */
+    void loadIndex(String from, boolean allowHttp) throws IOException {
+        File f = new File(dir, "guides.txt");
+        boolean fresh = TvRepository.fresh(f);
+        if (index == null && f.exists()) {
+            try {
+                List<Entry> entries = new ArrayList<>();
+                readIndex(f, entries, null);
+                if (entries.isEmpty()) throw new IOException("Empty guide index");
+                index = arrange(entries);
+            } catch (IOException e) {
+                fresh = false;
+            }
+        }
+        if (fresh) return;
+        try {
+            // Only an index that was read can stay as it is.
+            List<Entry> entries = Http.getIfChanged(from, allowHttp, f, index != null,
+                    in -> keepIndex(parseIndex(in), f));
+            if (entries == null) entries = cameBack(f); // the same as last time
+            if (entries != null) index = arrange(entries);
+        } catch (IOException e) {
+            if (index == null) throw e; // an older index will do
+            Diagnostics.log("The guide index couldn't be refreshed: " + e);
+        }
     }
 
     /**
@@ -279,16 +303,10 @@ final class Guide {
                 // downloaded again below
             }
         }
-        Set<String> ids = new HashSet<>();
-        Map<String, List<Ref>> i = index;
-        if (i != null) for (List<Ref> refs : i.values()) for (Ref r : refs) if (r.file.equals(file)) ids.add(r.id);
-        Map<String, Program[]> s;
-        downloading.accept(true);
-        try {
-            s = download(file, ids, now - 6L * 60 * 60 * 1000, now + ahead);
-        } finally {
-            downloading.accept(false);
-        }
+        Index i = index;
+        String[] known = i != null ? i.idsByFile.get(file) : null;
+        Set<String> ids = known != null ? new HashSet<>(java.util.Arrays.asList(known)) : new HashSet<>();
+        Map<String, Program[]> s = download(file, ids, now - 6L * 60 * 60 * 1000, now + ahead);
         try {
             writeSchedule(s, cache, file, ahead);
         } catch (IOException e) {
@@ -378,11 +396,10 @@ final class Guide {
 
     // ------------------------------------------------------------------ the index
 
-    private static List<Entry> downloadIndex() throws IOException {
-        HttpURLConnection c = Http.openHttps(INDEX_URL);
+    private static List<Entry> parseIndex(InputStream raw) throws IOException {
         List<Entry> out = new ArrayList<>();
         try (android.util.JsonReader r = new android.util.JsonReader(new InputStreamReader(
-                new Limited(new BufferedInputStream(c.getInputStream(), 65536), 200L * 1024 * 1024), StandardCharsets.UTF_8))) {
+                new Limited(new BufferedInputStream(raw, 65536), 200L * 1024 * 1024), StandardCharsets.UTF_8))) {
             r.beginArray();
             while (r.hasNext()) {
                 String channel = null, feed = null, site = null, siteId = null, source = null;
@@ -404,8 +421,6 @@ final class Guide {
             r.endArray();
         } catch (IllegalStateException | NumberFormatException e) {
             throw new IOException("Unreadable guide index", e);
-        } finally {
-            c.disconnect();
         }
         return out;
     }
@@ -465,7 +480,7 @@ final class Guide {
      * streams use, so fewer files are downloaded; the large catch-all files come last. The others stand in when
      * a file turns out to have nothing (some are no longer updated).
      */
-    static Map<String, List<Ref>> arrange(List<Entry> entries) {
+    static Index arrange(List<Entry> entries) {
         Map<String, Integer> uses = new HashMap<>();
         for (Entry e : entries) uses.merge(e.file, 1, Integer::sum);
         List<Entry> sorted = new ArrayList<>(entries);
@@ -474,46 +489,95 @@ final class Guide {
             return ours != 0 ? ours : uses.get(b.file) - uses.get(a.file);
         });
         Map<String, List<Ref>> out = new HashMap<>();
+        Map<String, Set<String>> ids = new HashMap<>();
         for (Entry e : sorted) {
             List<Ref> l = out.get(e.channel);
             if (l == null) out.put(e.channel, l = new ArrayList<>(1));
             l.add(new Ref(e.feed, e.file, e.id));
+            Set<String> inFile = ids.get(e.file);
+            if (inFile == null) ids.put(e.file, inFile = new java.util.LinkedHashSet<>());
+            inFile.add(e.id);
         }
-        return out;
+        Map<String, String[]> idsByFile = new HashMap<>(ids.size() * 2);
+        for (Map.Entry<String, Set<String>> f : ids.entrySet()) idsByFile.put(f.getKey(), f.getValue().toArray(new String[0]));
+        return new Index(out, idsByFile);
     }
 
-    /** iptv-org's list can name files that are gone: those would only look like a guide until they are opened. */
-    private static void dropMissing(List<Entry> entries) {
+    /**
+     * Keeps the index just downloaded, without the files that are gone. Those are kept aside in the same file:
+     * while the server's index stays the same, only they are checked again (see {@link #cameBack}).
+     *
+     * @return the entries kept
+     */
+    static List<Entry> keepIndex(List<Entry> entries, File f) throws IOException {
+        writeIndex(entries, dropMissing(entries), f);
+        return entries;
+    }
+
+    /**
+     * The server's index is the same as last time: only the files that were gone then are checked again, and
+     * those that are back join the index (the file is written again only then).
+     *
+     * @return the entries in use now, or null when none came back
+     */
+    static List<Entry> cameBack(File f) throws IOException {
+        List<Entry> entries = new ArrayList<>(), gone = new ArrayList<>();
+        readIndex(f, entries, gone);
+        if (gone.isEmpty()) return null;
+        List<Entry> back = new ArrayList<>(gone);
+        gone = dropMissing(back);
+        if (back.isEmpty()) return null;
+        entries.addAll(back);
+        writeIndex(entries, gone, f);
+        return entries;
+    }
+
+    /**
+     * iptv-org's list can name files that are gone: those would only look like a guide until they are opened.
+     *
+     * @return the entries left out
+     */
+    private static List<Entry> dropMissing(List<Entry> entries) {
         Map<String, Boolean> missing = new HashMap<>();
         try {
             for (Entry e : entries) if (!missing.containsKey(e.file)) missing.put(e.file, Http.isMissing(e.file));
         } catch (IOException e) { // the rest is tried when it's needed
             Diagnostics.log("The program guides couldn't all be checked: " + e);
         }
-        entries.removeIf(e -> Boolean.TRUE.equals(missing.get(e.file)));
+        List<Entry> gone = new ArrayList<>();
+        entries.removeIf(e -> Boolean.TRUE.equals(missing.get(e.file)) && gone.add(e));
+        return gone;
     }
 
-    private static void writeIndex(List<Entry> entries, File f) throws IOException {
+    /** The fifth field of the line of an entry whose file was gone (older versions skip lines of five fields). */
+    private static final String GONE = "gone";
+
+    private static void writeIndex(List<Entry> entries, List<Entry> gone, File f) throws IOException {
         Util.writeAtomically(f, raw -> {
             BufferedWriter w = new BufferedWriter(new OutputStreamWriter(raw, StandardCharsets.UTF_8));
-            for (Entry e : entries) {
-                w.write(e.channel + "\t" + e.feed + "\t" + e.file + "\t" + e.id);
-                w.write('\n');
-            }
+            for (Entry e : entries) writeEntry(w, e, "\n");
+            for (Entry e : gone) writeEntry(w, e, "\t" + GONE + "\n");
             w.flush();
         });
     }
 
-    private static Map<String, List<Ref>> readIndex(File f) throws IOException {
-        List<Entry> entries = new ArrayList<>();
+    private static void writeEntry(BufferedWriter w, Entry e, String end) throws IOException {
+        w.write(e.channel + "\t" + e.feed + "\t" + e.file + "\t" + e.id + end);
+    }
+
+    /**
+     * Reads the index kept on disk.
+     *
+     * @param gone where the entries whose files were gone go; null to skip them
+     */
+    private static void readIndex(File f, List<Entry> entries, List<Entry> gone) throws IOException {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
             for (String line; (line = r.readLine()) != null; ) {
                 String[] p = line.split("\t", -1);
                 if (p.length == 4) entries.add(new Entry(p[0], p[1], p[2], p[3]));
+                else if (gone != null && p.length == 5 && GONE.equals(p[4])) gone.add(new Entry(p[0], p[1], p[2], p[3]));
             }
         }
-        if (entries.isEmpty()) throw new IOException("Empty guide index");
-        return arrange(entries);
     }
 
     // ------------------------------------------------------------------ XMLTV
@@ -588,9 +652,8 @@ final class Guide {
                                 && !title.equalsIgnoreCase("No guide information available at this time.")) {
                             List<Program> l = found.get(channel);
                             if (l == null) found.put(channel, l = new ArrayList<>());
-                            String same = titles.putIfAbsent(title, title);
                             if (description.equalsIgnoreCase(title)) description = "";
-                            l.add(new Program(start, stop, same != null ? same : title, shared(titles, description)));
+                            l.add(new Program(start, stop, DataFile.same(titles, title), DataFile.same(titles, description)));
                         }
                         wanted = false;
                     }
@@ -643,53 +706,42 @@ final class Guide {
 
     // ------------------------------------------------------------------ kept on disk
 
-    private static String shared(Map<String, String> strings, String value) {
-        if (value.isEmpty()) return "";
-        String existing = strings.putIfAbsent(value, value);
-        return existing == null ? value : existing;
-    }
-
+    /** Keeps a guide file's programs, made from that file for this long ahead. */
     static void writeSchedule(Map<String, Program[]> s, File f, String file, long ahead) throws IOException {
-        Util.writeAtomically(f, raw -> {
-            DataOutputStream out = new DataOutputStream(new BufferedOutputStream(raw, 65536));
-            out.writeInt(CACHE_FORMAT);
-            out.writeUTF(file);
+        DataFile.write(f, CACHE_FORMAT, file, out -> {
             out.writeLong(ahead);
             out.writeInt(s.size());
             for (Map.Entry<String, Program[]> e : s.entrySet()) {
-                out.writeUTF(e.getKey());
+                DataFile.put(out, e.getKey());
                 out.writeInt(e.getValue().length);
                 for (Program p : e.getValue()) {
                     out.writeLong(p.start);
                     out.writeLong(p.stop);
-                    out.writeUTF(p.description);
-                    out.writeUTF(p.title.length() > 200 ? p.title.substring(0, 200) : p.title);
+                    DataFile.put(out, p.description);
+                    DataFile.put(out, p.title.length() > 200 ? p.title.substring(0, 200) : p.title);
                 }
             }
-            out.flush();
         });
     }
 
-    /** What was kept, if it reaches as far ahead as asked for. */
+    /** What was kept, if it was made from that file and reaches as far ahead as asked for. */
     static Map<String, Program[]> readSchedule(File f, String file, long ahead) throws IOException {
-        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(f), 65536))) {
-            if (in.readInt() != CACHE_FORMAT || !in.readUTF().equals(file) || in.readLong() < ahead) throw new IOException("Outdated");
+        return DataFile.read(f, CACHE_FORMAT, file, in -> {
+            if (in.readLong() < ahead) throw new IOException("Outdated");
             Map<String, Program[]> s = new HashMap<>();
-            Map<String, String> titles = new HashMap<>();
+            Map<String, String> same = new HashMap<>(); // the same shows come back all day: each text is kept once
             for (int n = in.readInt(); n > 0; n--) {
-                String id = in.readUTF();
+                String id = DataFile.get(in, null);
                 Program[] p = new Program[in.readInt()];
                 for (int i = 0; i < p.length; i++) {
                     long start = in.readLong(), stop = in.readLong();
-                    String description = shared(titles, in.readUTF());
-                    p[i] = new Program(start, stop, shared(titles, in.readUTF()), description);
+                    String description = DataFile.get(in, same);
+                    p[i] = new Program(start, stop, DataFile.get(in, same), description);
                 }
                 s.put(id, p);
             }
             return s;
-        } catch (RuntimeException e) {
-            throw new IOException("Damaged", e);
-        }
+        });
     }
 
     /** Stops a download that grows past a limit. */

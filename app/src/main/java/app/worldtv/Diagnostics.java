@@ -59,6 +59,7 @@ final class Diagnostics {
     private static Context app;
     private static ExecutorService writer;
     private static File session; // this one's events
+    private static long lastStamp; // the newest session's or crash report's name
     private static long offScreenSince;
     private static final ArrayDeque<String> recent = new ArrayDeque<>();
 
@@ -95,10 +96,16 @@ final class Diagnostics {
     }
 
     private static synchronized void newSession() {
-        long now = System.currentTimeMillis();
-        if (session != null) now = Math.max(now, timeOf(session) + 1); // never the same file twice
-        session = new File(dir, "session-" + now + ".txt");
+        session = new File(dir, "session-" + stamp() + ".txt");
         recent.clear();
+    }
+
+    /**
+     * Names a session or crash report: the time, or just after the last one if that's not later.
+     * Two in one millisecond would share a file, and the order the website shows them in comes from these.
+     */
+    private static synchronized long stamp() {
+        return lastStamp = Math.max(System.currentTimeMillis(), lastStamp + 1);
     }
 
     static synchronized void onScreen() {
@@ -190,14 +197,13 @@ final class Diagnostics {
     static void saveCrash(String thread, Throwable e) throws IOException {
         File folder;
         String before;
-        long started;
+        long now;
         synchronized (Diagnostics.class) {
             folder = dir;
-            started = session == null ? 0 : timeOf(session);
+            now = stamp(); // after this session's start, so it belongs to it
             before = String.join("\n", recent).replace('\t', ' ');
         }
         if (folder == null || (!folder.isDirectory() && !folder.mkdirs())) return;
-        long now = Math.max(System.currentTimeMillis(), started); // belongs to this session
         StringWriter trace = new StringWriter();
         e.printStackTrace(new PrintWriter(trace, true));
         String cause = redact(trace.toString());
@@ -248,7 +254,22 @@ final class Diagnostics {
     }
 
     private static String device() {
-        return Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")";
+        return model() + ", " + android() + " (API " + Build.VERSION.SDK_INT + ")";
+    }
+
+    /** The TV's Android version, as people know it: "Android 12". */
+    static String android() {
+        return "Android " + Build.VERSION.RELEASE;
+    }
+
+    /** The TV's maker and model, the maker once ("Google Chromecast", not "Google Google Chromecast"). */
+    static String model() {
+        return modelName(Build.MANUFACTURER, Build.MODEL);
+    }
+
+    static String modelName(String maker, String model) {
+        if (maker == null || maker.isEmpty()) return model;
+        return model.toLowerCase(java.util.Locale.ROOT).startsWith(maker.toLowerCase(java.util.Locale.ROOT)) ? model : maker + " " + model;
     }
 
     private static String mb(long bytes) {

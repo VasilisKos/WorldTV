@@ -6,8 +6,8 @@ import java.util.function.IntFunction;
 /**
  * Jumping through a list by first letter, as the Roku build does: holding ▲ or ▼ moves row by row for a moment,
  * then one letter at a time until the key is let go, stopping at the ends. ◀ ▶ in a list of choices take the
- * same steps. The letters always go A to Z, whatever order the list is in: each step goes to the first row
- * with the next letter.
+ * same steps. Only lists sorted A to Z offer it (MainActivity.jumpsByLetter, lettersFrom); each step goes to the
+ * first row with the next letter.
  */
 final class LetterJump {
     /** How long a key is held before it steps by letter, and the time between steps. */
@@ -139,7 +139,7 @@ final class LetterJump {
          * after the last letter, when it has that letter), dir -1 the first row with this letter, or from there
          * the first row with the letter before (the folders above, before the first letter). -1 when there is
          * nowhere to go: each step moves on in A–Z order, so a held key stops at the ends even where the list
-         * isn't A–Z (Recent, groups, most played first), never going back and forth.
+         * isn't A–Z (Recent, groups), never going back and forth.
          */
         int step(int from, int dir) {
             int n = rows.length;

@@ -95,8 +95,8 @@ final class BackupServer {
     volatile Site site;
 
     interface Site {
-        /** Changes whenever the website should ask again. */
-        long revision();
+        /** Change whenever the website should ask again, for each part it shows. */
+        Revisions revisions();
 
         String settings() throws IOException;
         String stats() throws IOException;
@@ -111,6 +111,76 @@ final class BackupServer {
         int add(boolean radio, java.util.List<Channel> found) throws IOException;
 
         boolean remove(String key) throws IOException;
+    }
+
+    /**
+     * Where the website's two parts are at: Settings and My channels. The page asks again only for a part whose
+     * revision moved. Settings show Recent and the groups only as two counts, so those count only when a count does.
+     */
+    static final class Revisions {
+        private final java.util.concurrent.atomic.AtomicLong settings, channels;
+        /**
+         * Changed since the page last asked: the revision moves once when it's next read, so however many changes come
+         * between two looks (a setting and its row, "Checking…" then "Up to date"), the page fetches once.
+         */
+        private final AtomicBoolean settingsDirty = new AtomicBoolean(), channelsDirty = new AtomicBoolean();
+        /** The counts of Recent and of groups the settings last showed; -1: not known yet. */
+        private int recents = -1, groups = -1;
+
+        Revisions(long start) {
+            settings = new java.util.concurrent.atomic.AtomicLong(start);
+            channels = new java.util.concurrent.atomic.AtomicLong(start);
+        }
+
+        void settingsChanged() {
+            settingsDirty.set(true);
+        }
+
+        void channelsChanged() {
+            channelsDirty.set(true);
+        }
+
+        long settings() {
+            return read(settings, settingsDirty);
+        }
+
+        long channels() {
+            return read(channels, channelsDirty);
+        }
+
+        private static long read(java.util.concurrent.atomic.AtomicLong revision, AtomicBoolean dirty) {
+            return dirty.getAndSet(false) ? revision.incrementAndGet() : revision.get();
+        }
+
+        /** Notes the counts Settings show now; returns whether they differ from the ones before. */
+        synchronized boolean counts(int recentCount, int groupCount) {
+            boolean changed = recentCount != recents || groupCount != groups;
+            recents = recentCount;
+            groups = groupCount;
+            return changed;
+        }
+
+        /**
+         * A stored preference changed (key null: all of them were cleared). For "recents" and "groups", the counts
+         * Settings show for them now.
+         */
+        void stored(String key, int recentCount, int groupCount) {
+            if (key == null) {
+                settingsChanged();
+                channelsChanged();
+            } else if (key.startsWith("set_")) {
+                settingsChanged();
+            } else if (key.equals("custom")) {
+                channelsChanged();
+            } else if ((key.equals("recents") || key.equals("groups")) && counts(recentCount, groupCount)) {
+                settingsChanged();
+            }
+        }
+
+        /** What /status answers: both revisions, settings first. */
+        String status() {
+            return settings() + " " + channels();
+        }
     }
 
     /** Opens the app's own icon, for the page; null while not set. */
@@ -171,6 +241,16 @@ final class BackupServer {
         t.setDaemon(true);
         t.start();
         return port;
+    }
+
+    /** The companion website's address on the home network, or null while it can't be reached. */
+    String address() {
+        return address(localIp());
+    }
+
+    /** The same, for this TV's address already looked up (localIp()): the network isn't listed again. */
+    String address(String ip) {
+        return ip != null && running() ? "http://" + ip + ":" + port() + PAGE : null;
     }
 
     boolean running() {
@@ -291,9 +371,11 @@ final class BackupServer {
                     }
                 }
             }
+            // This TV's own address on the network the request came in on: no need to list the network's interfaces.
+            String self = s.getLocalAddress().getHostAddress();
             if (TvSync.HELLO.equals(path) || TvSync.OFFER.equals(path) || TvSync.REQUEST.equals(path)) {
                 // Browsers send Origin with every POST, and can't add the header to a request of their own.
-                if (host == null || !fromTv || origin != null || !TvSync.isHomeNetwork(s.getInetAddress(), localIp())) {
+                if (host == null || !fromTv || origin != null || !TvSync.isHomeNetwork(s.getInetAddress(), self)) {
                     writeJson(out, "403 Forbidden", "{\"ok\":false}");
                 } else {
                     handleSync(s, in, out, method, path, contentType, contentLength);
@@ -301,7 +383,7 @@ final class BackupServer {
                 return;
             }
             boolean get = "GET".equals(method), post = "POST".equals(method);
-            if (!TvSync.isHomeNetwork(s.getInetAddress(), localIp()) || !isTvAddress(hostHeader)
+            if (!TvSync.isHomeNetwork(s.getInetAddress(), self) || !isTvAddress(hostHeader)
                     || !isSameOrigin(origin, hostHeader)) {
                 writeJson(out, "403 Forbidden", "{\"ok\":false}");
                 return;
@@ -325,7 +407,7 @@ final class BackupServer {
             if (get && (PAGE + "/status").equals(path)) { // the page asks every few seconds whether the TV is still there
                 Site now = site;
                 writeResponse(out, "200 OK", "text/plain", "",
-                        (now == null ? "" : String.valueOf(now.revision())).getBytes(StandardCharsets.UTF_8));
+                        (now == null ? "" : now.revisions().status()).getBytes(StandardCharsets.UTF_8));
                 return;
             }
             String route = path.startsWith(PAGE + "/") ? path.substring(PAGE.length()) : "";
@@ -408,6 +490,7 @@ final class BackupServer {
                     syncResult(out, "busy");
                     return;
                 }
+                String reply;
                 try {
                     List<TvSync.Peer> found = host.findTvs();
                     JSONArray rows = new JSONArray();
@@ -417,10 +500,11 @@ final class BackupServer {
                     }
                     if (!running || Thread.currentThread().isInterrupted()) return;
                     peers = found;
-                    writeJson(out, "200 OK", new JSONObject().put("name", host.name()).put("peers", rows).toString());
+                    reply = new JSONObject().put("name", host.name()).put("peers", rows).toString();
                 } finally {
-                    finding.set(false);
+                    finding.set(false); // over before the reply goes out: the page may look again the moment it has it
                 }
+                writeJson(out, "200 OK", reply);
                 return;
             }
             if (route.equals("/sync/cancel")) {
@@ -444,28 +528,18 @@ final class BackupServer {
             }
             TvSync.Call call = new TvSync.Call();
             copying.set(call);
+            String status;
             try {
-                if (!running || !host.prepareCopy()) {
-                    syncResult(out, "busy");
-                    return;
-                }
-                TvSync.Result result = call.send(target, host.name(), send ? new JSONObject(exportBackup(prefs)) : null);
-                if (!copying.compareAndSet(call, null) || !running) {
-                    syncResult(out, "cancelled");
-                    return;
-                }
-                if (!send && result == TvSync.Result.DONE) {
-                    try {
-                        restore.apply(call.backup);
-                        restored = true;
-                    } catch (JSONException | IOException invalid) {
-                        result = TvSync.Result.FAILED;
-                    }
-                }
-                syncResult(out, result.name().toLowerCase(Locale.ROOT));
+                status = copyWith(call, target, send);
+                restored = !send && "done".equals(status);
             } finally {
+                // Over before the reply goes out: the page may start another copy the moment it has it.
                 copying.compareAndSet(call, null);
                 asking.set(false);
+            }
+            try {
+                syncResult(out, status);
+            } finally {
                 if (restored && onRestored != null) onRestored.run();
             }
         } catch (JSONException invalid) {
@@ -473,8 +547,28 @@ final class BackupServer {
         }
     }
 
+    /** Copies to or from another TV for the website: the result to answer with (done, busy, cancelled, failed…). */
+    private String copyWith(TvSync.Call call, TvSync.Peer target, boolean send) throws IOException, JSONException {
+        if (!running || !host.prepareCopy()) return "busy";
+        TvSync.Result result = call.send(target, host.name(), send ? new JSONObject(exportBackup(prefs)) : null);
+        if (!copying.compareAndSet(call, null) || !running) return "cancelled";
+        if (!send && result == TvSync.Result.DONE) {
+            try {
+                restore.apply(call.backup);
+            } catch (JSONException | IOException invalid) {
+                result = TvSync.Result.FAILED;
+            }
+        }
+        return result.name().toLowerCase(Locale.ROOT);
+    }
+
     private static void syncResult(OutputStream out, String status) throws IOException {
-        writeJson(out, "200 OK", "{\"result\":\"" + status + "\"}");
+        writeJson(out, "200 OK", result(status));
+    }
+
+    /** What another TV is told of its call: {"result": status}. */
+    private static String result(String status) {
+        return "{\"result\":\"" + status + "\"}";
     }
 
     /** The JSON sent with a request, or null after answering that it's no good. */
@@ -600,60 +694,80 @@ final class BackupServer {
             writeJson(out, "409 Conflict", "{\"ok\":false}");
             return;
         }
+        SyncReply reply;
         try {
-            String backup = null;
-            TvSync.Question q;
-            try {
-                byte[] body = readExact(in, contentLength);
-                if (body.length != contentLength) throw new JSONException("Incomplete");
-                JSONObject o = new JSONObject(new String(body, StandardCharsets.UTF_8));
-                if (offer) {
-                    JSONObject b = o.getJSONObject("backup");
-                    if (!"WorldTV".equals(b.optString("app"))) throw new JSONException("Not a WorldTV backup");
-                    backup = b.toString();
-                }
-                q = new TvSync.Question(offer, TvSync.cleanName(o.optString("from"), s.getInetAddress().getHostAddress()));
-            } catch (JSONException e) {
-                writeJson(out, "400 Bad Request", "{\"ok\":false}");
-                return;
-            }
-            host.ask(q);
-            boolean gone = false;
-            long until = System.nanoTime() + TvSync.ANSWER_SECONDS * 1_000_000_000L;
-            s.setSoTimeout(300);
-            while (running && !gone && !q.settled() && System.nanoTime() < until) {
-                try {
-                    gone = in.read() == -1; // cancelled on the other TV
-                } catch (SocketTimeoutException stillWaiting) {
-                    // the other TV is waiting for the answer
-                } catch (IOException e) {
-                    gone = true;
-                }
-            }
-            Boolean answer = q.close();
-            if (answer == null) {
-                host.dismiss(q);
-                if (!gone) writeJson(out, "200 OK", "{\"result\":\"timeout\"}");
-            } else if (!answer) {
-                writeJson(out, "200 OK", "{\"result\":\"declined\"}");
-            } else if (offer) {
-                try {
-                    restore.apply(backup);
-                } catch (IOException | JSONException e) {
-                    writeJson(out, "500 Internal Server Error", "{\"ok\":false}");
-                    return;
-                }
-                try {
-                    writeJson(out, "200 OK", "{\"result\":\"done\"}");
-                } finally {
-                    if (onRestored != null) onRestored.run();
-                }
-            } else {
-                writeJson(out, "200 OK", "{\"result\":\"done\",\"backup\":" + exportBackup(prefs) + "}");
-            }
+            reply = askOnScreen(s, in, offer, contentLength);
         } finally {
+            // Over before the reply goes out: the other TV may ask again the moment it has it.
             asking.set(false);
         }
+        if (reply == null) return; // the other TV hung up
+        try {
+            writeJson(out, reply.status, reply.json);
+        } finally {
+            if (reply.restored && onRestored != null) onRestored.run();
+        }
+    }
+
+    /** What to tell another TV, and whether its setup was taken. */
+    private static final class SyncReply {
+        final String status, json;
+        final boolean restored;
+
+        SyncReply(String status, String json, boolean restored) {
+            this.status = status;
+            this.json = json;
+            this.restored = restored;
+        }
+
+        static SyncReply ok(String json) {
+            return new SyncReply("200 OK", json, false);
+        }
+    }
+
+    /** Asks on screen and acts on the answer; null when the other TV hung up meanwhile. */
+    private SyncReply askOnScreen(Socket s, InputStream in, boolean offer, int contentLength) throws IOException {
+        String backup = null;
+        TvSync.Question q;
+        try {
+            byte[] body = readExact(in, contentLength);
+            if (body.length != contentLength) throw new JSONException("Incomplete");
+            JSONObject o = new JSONObject(new String(body, StandardCharsets.UTF_8));
+            if (offer) {
+                JSONObject b = o.getJSONObject("backup");
+                if (!"WorldTV".equals(b.optString("app"))) throw new JSONException("Not a WorldTV backup");
+                backup = b.toString();
+            }
+            q = new TvSync.Question(offer, TvSync.cleanName(o.optString("from"), s.getInetAddress().getHostAddress()));
+        } catch (JSONException e) {
+            return new SyncReply("400 Bad Request", "{\"ok\":false}", false);
+        }
+        host.ask(q);
+        boolean gone = false;
+        long until = System.nanoTime() + TvSync.ANSWER_SECONDS * 1_000_000_000L;
+        s.setSoTimeout(300);
+        while (running && !gone && !q.settled() && System.nanoTime() < until) {
+            try {
+                gone = in.read() == -1; // cancelled on the other TV
+            } catch (SocketTimeoutException stillWaiting) {
+                // the other TV is waiting for the answer
+            } catch (IOException e) {
+                gone = true;
+            }
+        }
+        Boolean answer = q.close();
+        if (answer == null) {
+            host.dismiss(q);
+            return gone ? null : SyncReply.ok(result("timeout"));
+        }
+        if (!answer) return SyncReply.ok(result("declined"));
+        if (!offer) return SyncReply.ok("{\"result\":\"done\",\"backup\":" + exportBackup(prefs) + "}");
+        try {
+            restore.apply(backup);
+        } catch (IOException | JSONException e) {
+            return new SyncReply("500 Internal Server Error", "{\"ok\":false}", false);
+        }
+        return new SyncReply("200 OK", result("done"), true);
     }
 
     private static String readLine(InputStream in) throws IOException {
@@ -726,7 +840,7 @@ final class BackupServer {
         }
     }
 
-    /** Returns this TV's local IPv4 address (e.g. 192.168.1.216), or null if offline. */
+    /** Returns this TV's local IPv4 address (e.g. 192.168.1.20), or null if offline. */
     static String localIp() {
         try {
             String fallback = null;

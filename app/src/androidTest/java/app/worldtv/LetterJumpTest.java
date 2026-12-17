@@ -2,9 +2,11 @@ package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import android.app.Instrumentation;
+import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -15,6 +17,7 @@ import android.widget.TextView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -33,36 +36,69 @@ import java.util.concurrent.atomic.AtomicReference;
 public class LetterJumpTest {
     private static final String TAG = "LetterJumpTest";
 
+    private Runnable putBack;
+
     @Before
     public void startOnTheMenu() {
         Reach.startOnTheMenu();
+        putBack = Reach.keepPlays();
+    }
+
+    @After
+    public void putPlaysBack() {
+        putBack.run();
     }
 
     @Test
     public void holdingDownGoesFromLetterToLetterAToZAndHoldingUpStopsAtTheTop() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(a -> Reach.call(a, "switchMode", false));
-            assertTrue("the TV channels never loaded", Reach.waitFor(scenario, a -> list(a).getCount() > 500));
+            assertTrue("the TV channels never loaded", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 500));
             focusTop(scenario);
 
-            List<int[]> rows = Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_DOWN, 3000, LetterJumpTest::list);
+            List<int[]> rows = Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_DOWN, 3000, Reach::channelList);
             List<String> names = names(scenario);
             int floor = folders(scenario);
             checkLetterSteps(names, floor, rows);
             int[] at = {0};
-            scenario.onActivity(a -> at[0] = list(a).getSelectedItemPosition());
+            scenario.onActivity(a -> at[0] = Reach.channelList(a).getSelectedItemPosition());
             assertEquals("the letter reached should show over the list",
                     String.valueOf(LetterJump.letter(names.get(at[0]))), badge(scenario));
 
             // Holding ▲ goes back up and stays on the list's top row, not the filters above it.
-            Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_UP, 6000, LetterJumpTest::list);
+            Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_UP, 6000, Reach::channelList);
             assertEquals("a held ▲ should stop on the top row", "true at 0", where(scenario));
 
             // Also when the top comes before the letter steps start: two rows down, held for a second.
-            scenario.onActivity(a -> list(a).setSelection(2));
+            scenario.onActivity(a -> Reach.channelList(a).setSelection(2));
             SystemClock.sleep(300);
-            Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_UP, 1000, LetterJumpTest::list);
+            Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_UP, 1000, Reach::channelList);
             assertEquals("a held ▲ should stop on the top row, not move on to the filters", "true at 0", where(scenario));
+        }
+    }
+
+    /** Owner (2026-12-17): lists are always A to Z, which the letters need, also on a TV once set to most played first. */
+    @Test
+    public void listsStayAToZWhateverIsPlayedMost() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+            assertTrue("the TV channels never loaded", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 500));
+            List<String> before = names(scenario);
+            scenario.onActivity(a -> {
+                SharedPreferences prefs = (SharedPreferences) Reach.field(a, "prefs");
+                prefs.edit().putString("set_sortOrder", "mine").apply();
+                List<?> shown = (List<?>) Reach.field(a, "shown");
+                ((Stats) Reach.field(a, "stats")).add((Channel) shown.get(shown.size() - 1), null, null, 3_600_000);
+                Reach.call(a, "reopenCurrentGroup");
+                prefs.edit().remove("set_sortOrder").apply();
+            });
+            assertTrue("the list never came back", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 500));
+            assertEquals("the channel played most stays at its letter", before, names(scenario));
+            scenario.onActivity(a -> {
+                Object settings = Reach.field(a, "settingsModel");
+                assertNotNull("Settings' other rows", Reach.call(settings, "find", "recentCount"));
+                assertNull("no setting for the order", Reach.call(settings, "find", "sortOrder"));
+            });
         }
     }
 
@@ -70,19 +106,19 @@ public class LetterJumpTest {
     public void popularWorldwideIsARadioRankingWhereAHeldKeyMovesRowByRow() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(a -> Reach.call(a, "switchMode", true));
-            assertTrue("the radio stations never loaded", Reach.waitFor(scenario, a -> list(a).getCount() > 100));
+            assertTrue("the radio stations never loaded", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 100));
             focusTop(scenario);
             assertTrue("other radio lists should offer letter jumps: " + hints(scenario), hints(scenario).contains("jump by letter"));
 
             scenario.onActivity(a -> {
-                ListView m = menu(a);
+                ListView m = Reach.leftMenu(a);
                 for (int i = 0; i < m.getCount(); i++) {
                     Group g = (Group) m.getItemAtPosition(i);
                     if (g.type == Group.POPULAR) m.performItemClick(m.getChildAt(i - m.getFirstVisiblePosition()), i, i);
                 }
             });
             assertTrue("Popular worldwide never listed stations", Reach.waitFor(scenario,
-                    a -> list(a).getCount() > 100 && list(a).hasFocus()));
+                    a -> Reach.channelList(a).getCount() > 100 && Reach.channelList(a).hasFocus()));
             SystemClock.sleep(3000); // the rest of the pages
             List<String> names = names(scenario);
             int outOfOrder = 0;
@@ -99,20 +135,143 @@ public class LetterJumpTest {
             assertEquals("Popular worldwide shouldn't show filters", View.GONE, bar.get().intValue());
             assertFalse("Popular worldwide's hints shouldn't mention filters: " + hints(scenario),
                     hints(scenario).contains("filter"));
-            List<int[]> rows = Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_DOWN, 2500, LetterJumpTest::list);
-            int before = 0;
-            for (int[] r : rows) {
-                assertTrue("a held key should move one row at a time here, at " + r[0] + " ms: " + before + " -> " + r[1],
-                        r[1] - before <= 1);
-                before = r[1];
-            }
-            assertTrue("the held key should have moved down the list: row " + before, before >= 10);
+            List<int[]> rows = Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_DOWN, 2500, Reach::channelList);
+            movesRowByRow(rows, 10);
             assertEquals("no letter should show over Popular worldwide", "hidden", badge(scenario));
 
             // A held ▲ still stops on the top row.
-            Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_UP, 4000, LetterJumpTest::list);
+            Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_UP, 4000, Reach::channelList);
             assertEquals("a held ▲ should stop on the top row", "true at 0", where(scenario));
         }
+    }
+
+    /**
+     * Owner (2026-12-17): Recent goes from the newest played to the oldest, so a held key moves row by row there, in the
+     * pop-up too. What is played meanwhile comes to its top, but never under the highlight: once the menu opens.
+     */
+    @Test
+    public void recentGoesFromNewestToOldestAndAHeldKeyMovesRowByRow() {
+        Runnable setting = Reach.keep(Reach.prefs("worldtv"), "set_recentCount");
+        Reach.prefs("worldtv").edit().putString("set_recentCount", "50").putString("recents", "[]").commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            List<Channel> played = new ArrayList<>();
+            List<String> newestFirst = new ArrayList<>();
+            for (int i = 0; i < 26; i++) { // Test A, Test H, Test O…: no order a list would come in by itself
+                Channel c = Customs.make(false, "Test " + (char) ('A' + i * 7 % 26), "https://example.invalid/" + i, null);
+                played.add(c);
+                newestFirst.add(0, c.name);
+            }
+            scenario.onActivity(a -> {
+                for (Channel c : played) Reach.call(Reach.field(a, "recents"), "add", c);
+                for (Object g : (List<?>) Reach.field(a, "groups")) if (((Group) g).type == Group.RECENT) Reach.call(a, "openGroup", g);
+            });
+            assertEquals("the newest played first", newestFirst, names(scenario));
+
+            focusTop(scenario);
+            assertFalse("Recent's hints shouldn't offer letter jumps: " + hints(scenario), hints(scenario).contains("letter"));
+            movesRowByRow(Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_DOWN, 1200, Reach::channelList), 5);
+            assertEquals("no letter should show over Recent", "hidden", badge(scenario));
+
+            Channel oldest = played.get(0);
+            scenario.onActivity(a -> Reach.call(Reach.field(a, "recents"), "add", oldest));
+            assertEquals("nothing moves under the highlight", newestFirst, names(scenario));
+            scenario.onActivity(a -> Reach.call(a, "focusLeft"));
+            newestFirst.remove(oldest.name);
+            newestFirst.add(0, oldest.name);
+            assertTrue("with the menu open, what was played last is at the top", Reach.waitFor(scenario,
+                    a -> ((Channel) ((List<?>) Reach.field(a, "shown")).get(0)).name.equals(oldest.name)));
+            List<String> tests = names(scenario);
+            tests.removeIf(name -> !name.startsWith("Test ")); // the channel in the preview was played too
+            assertEquals("and the rest as it was", newestFirst, tests);
+
+            Reach.playFullScreen(scenario, 1);
+            try {
+                scenario.onActivity(a -> {
+                    Reach.call(a, "showSplitPicker", false);
+                    Reach.call(a, "selectSplitPickerTab", 2); // Recent
+                    ListView list = (ListView) Reach.field(a, "splitPickerList");
+                    list.requestFocus();
+                    list.setSelection(0);
+                });
+                assertTrue("the pop-up's Recent never listed them", Reach.waitFor(scenario,
+                        a -> ((ListView) Reach.field(a, "splitPickerList")).getChildCount() > 2 && ((View) Reach.field(a, "splitPickerList")).hasFocus()));
+                assertEquals("the pop-up lists the newest first too", newestFirst, Reach.read(scenario, a -> {
+                    List<String> out = new ArrayList<>();
+                    for (Object c : (List<?>) Reach.field(a, "splitPickerChannels")) if (((Channel) c).name.startsWith("Test ")) out.add(((Channel) c).name);
+                    return out;
+                }));
+                String keys = Reach.read(scenario, a -> ((TextView) Reach.field(a, "splitPickerKeys")).getText().toString());
+                assertFalse("its keys shouldn't offer letter jumps: " + keys, keys.contains("letter"));
+                movesRowByRow(Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_DOWN, 1200, a -> (ListView) Reach.field(a, "splitPickerList")), 5);
+                scenario.onActivity(a -> Reach.call(a, "hideSplitPicker"));
+            } finally {
+                Reach.exitFullScreen(scenario);
+            }
+        } finally {
+            setting.run();
+        }
+    }
+
+    /**
+     * Owner (2026-12-17): only lists from A to Z jump by letter. The countries and categories to choose from are; the
+     * groups and a group's channels keep their own order, and the menu languages are in none.
+     */
+    @Test
+    public void onlyListsFromAToZOfferLetters() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            View none = null;
+            scenario.onActivity(a -> Reach.call(a, "showBrowseCountries", none, false));
+            assertEquals("TV's countries", "A–Z, letters", picker(scenario, 1));
+            scenario.onActivity(a -> Reach.call(a, "showBrowseCategories", none,
+                    Reach.call(a, "browseResult", ((TvRepository) Reach.field(a, "tv")).data(), "", false), false));
+            assertEquals("TV's categories", "A–Z, letters", picker(scenario, 1));
+
+            List<String[]> languages = new ArrayList<>(), groups = new ArrayList<>();
+            for (int i = 1; i < I18n.CODES.length; i++) languages.add(new String[]{I18n.CODES[i], I18n.NAMES[i], I18n.NAMES[i]});
+            scenario.onActivity(a -> Reach.call(a, "showListPicker", "Menu language", languages, 0, "en", null, none));
+            assertEquals("the menu languages", "another order, no letters", picker(scenario, 0));
+            for (int i = 0; i < 20; i++) groups.add(new String[]{"" + i, "Group " + i * 7 % 20, "Group " + i * 7 % 20});
+            scenario.onActivity(a -> Reach.call(a, "showListPicker", "Groups", groups, 0, "", null, none));
+            assertEquals("a long list of groups", "another order, no letters", picker(scenario, 0));
+
+            scenario.onActivity(a -> {
+                Reach.call(a, "hideListPicker");
+                for (Object g : (List<?>) Reach.field(a, "groups")) if (((Group) g).type == Group.GROUPS) Reach.call(a, "openGroup", g);
+                assertEquals("a group's channels", false, Reach.call(a, "jumpsByLetter", Reach.channelList(a)));
+                for (int tab = 0; tab < 3; tab++) {
+                    Reach.set(a, "splitPickerTab", tab);
+                    assertEquals("the pop-up's tab " + tab, tab == 0, Reach.call(a, "jumpsByLetter", Reach.field(a, "splitPickerList")));
+                }
+                Reach.set(a, "splitPickerTab", 0);
+            });
+        }
+    }
+
+    /** The order of the list of choices that is open, after its first rows, and whether its keys offer letters. */
+    private static String picker(ActivityScenario<MainActivity> scenario, int fixed) {
+        return Reach.read(scenario, a -> {
+            List<?> items = (List<?>) Reach.field(a, "listPickerItems");
+            assertTrue("a list long enough for letters, not " + items.size(), items.size() > 13);
+            boolean sorted = true;
+            for (int i = fixed + 1; i < items.size(); i++) {
+                sorted &= I18n.compare(((String[]) items.get(i - 1))[2], ((String[]) items.get(i))[2]) <= 0;
+            }
+            boolean letters = ((TextView) Reach.field(a, "listPickerHint")).getText().toString().contains("letter");
+            assertEquals("the keys say what ◀ ▶ and a held key do", letters, (int) Reach.field(a, "listPickerFixed") >= 0);
+            return (sorted ? "A–Z" : "another order") + (letters ? ", letters" : ", no letters");
+        });
+    }
+
+    /** A held key's rows, each at most one from the last, at least as far as least. */
+    private static void movesRowByRow(List<int[]> rows, int least) {
+        int before = 0;
+        for (int[] r : rows) {
+            assertTrue("a held key should move one row at a time here, at " + r[0] + " ms: " + before + " -> " + r[1], r[1] - before <= 1);
+            before = r[1];
+        }
+        assertTrue("the held key should have moved down the list: row " + before, before >= least);
     }
 
     /** The letter showing over the list, or "hidden". */
@@ -128,7 +287,7 @@ public class LetterJumpTest {
     /** Whether the list has focus, and its highlighted row. */
     private static String where(ActivityScenario<MainActivity> scenario) {
         AtomicReference<String> t = new AtomicReference<>();
-        scenario.onActivity(a -> t.set(list(a).hasFocus() + " at " + list(a).getSelectedItemPosition()));
+        scenario.onActivity(a -> t.set(Reach.channelList(a).hasFocus() + " at " + Reach.channelList(a).getSelectedItemPosition()));
         return t.get();
     }
 
@@ -182,10 +341,7 @@ public class LetterJumpTest {
     }
 
     private static void focusTop(ActivityScenario<MainActivity> scenario) {
-        scenario.onActivity(a -> {
-            list(a).requestFocus();
-            list(a).setSelection(0);
-        });
+        Reach.focusTopChannel(scenario);
         SystemClock.sleep(500);
     }
 
@@ -204,13 +360,5 @@ public class LetterJumpTest {
         int[] n = {0};
         scenario.onActivity(a -> n[0] = ((List<Group>) Reach.field(a, "shownCountries")).size());
         return n[0];
-    }
-
-    private static ListView list(MainActivity a) {
-        return (ListView) Reach.field(a, "channelList");
-    }
-
-    private static ListView menu(MainActivity a) {
-        return (ListView) Reach.field(a, "leftList");
     }
 }

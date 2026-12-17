@@ -26,6 +26,12 @@ public class Group {
         return i >= 0 ? label.substring(i + 2) : label;
     }
 
+    /** The flag or icon in front of the label ("🇫🇷  France" → "🇫🇷"): all the folded menu shows. */
+    String icon() {
+        int i = label.indexOf("  ");
+        return i >= 0 ? label.substring(0, i) : label;
+    }
+
     /** Settings with its icon: its menu entry and the title of its page. */
     static String settingsLabel() {
         return "⚙️  " + I18n.t("Settings");

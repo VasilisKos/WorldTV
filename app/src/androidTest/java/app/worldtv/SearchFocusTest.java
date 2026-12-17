@@ -6,7 +6,6 @@ import static org.junit.Assert.assertTrue;
 import android.os.SystemClock;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
-import android.widget.ListView;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -36,7 +35,7 @@ public class SearchFocusTest {
     public void typingAgainAfterAnEmptySearchKeepsTheHighlightInTheBox() throws Exception {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(a -> Reach.call(a, "switchMode", true));
-            assertTrue("the popular stations never loaded", Reach.waitFor(scenario, a -> list(a).getCount() > 0));
+            assertTrue("the popular stations never loaded", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 0));
 
             scenario.onActivity(a -> {
                 EditText box = box(a);
@@ -46,7 +45,7 @@ public class SearchFocusTest {
             });
             SystemClock.sleep(6000); // radio-browser.info answers
             AtomicInteger count = new AtomicInteger();
-            scenario.onActivity(a -> count.set(list(a).getCount()));
+            scenario.onActivity(a -> count.set(Reach.channelList(a).getCount()));
             assertEquals("the first search should find nothing", 0, count.get());
 
             scenario.onActivity(a -> {
@@ -54,7 +53,7 @@ public class SearchFocusTest {
                 box.performClick(); // OK on the box: typing again
                 box.setText("jazz");
             });
-            assertTrue("“jazz” should find stations", Reach.waitFor(scenario, a -> list(a).getCount() > 0));
+            assertTrue("“jazz” should find stations", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 0));
             SystemClock.sleep(500);
             AtomicReference<String> focus = new AtomicReference<>();
             scenario.onActivity(a -> focus.set(box(a).hasFocus() ? "box" : String.valueOf(a.getCurrentFocus())));
@@ -64,9 +63,5 @@ public class SearchFocusTest {
 
     private static EditText box(MainActivity a) {
         return (EditText) Reach.field(a, "searchBox");
-    }
-
-    private static ListView list(MainActivity a) {
-        return (ListView) Reach.field(a, "channelList");
     }
 }

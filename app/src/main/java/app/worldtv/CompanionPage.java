@@ -7,68 +7,73 @@ package app.worldtv;
 final class CompanionPage {
     private CompanionPage() {}
 
-    static final String HTML = """
+    static final String HTML = colours("""
 <!doctype html><html lang='en'><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
-<title>WorldTV</title>
+<meta name='theme-color' content='#0E1012'><title>WorldTV</title>
 <link rel='icon' type='image/png' href='/worldtv/icon.png'><link rel='apple-touch-icon' href='/worldtv/icon.png'>
 <style>
-:root{color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}
-body{font-family:system-ui,sans-serif;background:#0D1117;color:#E6EDF3;margin:0;line-height:1.5}
-.app{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1080px;margin:0 auto}
-aside{position:sticky;top:0;height:100vh;overflow:auto;padding:24px 12px}
-.brand{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:700;padding:0 12px 16px}.brand img{border-radius:7px}
-nav{display:flex;flex-direction:column;gap:2px}
-nav a{display:flex;gap:10px;padding:9px 12px;border-radius:10px;color:#C9D1D9;text-decoration:none;font-size:15px;font-weight:600;white-space:nowrap}nav a:hover{background:#161B22}nav a.on{background:#2563EB;color:#fff}
-nav i{font-style:normal;width:22px;text-align:center}nav span{color:#8B949E;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:14px 12px 4px}
-main{padding:24px 24px 80px}
-h1{margin:0 0 4px;font-size:26px}h2{margin:0 0 4px;font-size:17px}h3{margin:20px 0 6px;font-size:15px}
-.desc{margin-bottom:18px}.head{color:#8B949E;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin:22px 4px 8px}
-.card,.set{background:#161B22;border:1px solid #30363D;border-radius:12px}.card{padding:20px;margin-bottom:16px}
-.set{display:flex;align-items:center;gap:16px;padding:12px 16px;margin-bottom:6px}.set>div{flex:1;min-width:0;overflow-wrap:anywhere}.set b{font-size:15px}.set p{margin:0;font-size:13px}.set button,.set select,.set input{margin:0;flex:none}
-p{color:#9DA7B3;font-size:14px;margin:0 0 12px}
-.notes{padding:14px 16px;margin-bottom:6px}.notes h2{font-size:15px;margin:0}.notes p{font-size:13px}.notes p:last-child{margin:0}
-button{background:#2563EB;color:#fff;border:0;border-radius:8px;padding:11px 16px;font-size:15px;font-weight:600;cursor:pointer;margin:4px 8px 4px 0}
-button.plain{background:#21262D;border:1px solid #30363D}button:disabled{opacity:.45;cursor:default}
-:focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
-input[type=text],input[type=url],select{width:100%;background:#0D1117;color:#E6EDF3;border:1px solid #30363D;border-radius:8px;padding:10px 12px;font:inherit;font-size:16px}
-.set select{width:auto;max-width:48%;font-size:15px}
-input[role=switch]{appearance:none;width:46px;height:26px;border-radius:13px;background:#30363D;position:relative;cursor:pointer;transition:background .15s}
-input[role=switch]::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}
-input[role=switch]:checked{background:#2563EB}input[role=switch]:checked::after{left:23px}
-input[type=file]{color:#E6EDF3;margin:0 0 10px;display:block;max-width:100%}
-label{font-size:14px}.row{margin:10px 0}.field{display:block;margin:0 0 12px}.field input{margin-top:4px}
-.seg{display:flex;gap:16px;margin:0 0 12px;border:0;padding:0}
-pre{background:#0D1117;border:1px solid #30363D;border-radius:8px;padding:12px;margin:0;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto}
-details{border-top:1px solid #30363D;padding:10px 0}summary{cursor:pointer;font-size:14px;overflow-wrap:anywhere}details pre{margin-top:8px}
-.bad{color:#FF7B72}#sessions pre{margin:8px 0}#sessions details details{margin-left:12px}
-[role=status]{font-size:14px;color:#58A6FF;min-height:21px;margin-top:8px}
-#off{position:fixed;inset:0;z-index:9;background:#0D1117;display:none;align-items:center;justify-content:center;padding:24px;overflow:auto}body.off{overflow:hidden}body.off #off{display:flex}
-.offc{max-width:440px;text-align:center}.offc h2{font-size:22px;margin:18px 0 6px}.offc ol{text-align:left;color:#C9D1D9;font-size:14px;padding-left:22px;margin:18px 0}.offc li{margin:8px 0}
-.offc img{display:block;margin:0 auto 18px;border-radius:15px}.spin{width:40px;height:40px;margin:0 auto;border-radius:50%;border:4px solid #30363D;border-top-color:#2563EB;animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
-@media(max-width:760px){.app{display:block}aside{height:auto;z-index:5;background:#0D1117;border-bottom:1px solid #30363D;padding:12px 12px 8px}.brand{padding:0 4px 8px;font-size:19px}
-nav{flex-direction:row;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}nav a{flex:none;padding:7px 11px;font-size:14px;gap:6px}nav i{width:auto}nav span{display:none}main{padding:18px 14px 70px}}
-.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:12px}
-.metric{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:9px;font-size:14px;overflow-wrap:anywhere}
-.metric b{flex:none;font-variant-numeric:tabular-nums;color:#93C5FD}
-.chart{display:flex;height:105px;margin:12px 0}
-.chart button{flex:1;min-width:0;display:flex;align-items:end;margin:0;padding:4px 2px;background:transparent;border-radius:4px}
-.chart button[aria-pressed=true]{background:#29415F;box-shadow:inset 0 0 0 1px #93C5FD}
-.chart span{width:100%;min-height:3px;background:#526477;border-radius:4px 4px 0 0}
+:root{--bg:#0E1012;--panel:#0A0C0D;--field:#121518;--ink:#0B0D0E;--card:#1B1F22;--card2:#2A3035;--line:#262C31;--text:#F2F4F5;--muted:#9AA3A8;--acc:#5EE37A;--accd:#06210D;--bad:#FF6B6B;--inset:#15191C;--soft:#CFD6DA;--bar:#3A4248}
+html{overflow-y:scroll;scrollbar-color:var(--bar) var(--bg)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:16px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--text);background:var(--bg);background:linear-gradient(90deg,var(--panel) max(270px,calc(50% - 320px)),var(--bg) 0)}
+.app{display:grid;grid-template-columns:270px minmax(0,1fr);max-width:1180px;margin:0 auto;min-height:100vh}
+aside{position:sticky;top:0;align-self:start;height:100vh;overflow:hidden auto;scrollbar-width:thin;padding:26px 18px 20px 26px}
+.brand{display:flex;align-items:center;gap:12px}.brand>div{min-width:0}.brand b{font-size:24px}.brand small{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.logo{width:44px;height:44px;border-radius:12px;flex:none;display:block}
+.hint{color:var(--muted);font-size:13px;margin:8px 0 16px;display:flex;align-items:center;gap:6px}.dot{width:8px;height:8px;border-radius:50%;background:var(--acc)}
+svg{width:1.25em;height:1.25em;fill:currentColor;vertical-align:-.27em}
+nav{display:flex;flex-direction:column;gap:4px}
+nav a{display:flex;align-items:center;gap:12px;padding:9px 14px;border-radius:12px;border:2px solid transparent;color:var(--text);text-decoration:none;font-weight:700;font-size:17px}
+nav a i{font-style:normal;width:24px;height:24px;flex:none}nav a i svg{width:100%;height:100%;display:block}
+nav a:hover{background:var(--card2)}nav a.on{background:var(--card);color:var(--acc)}nav a:focus-visible{background:var(--acc);color:var(--ink);outline:none}
+nav span{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:14px 14px 2px}
+main{padding:26px 30px 80px;min-width:0;max-width:820px}
+h1{color:var(--acc);font-size:30px;margin:4px 0 6px}h2{margin:0 0 2px;font-size:18px}h3{margin:20px 0 6px;font-size:16px}
+p{color:var(--muted);margin:0 0 10px;font-size:15px}.desc{margin:0 0 6px}
+.grp{color:var(--muted);font-weight:700;font-size:13px;letter-spacing:1.4px;text-transform:uppercase;margin:24px 4px 8px}
+.card{background:var(--card);border:2px solid transparent;border-radius:14px;padding:16px 20px 18px;margin-top:10px}.card:focus-within{border-color:var(--acc)}.card>:last-child{margin-bottom:0}.card .card{padding:0;margin-top:16px}
+.hrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.hrow:first-child,h2+.hrow{border-top:0}.hrow:first-child{padding-top:0}.hrow:last-child{padding-bottom:0}.hrow>div{min-width:0;flex:1}.hrow p{margin:2px 0 0;font-size:14px}.hrow button{margin:0;flex:none}.hrow>b{flex:none;font-variant-numeric:tabular-nums}
+.item{margin-top:16px}.item:first-child{margin-top:4px}.item p{margin:0 0 2px;font-size:13px}.item select{margin-top:4px}.item button{margin:8px 0 0}
+label.item{display:flex;align-items:flex-start;gap:12px;font-size:16px;line-height:24px;cursor:pointer}label.item p{margin-top:2px;line-height:1.4}
+input[type=checkbox],input[type=radio]{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--acc);cursor:pointer}
+.lbl{display:block;margin:14px 0 6px;color:var(--muted);font-size:14px;font-weight:600}.item .lbl{margin:0 0 2px}
+input[type=text],input[type=url],select{width:100%;font:inherit;font-size:17px;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--text);outline:none}
+input[type=text]:focus,input[type=url]:focus,select:focus{border-color:var(--acc)}
+input[type=file]{font-size:16px;color:var(--text);padding:6px 0;max-width:100%;display:block}
+input[type=file]::file-selector-button{font:inherit;font-weight:700;padding:11px 16px;margin-right:14px;border:0;border-radius:10px;background:var(--acc);color:var(--accd);cursor:pointer}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:700;padding:11px 16px;border-radius:10px;border:2px solid transparent;margin:12px 8px 0 0;background:var(--acc);color:var(--accd);cursor:pointer}
+button.plain{background:var(--card2);color:var(--text)}button:hover{border-color:var(--acc)}button:disabled{opacity:.4;cursor:default;border-color:transparent}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.seg{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 4px;border:0;padding:0}.seg label{display:flex;gap:10px;line-height:24px;cursor:pointer}
+pre{background:var(--ink);padding:10px;margin:0;border-radius:8px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
+details{margin-top:10px;background:var(--inset);border-radius:10px;padding:12px 14px}summary{cursor:pointer;font-weight:700;color:var(--acc);overflow-wrap:anywhere}details pre{margin-top:8px}
+details>b{display:block;margin-top:8px}.bad{color:var(--bad)}#sessions pre{margin:8px 0 0}
+[role=status]{font-size:14px;color:var(--acc);min-height:21px;margin-top:8px}[role=status]:empty{min-height:0;margin:0}
+#off{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;align-items:center;justify-content:center;padding:24px;overflow:auto}body.off{overflow:hidden}body.off #off{display:flex}body.off .dot{background:var(--bad)}
+.offc{max-width:440px;text-align:center}.offc h2{font-size:22px;margin:18px 0 6px}.offc ol{text-align:left;color:var(--soft);padding-left:22px;margin:18px 0}.offc li{margin:8px 0}
+.offc img{display:block;margin:0 auto 18px;border-radius:15px}.spin{width:44px;height:44px;margin:0 auto;border-radius:50%;border:4px solid var(--card2);border-top-color:var(--acc);animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:0 12px}
+.chart{display:flex;height:130px;margin:14px 0 4px}
+.chart button{flex:1;min-width:0;align-items:end;margin:0;padding:4px 2px;background:transparent;border-radius:8px}
+.chart button[aria-pressed=true]{background:var(--field);border-color:var(--acc)}
+.chart span{width:100%;max-width:22px;min-height:2px;background:var(--card2);border-radius:3px}
 .reading{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:14px;font-variant-numeric:tabular-nums}
-.reading span:first-of-type{color:#93C5FD}.reading span:last-of-type{color:#6EE7B7}
-#peers .set{flex-wrap:wrap;padding:12px 0;border-width:1px 0 0;border-radius:0;gap:8px}
-#peers .set>div{flex-basis:180px}#peers button{margin:0}
-#libraryRows summary,#libraryRows b{overflow-wrap:anywhere}
+.reading span:first-of-type{color:TV_COLOR}.reading span:last-of-type{color:RADIO_COLOR}
+#peers .hrow{flex-wrap:wrap;gap:8px}#peers .hrow>div{flex-basis:180px}
+@media(max-width:820px){body{background:var(--bg)}.app{display:block}aside{height:auto;z-index:5;background:var(--bg);background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.brand b{font-size:20px}.hint{margin:4px 0 8px}nav{flex-direction:row;align-items:center;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}nav span{padding:0 8px}
+nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;height:20px}main{padding:12px 16px 70px}h1{font-size:26px}}
 </style></head><body>
-<div class='app'><aside><div class='brand'><img src='/worldtv/icon.png' alt='' width='32' height='32'>WorldTV</div>
+<div class='app'><aside><div class='brand'><img class='logo' src='/worldtv/icon.png' alt=''><div><b>WorldTV</b><small id='tvName'></small><small id='tvModel'></small></div></div>
+<div class='hint'><i class='dot'></i>Connected</div>
 <nav id='nav'><a href='#channels'><i>➕</i>Add channels</a><a href='#library'><i>📁</i>Groups &amp; Recent</a><a href='#backup'><i>💾</i>Backup &amp; sync</a><a href='#diagnostics'><i>🩺</i>Diagnostics</a><a href='#stats'><i>📊</i>Stats</a><span>Settings</span></nav></aside><main>
 
 <section id='t_channels' hidden><h1>Add channels</h1><p class='desc'>Add your own TV channels and radio stations. They appear in My channels and My stations on the TV.</p>
 <div class='card'><fieldset class='seg' aria-label='What to add'><label><input type='radio' name='kind' value='tv' checked> TV channel</label><label><input type='radio' name='kind' value='radio'> Radio station</label></fieldset>
-<label class='field'>Link<input id='link' type='url' placeholder='https://…' autocomplete='off' autocapitalize='none' spellcheck='false'></label>
-<p>A stream link, or a link to an .m3u or .pls playlist to add many at once.</p>
-<label class='field'>Name (optional)<input id='name' type='text' maxlength='120' autocomplete='off'></label>
+<label class='lbl' for='link'>Link</label><input id='link' type='url' placeholder='https://…' autocomplete='off' autocapitalize='none' spellcheck='false'>
+<p style='margin-top:6px'>A stream link, or a link to an .m3u or .pls playlist to add many at once.</p>
+<label class='lbl' for='name'>Name (optional)</label><input id='name' type='text' maxlength='120' autocomplete='off'>
 <button id='add'>Add</button>
 <h3>Or from a playlist file</h3>
 <input id='list' type='file' accept='.m3u,.pls,.txt,audio/x-mpegurl,audio/x-scpls' aria-label='Playlist file'>
@@ -76,21 +81,23 @@ nav{flex-direction:row;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollb
 <div id='addMsg' role='status'></div></div>
 <div id='mine'></div></section>
 
-<section id='t_stats' hidden><button class='plain' style='float:right' id='refreshStats'>Refresh</button>
+<section id='t_stats' hidden><button class='plain' style='float:right;margin:4px 0 0' id='refreshStats'>Refresh</button>
 <h1>Stats</h1><p>Viewing and listening on this TV</p><div id='statsMsg' role='status'></div><div id='statsRows'></div></section>
-<section id='t_library' hidden><button class='plain' style='float:right' id='refreshLibrary'>Refresh</button>
+<section id='t_library' hidden><button class='plain' style='float:right;margin:4px 0 0' id='refreshLibrary'>Refresh</button>
 <h1>Groups &amp; Recent</h1><p>Saved channels and stations on this TV</p><div id='libraryMsg' role='status'></div><div id='libraryRows'></div></section>
 <section id='t_settings' hidden><h1 id='setTitle'></h1><div id='setRows'></div><div id='setMsg' role='status'></div></section>
 
 <section id='t_backup' hidden><h1>Backup &amp; sync</h1>
-<div class='card' id='syncBox'><h2>Sync with another TV</h2>
+<div class='grp'>Sync with another TV</div>
+<div class='card' id='syncBox'><h2>Other TVs on your home network</h2>
 <p>Open WorldTV on the other TV on your home network. Choose which setup to keep, then select Allow on the other TV.</p>
 <button id='findTvs'>Find TVs</button><button class='plain' id='cancelSync' hidden>Cancel</button>
 <div id='syncMsg' role='status'></div><div id='peers'></div></div>
-<h2>Backup</h2><p class='desc'>Settings, groups, your own channels and stations, Recent and stats.</p>
-<div class='card'><h2>Save</h2><p>Keep the file somewhere safe. It includes your own channels' links and what was watched.</p>
+<div class='grp'>Save</div>
+<div class='card'><h2>Download a backup</h2><p>Settings, groups, your own channels and stations, Recent and stats. Keep the file somewhere safe. It includes your own channels' links and what was watched.</p>
 <button id='save'>Download backup</button></div>
-<div class='card'><h2>Restore</h2><p>From a backup of this TV or another one. Replaces what's on this TV.</p>
+<div class='grp'>Restore</div>
+<div class='card'><h2>Restore a backup</h2><p>From a backup of this TV or another one. Replaces what's on this TV.</p>
 <input id='file' type='file' accept='.json,application/json' aria-label='Backup file'>
 <button id='restore' class='plain'>Upload and restore</button></div>
 <div id='backupMsg' role='status'></div></section>
@@ -111,7 +118,13 @@ nav{flex-direction:row;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollb
 <p id='offt'></p><button id='now'>Try now</button></div></div>
 <script>
 const $=id=>document.getElementById(id);
-const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
+// The TV writes its icons as emojis: each is drawn as the TV's own picture for it, in the text's colour.
+const ICONS=ICON_TABLE,EMOJI=new RegExp('('+Object.keys(ICONS).join('|')+')\\uFE0F?');
+const svg=(tag,set)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const k in set)e.setAttribute(k,set[k]);return e};
+const icon=emoji=>{const e=svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});e.append(svg('path',{d:ICONS[emoji]}));return e};
+const put=(e,text)=>e.replaceChildren(...String(text??'').split(EMOJI).map((part,i)=>i%2?icon(part):part));
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)put(e,text);if(cls)e.className=cls;return e};
+for(const i of document.querySelectorAll('nav i'))put(i,i.textContent);
 const REFUSED='The TV refused. Reload this page and try again.',LOST='No answer from the TV.',FAILED='That did not work.';
 async function get(path,msg,options){
  try{const r=await fetch('/worldtv'+path,Object.assign({cache:'no-store'},options,{headers:Object.assign({'X-WorldTV-Page':'1'},options&&options.headers)}));
@@ -123,12 +136,16 @@ async function ask(path,msg,body){
  try{return await r.json()}catch(e){$(msg).textContent=LOST;return null}}
 
 // Sections: this page's own, then the app's Settings in the app's order.
-let settings=[],shownJson='',revision='',tab='';
+let settings=[],tab='';
+// Each part's revision on the TV, as last fetched, and what is drawn of it: a part is fetched only when its
+// revision moves, and drawn again only when it differs.
+const revision={settings:'',channels:''},drawn={};
+function differs(part,data){const j=JSON.stringify(data);if(drawn[part]===j)return false;drawn[part]=j;return true}
 function show(){
  const h=decodeURIComponent(location.hash.slice(1));const n=h.startsWith('settings-')?+h.slice(9):-1;
  const t=n>=0?'settings':['backup','diagnostics','stats','library'].includes(h)?h:'channels';
  for(const x of ['channels','settings','backup','diagnostics','stats','library'])$('t_'+x).hidden=x!==t;
- for(const a of $('nav').querySelectorAll('a')){const on=a.hash==='#'+(n>=0?'settings-'+n:t);a.classList.toggle('on',on);if(on){a.setAttribute('aria-current','page');if(h!==tab)a.scrollIntoView({block:'nearest',inline:'center'})}else a.removeAttribute('aria-current')}
+ for(const a of $('nav').querySelectorAll('a')){const on=a.hash==='#'+(n>=0?'settings-'+n:t),was=a.classList.contains('on');a.classList.toggle('on',on);if(on){a.setAttribute('aria-current','page');if(!was)a.scrollIntoView({block:'nearest',inline:'center'})}else a.removeAttribute('aria-current')}
  if(h!==tab){window.scrollTo(0,0);$('setMsg').textContent='';if(t==='diagnostics')load();if(t==='stats'||t==='library')snapshot(t)}
  tab=h;if(n>=0)drawSettings(n)}
 window.addEventListener('hashchange',show);
@@ -139,7 +156,7 @@ function duration(ms){
 function card(title,rows){
  const box=el('div',undefined,'card');box.append(el('h2',title));
  for(const [label,value] of rows){
-  const row=el('div',undefined,'metric');row.append(el('span',label),el('b',value));box.append(row)}
+  const row=el('div',undefined,'hrow');row.append(el('span',label),el('b',value));box.append(row)}
  return box}
 function chart(title,series,monthly){
  const box=card(title,[]),bars=el('div',undefined,'chart'),reading=el('div',undefined,'reading');
@@ -154,7 +171,7 @@ function chart(title,series,monthly){
   button.type='button';button.setAttribute('aria-label',day+' · '+tv+' · '+radio);
   button.setAttribute('aria-pressed','false');button.tabIndex=-1;
   bar.style.height=100*(a+b)/peak+'%';
-  if(a+b)bar.style.background='linear-gradient(to top,#3B82F6 '+100*a/(a+b)+'%,#34D399 0)';
+  if(a+b)bar.style.background='linear-gradient(to top,TV_COLOR '+100*a/(a+b)+'%,RADIO_COLOR 0)';
   function select(){
    if(selected===button)return;
    if(selected){selected.setAttribute('aria-pressed','false');selected.tabIndex=-1}
@@ -183,7 +200,7 @@ function renderStats(box,d){
   const names=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null;
   const rows=times(d.countries).map(([c,t],i)=>['#'+(i+1)+' · '+(names&&/^[A-Z]{2}$/.test(c)?names.of(c):c),t]);
   box.append(card('Countries explored · '+rows.length,rows))}
- box.append(el('h2',d.year+' in WorldTV','head'),chart('Month by month',d.months,true));
+ box.append(el('h2',d.year+' in WorldTV','grp'),chart('Month by month',d.months,true));
  const recap=[['Active days',d.active],['Longest streak',d.yearBest+' days']];
  if(d.busiest)recap.push(['Busiest day · '+d.busiest,duration(d.peak)]);
  box.append(card('Year highlights',recap));pair(mode('TV',d.tv,true),mode('Radio',d.radio,true))}
@@ -207,37 +224,52 @@ $('refreshLibrary').onclick=()=>snapshot('library');
 
 async function loadSettings(){
  const d=await ask('/settings.json','setMsg');if(!d)return;
- const j=JSON.stringify(d.sections);if(j===shownJson)return;shownJson=j;settings=d.sections;
- const nav=$('nav');nav.querySelectorAll('.s').forEach(a=>a.remove());
- settings.forEach((s,i)=>{const a=el('a',undefined,'s');a.href='#settings-'+i;a.append(el('i',s.icon),s.title);nav.appendChild(a)});
+ revision.settings=String(d.rev);showTv(d.tv);
+ if(!differs('settings',d.sections))return;settings=d.sections;
+ // The TV's language, for its letters, capitals and reading aloud; the rest of the page is English.
+ $('t_settings').lang=d.lang;
+ const nav=$('nav'),from=document.activeElement,at=from&&from.classList.contains('s')&&nav.contains(from)&&from.hash;
+ nav.querySelectorAll('.s').forEach(a=>a.remove());
+ settings.forEach((s,i)=>{const a=el('a',undefined,'s');a.href='#settings-'+i;a.lang=d.lang;a.append(el('i',s.icon),s.title);nav.appendChild(a);if(a.hash===at)a.focus({preventScroll:true})});
  show()}
+// The TV this page belongs to, beside the name, as on Rewind's website.
+function showTv(tv){
+ if(!tv)return;
+ put($('tvName'),'📺 '+tv.name);
+ $('tvModel').textContent=tv.model+(tv.ip?' · '+tv.ip:'');
+ document.title='WorldTV · '+tv.name}
 function drawSettings(n){
  const s=settings[n],box=$('setRows');if(!s)return;
  const at=document.activeElement&&document.activeElement.dataset.id;
  $('setTitle').textContent=s.title;box.textContent='';
+ let card=null;
  s.rows.forEach((r,i)=>{
-  if(r.type==='heading'){box.appendChild(el('div',r.title,'head'));return}
-  if(r.type==='notes'){const c=el('div',undefined,'card notes');for(const n of r.notes)c.append(el('h2',n[0]),el('p',n[1]));box.appendChild(c);return}
-  const row=el('div',undefined,'set'),text=el('div'),b=el('b',r.title);b.id='r'+i;text.append(b,el('p',r.desc));row.appendChild(text);
-  let c=null;
+  if(r.type==='heading'){box.appendChild(el('div',r.title,'grp'));card=null;return}
+  if(r.type==='notes'){card=null;const c=el('div',undefined,'card');for(const n of r.notes){const d=el('div',undefined,'item');d.append(el('h2',n[0]),el('p',n[1]));c.append(d)}box.appendChild(c);return}
+  // The rows under a heading share a card.
+  if(!card)card=box.appendChild(el('div',undefined,'card'));
+  const about=el('p',r.desc),id='r'+i;let row,c=null;
   if(r.type==='choice'){
-   const onOff=r.options.length===2&&r.options.every(o=>o[0]==='on'||o[0]==='off');
-   if(onOff){c=el('input');c.type='checkbox';c.setAttribute('role','switch');c.checked=r.now==='on'}
-   else{c=el('select');for(const o of r.options){const e=el('option',o[1]);e.value=o[0];c.appendChild(e)}c.value=r.now;
-    if(r.value&&!r.options.some(o=>o[1]===r.value)&&!c.selectedOptions[0].textContent.includes(r.value))text.appendChild(el('p',r.value))}
-   c.setAttribute('aria-labelledby','r'+i);
-   c.onchange=()=>change('/settings/set',{id:r.id,value:onOff?(c.checked?'on':'off'):c.value})
-  }else if(r.type==='action'){
-   c=el('button',r.value||(r.onTv?'Open on the TV':r.title),'plain');c.setAttribute('aria-describedby','r'+i);
-   if(!r.available)c=null;
-   else if(r.id==='Sync with another TV'){
-    c.textContent='Find TVs';c.onclick=()=>{location.hash='backup';findTvs()}}
-   else c.onclick=()=>{if(r.confirm&&!confirm(r.title+'?'))return;change('/settings/run',{id:r.id},r.onTv?'Carry on on the TV.':'')}
-  }
-  if(c){c.dataset.id=r.id;row.appendChild(c)}box.appendChild(row);if(c&&at===r.id)c.focus({preventScroll:true})})}
+   const set=value=>change('/settings/set',{id:r.id,value});
+   if(r.options.length===2&&r.options.every(o=>o[0]==='on'||o[0]==='off')){
+    row=el('label',undefined,'item');c=el('input');c.type='checkbox';c.checked=r.now==='on';c.onchange=()=>set(c.checked?'on':'off');
+    const text=el('div',r.title);text.append(about);row.append(c,text)
+   }else{
+    row=el('div',undefined,'item');c=el('select');c.id=id;for(const o of r.options){const e=el('option',o[1]);e.value=o[0];c.appendChild(e)}c.value=r.now;c.onchange=()=>set(c.value);
+    const name=el('label',r.title,'lbl');name.htmlFor=id;row.append(name,about);
+    if(r.value&&!r.options.some(o=>o[1]===r.value)&&!c.selectedOptions[0].textContent.includes(r.value))row.append(el('p',r.value));
+    row.append(c)}
+  }else{
+   row=el('div',undefined,'item');const name=el('b',r.title);name.id=id;row.append(name,about);
+   if(r.type==='action'&&r.available){
+    c=el('button',r.value||(r.onTv?'Open on the TV':r.title),'plain');c.setAttribute('aria-describedby',id);
+    if(r.id==='Sync with another TV'){c.textContent='Find TVs';c.onclick=()=>{location.hash='backup';findTvs()}}
+    else c.onclick=()=>{if(r.confirm&&!confirm(r.title+'?'))return;change('/settings/run',{id:r.id},r.onTv?'Carry on on the TV.':'')};
+    row.append(c)}}
+  if(c)c.dataset.id=r.id;card.appendChild(row);if(c&&at===r.id)c.focus({preventScroll:true})})}
 async function change(path,body,done){
  $('setMsg').textContent='';const d=await ask(path,'setMsg',body);
- if(d)$('setMsg').textContent=d.ok?done||'':FAILED;shownJson='';await loadSettings();next=Date.now()+1500}
+ if(d)$('setMsg').textContent=d.ok?done||'':FAILED;drawn.settings='';await loadSettings();next=Date.now()+1500}
 
 function syncBusy(busy){
  $('findTvs').disabled=busy;
@@ -251,7 +283,7 @@ async function findTvs(){
   $('findTvs').textContent='Scan again';
   $('syncMsg').textContent=d.peers.length?'This TV · '+d.name:'No other TVs found. Open WorldTV on both TVs and scan again.';
   for(const peer of d.peers){
-   const row=el('div',undefined,'set'),info=el('div');
+   const row=el('div',undefined,'hrow'),info=el('div');
    info.append(el('b',peer.name),el('p',[peer.model!==peer.name?peer.model:'',peer.address,peer.groups+' groups'].filter(Boolean).join(' · ')));
    row.append(info);
    for(const direction of ['copy','send']){
@@ -279,12 +311,14 @@ $('cancelSync').onclick=async()=>{
  await ask('/sync/cancel','syncMsg',{})};
 
 async function loadMine(){
- const d=await ask('/channels.json','addMsg');if(!d)return;const box=$('mine');box.textContent='';
+ const d=await ask('/channels.json','addMsg');if(!d)return;revision.channels=String(d.rev);
+ if(!differs('channels',[d.tv,d.radio]))return;const box=$('mine');box.textContent='';
  for(const [list,title] of [[d.tv,'My channels'],[d.radio,'My stations']]){if(!list.length)continue;
-  box.appendChild(el('div',title+' · '+list.length,'head'));
-  for(const c of list){const row=el('div',undefined,'set'),text=el('div'),b=el('button','Remove','plain');text.append(el('b',c.name),el('p',c.about));b.setAttribute('aria-label','Remove '+c.name);
+  box.appendChild(el('div',title+' · '+list.length,'grp'));
+  const all=box.appendChild(el('div',undefined,'card'));
+  for(const c of list){const row=el('div',undefined,'hrow'),text=el('div'),b=el('button','Remove','plain');text.append(el('b',c.name),el('p',c.about));b.setAttribute('aria-label','Remove '+c.name);
    b.onclick=async()=>{if(!confirm('Remove '+c.name+' from the TV?'))return;const r=await ask('/channels/remove','addMsg',{key:c.key});if(r){$('addMsg').textContent=r.ok?'Removed '+c.name+'.':FAILED;loadMine()}};
-   row.append(text,b);box.appendChild(row)}}}
+   row.append(text,b);all.appendChild(row)}}}
 const WHY={link:'Enter a link that starts with http:// or https://',read:"The TV couldn't read that link.",file:'No channels were found in that file.'};
 async function add(body,button){
  const m=$('addMsg');body.radio=document.querySelector('[name=kind]:checked').value==='radio';body.name=$('name').value;
@@ -328,13 +362,26 @@ $('clear').onclick=async()=>{if(!confirm('Delete the crash reports and the log f
 
 let offline=false,next=0,polling=false;
 async function poll(){if(polling)return;polling=true;const stop=new AbortController(),t=setTimeout(()=>stop.abort(),4000);
- try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(!r.ok)throw 0;const v=await r.text();if(offline){location.reload();return}
-  // Something changed on the TV. An open list here isn't redrawn under the finger.
-  if(v!==revision&&document.activeElement.tagName!=='SELECT'){revision=v;loadSettings();loadMine()}}
+ try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(!r.ok)throw 0;const [s,c]=(await r.text()).split(' ');if(offline){location.reload();return}
+  // Something changed on the TV: only that part is fetched. An open list here isn't redrawn under the finger.
+  if(s!==revision.settings&&document.activeElement.tagName!=='SELECT'){revision.settings=s;loadSettings()}
+  if(c!==revision.channels){revision.channels=c;loadMine()}}
  catch(e){offline=true;document.body.classList.add('off')}finally{clearTimeout(t);polling=false;next=Date.now()+5000}}
-setInterval(()=>{if(document.hidden)return;const left=Math.max(0,Math.ceil((next-Date.now())/1000));$('offt').textContent=polling||!left?'Trying to connect…':'Trying again in '+left+' s';if(!left)poll()},500);
+setInterval(()=>{if(document.hidden)return;const left=Math.max(0,Math.ceil((next-Date.now())/1000));
+ if(offline){const t=polling||!left?'Trying to connect…':'Trying again in '+left+' s';if($('offt').textContent!==t)$('offt').textContent=t}
+ if(!left)poll()},500);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});$('now').onclick=poll;
 show();poll();
 </script></body></html>
-""".replace("MAX_BYTES", String.valueOf(BackupServer.MAX_BODY_BYTES));
+""").replace("MAX_BYTES", String.valueOf(BackupServer.MAX_BODY_BYTES))
+            // Its own menu's, the TV's name's, Settings' sections' and, in what it says about channels, 📁 and 🔒.
+            .replace("ICON_TABLE", Icons.script("➕📁💾🩺📊📺🌐🚀🔎🎬ℹ🔒"));
+
+    /**
+     * TV and radio in the charts are coloured as in the app's Stats. The rest of the page's look (colours, sizes,
+     * layout) is that of Rewind's website (owner, 2026-12-17), its colours named once, in :root.
+     */
+    private static String colours(String page) {
+        return page.replace("TV_COLOR", Palette.css(Palette.ACCENT)).replace("RADIO_COLOR", Palette.css(Palette.RADIO));
+    }
 }

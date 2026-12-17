@@ -25,7 +25,7 @@ final class SettingsModel {
         private Supplier<Boolean> available = () -> true;
         private Supplier<Boolean> onTv = () -> false;
         private boolean confirm, appOnly;
-        private List<String[]> notes; // {title, text}
+        private Supplier<String[]> notes; // title, text, title, text…: read as they are now
 
         private Row(String id, String title, Supplier<String> desc, boolean heading) {
             this.id = id;
@@ -64,7 +64,8 @@ final class SettingsModel {
         private JSONObject json() throws JSONException {
             if (notes != null) {
                 JSONArray a = new JSONArray();
-                for (String[] n : notes) a.put(new JSONArray().put(n[0]).put(n[1]));
+                String[] n = notes.get();
+                for (int i = 0; i + 1 < n.length; i += 2) a.put(new JSONArray().put(n[i]).put(n[i + 1]));
                 return new JSONObject().put("type", "notes").put("notes", a);
             }
             JSONObject o = new JSONObject().put("title", title);
@@ -105,8 +106,8 @@ final class SettingsModel {
         add(new Row("", title, () -> "", true));
     }
 
-    /** Something to read: titles with their text. */
-    void notes(List<String[]> notes) {
+    /** Something to read: titles with their text, as they are whenever asked (some can change: This TV's address). */
+    void notes(Supplier<String[]> notes) {
         add(new Row("", "", () -> "", true)).notes = notes;
     }
 

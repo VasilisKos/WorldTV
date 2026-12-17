@@ -24,7 +24,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams.
 <td width="50%" valign="top"><img src="docs/screenshots/radio.jpg" alt="Radio Search &amp; browse with France and Jazz chosen in the filters" width="100%"><br><b>Radio:</b> browse by country, genre or language</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The left menu, with Search &amp; browse focused" width="100%"><br><b>Menu:</b> the TV / Radio switch has its own row</td>
+<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The left menu open over the list of channels, with Search &amp; browse focused" width="100%"><br><b>Menu:</b> the TV / Radio switch has its own row</td>
 <td width="50%" valign="top"><img src="docs/screenshots/streams.jpg" alt="Choosing which of a channel&#x27;s streams to watch, each with its name and quality" width="100%"><br><b>Several streams?</b> Choose the one you want</td>
 </tr>
 <tr>
@@ -37,7 +37,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams.
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.jpg" alt="Settings, with its sections on the left and Playback open" width="100%"><br><b>Settings,</b> grouped into sections</td>
-<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br><b>13 menu languages</b>, with translated country names</td>
+<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br><b>14 menu languages</b>, with translated country names</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/captions.jpg" alt="Closed captions in full screen" width="100%"><br><b>Closed captions</b> in full screen</td>
@@ -60,40 +60,43 @@ WorldTV hosts no video or audio; it only plays publicly listed streams.
 ## Features
 
 ### Watching and listening
-- **Live TV:** thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv).
-- **Radio:** tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info), with song info.
-- **Live preview** beside the list.
-- **Channel surfing** that skips broken channels.
-- **Multi-view:** up to 4 channels at once.
-- **Several streams per channel:** pick one, switch any time.
-- **Automatic recovery:** stuck streams reload or move to the channel's next stream, and broken ones can be hidden.
-- **Captions, quality and audio track** you can change while watching.
-- **Even volume** across channels and stations.
-- **Sleep timer.**
-- **Stream health:** resolution, bitrate and buffer on screen.
-- **Opens where you left off.**
+- **Live TV:** thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv), from news and sports to movies, music and local stations.
+- **Radio:** tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info). A Now Playing page shows the station's logo, the song and a clock.
+- **Live preview:** watch or listen beside the list while you look for something else.
+- **Channel surfing:** go up and down the list in full screen. Broken channels are skipped.
+- **Multi-view:** up to 4 channels at once, in the layout you like, or a whole group with one press.
+- **Several streams per channel:** choose by name and quality, and switch any time.
+- **Automatic recovery:** a stuck stream reloads or moves to the channel's next one. Streams that fail can be hidden from the lists.
+- **Captions, quality and audio track:** change them while watching, and set how captions look.
+- **Even volume:** evens out loud and quiet channels and stations.
+- **Sleep timer:** stops playback after the time you set.
+- **Stream health:** resolution, bitrate and buffer, in the corner you choose.
+- **Opens where you left off,** or always in TV or Radio.
 
 ### Finding things
-- **🔍 Search & browse** by name, country, category and language, with counts for each.
-- **📅 Guide:** what's on now and next.
-- **🌍 Globe:** explore channels country by country.
+- **🔍 Search & browse** by name, country, category and language, with the number of channels for each choice. Your filters are remembered.
+- **📅 Guide:** what's on now, how far along it is and what's next, up to three days ahead, with descriptions.
+- **🌍 Globe:** spin a 3D globe and explore channels and stations country by country, with the same filters.
 - **🔥 Popular worldwide:** the most listened-to radio stations.
-- **📁 Groups:** your own lists of channels and stations.
-- **🕘 Recent** and **🎲 Random.**
-- **➕ My channels / My stations:** add stream links and `.m3u` or `.pls` playlists.
-- **Sorting:** A–Z or most played.
+- **📁 Groups:** your own lists, such as news, kids or jazz, down to the exact stream you want.
+- **🕘 Recent:** the channels and stations you played last.
+- **🎲 Random:** a surprise from the filters you've chosen.
+- **➕ My channels / My stations:** add stream links, or whole `.m3u` and `.pls` playlists.
 
 ### Made for a remote
-- **Key hints** on screen.
-- **Jump by letter** through long lists.
-- **More room for the list:** the menu folds away while you browse.
+- **Key hints** on screen, so you always know what each button does.
+- **Jump by letter** through long lists, which are sorted A–Z.
+- **More room for the list:** the menu folds to a slim row of icons while you browse.
+- **Easy on the eyes:** clear white icons, and logos on a background that keeps them readable.
+- **Light and fast:** an app of about 1 MB that runs well on small streaming sticks.
 
 ### Stats, languages and more
-- **📊 Stats:** totals, a 14-day chart, streaks, top channels, countries explored and a yearly recap, kept on the TV.
-- **13 languages:** English, Español, Français, Deutsch, Português, Italiano, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
-- **Companion website:** stats, groups, settings, your own channels and backups from a phone or computer on your home network (address in **Settings → About & updates**).
-- **Sync with another TV** on your home network.
+- **📊 Stats:** time watched and listened, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap, all kept on the TV.
+- **14 languages:** English, Español, Français, Deutsch, Português, Italiano, Ελληνικά, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
+- **Companion website:** change settings, add channels, see stats and groups, and save or restore backups from a phone or computer on your home network. Scan the QR code in **Settings → About & updates** to open it.
+- **Sync with another TV:** copy your settings, groups and channels between TVs on your home network.
 - **Updates** from inside the app, keeping your settings and lists.
+- **Private:** no accounts, ads or tracking.
 
 ## Install
 
@@ -159,9 +162,9 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 ## Notes
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
-- **Privacy** — no accounts, ads or tracking. Settings, groups, your channels, Recent, stats and diagnostics stay on the TV unless you back up, sync or download them. Channel lists come from iptv-org and radio-browser.info, which also receives radio searches; streams and logos from their own servers; program guides from GitHub (i.mjh.nz) and epg.kanya.io; updates from GitHub. Like any website, they can see your internet address. While WorldTV is open, any device on your home network can use the companion website: see stats and Recent, change settings, add channels and download backups. Other TVs with WorldTV at home can see this TV's name, model and number of groups, and get or replace its setup only after you choose Allow on this TV.
+- **Privacy** — no accounts, ads or tracking. Settings, groups, your channels, Recent, stats and diagnostics stay on the TV unless you back up, sync or download them. Channel lists come from iptv-org and radio-browser.info, which also receives radio searches; streams and logos from their own servers; program guides from GitHub (i.mjh.nz) and epg.kanya.io; updates from GitHub. Like any website, they can see your internet address. While WorldTV is open, any device on your home network can use the companion website: see this TV's name, model, Android version and address, see stats and Recent, change settings, add channels and download backups. Other TVs with WorldTV at home can see this TV's name, model and number of groups, and get or replace its setup only after you choose Allow on this TV.
 - **Country names** in English follow the data sources (for example Turkiye). Search also accepts other familiar names ("turkey", "czechia", "holland").
-- **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java) and [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java); corrections are welcome.
+- **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java), [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java) and [`I18nGreek.java`](app/src/main/java/app/worldtv/I18nGreek.java); corrections are welcome.
 - **Lists** are cached and downloaded again once a week by default (**Settings → Sync & data → Refresh lists**). **Refresh lists now**, in the same place, fetches them straight away. So does **Refresh channel list** or **Refresh stations** at the bottom of the menu, for the mode you're in.
 
 ## Credits
@@ -169,7 +172,7 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 - TV channels: [iptv-org/iptv](https://github.com/iptv-org/iptv) and the [iptv-org API](https://github.com/iptv-org/api)
 - Radio stations: [radio-browser.info](https://www.radio-browser.info)
 - Program guide: [i.mjh.nz](https://github.com/matthuisman/i.mjh.nz) and epg.kanya.io, found through the iptv-org API
-- Country borders: [Natural Earth](https://www.naturalearthdata.com) 1:50m admin-0 countries (public domain), simplified for the globe
+- Country borders: [Natural Earth](https://www.naturalearthdata.com) country shapes (public domain), simplified for the globe
 - Country names in other languages: Android's built-in locale data (CLDR)
 - Playback: [AndroidX Media3 / ExoPlayer](https://developer.android.com/media/media3)
 

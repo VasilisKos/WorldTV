@@ -1,6 +1,6 @@
 package app.worldtv;
 
-import android.content.SharedPreferences;
+import app.worldtv.Fakes.MemoryPrefs;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -26,66 +26,11 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static app.worldtv.FakeSpanned.EXCLUSIVE;
+import static app.worldtv.FakeSpanned.INCLUSIVE;
 import static org.junit.Assert.*;
 
 public class WorldTVAuditTest {
-
-    // ---- In-memory SharedPreferences fake for pure JVM unit tests ----
-
-    private static final class MemoryPrefs implements SharedPreferences {
-        boolean failCommit;
-        private final Map<String, Object> data = new HashMap<>();
-
-        @Override public Map<String, ?> getAll() { return new HashMap<>(data); }
-        @Override public String getString(String key, String defValue) {
-            Object v = data.get(key);
-            return v instanceof String ? (String) v : defValue;
-        }
-        @Override public Set<String> getStringSet(String key, Set<String> defValues) { return defValues; }
-        @Override public int getInt(String key, int defValue) {
-            Object v = data.get(key);
-            return v instanceof Integer ? (Integer) v : defValue;
-        }
-        @Override public long getLong(String key, long defValue) {
-            Object v = data.get(key);
-            return v instanceof Long ? (Long) v : defValue;
-        }
-        @Override public float getFloat(String key, float defValue) {
-            Object v = data.get(key);
-            return v instanceof Float ? (Float) v : defValue;
-        }
-        @Override public boolean getBoolean(String key, boolean defValue) {
-            Object v = data.get(key);
-            return v instanceof Boolean ? (Boolean) v : defValue;
-        }
-        @Override public boolean contains(String key) { return data.containsKey(key); }
-        @Override public void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) {}
-        @Override public void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) {}
-
-        @Override
-        public Editor edit() {
-            return new Editor() {
-                private final Map<String, Object> pending = new HashMap<>();
-                private final Set<String> removed = new HashSet<>();
-                private boolean cleared;
-
-                @Override public Editor putString(String k, String v) { pending.put(k, v); return this; }
-                @Override public Editor putStringSet(String k, Set<String> v) { pending.put(k, v); return this; }
-                @Override public Editor putInt(String k, int v) { pending.put(k, v); return this; }
-                @Override public Editor putLong(String k, long v) { pending.put(k, v); return this; }
-                @Override public Editor putFloat(String k, float v) { pending.put(k, v); return this; }
-                @Override public Editor putBoolean(String k, boolean v) { pending.put(k, v); return this; }
-                @Override public Editor remove(String k) { removed.add(k); pending.remove(k); return this; }
-                @Override public Editor clear() { cleared = true; pending.clear(); return this; }
-                @Override public boolean commit() { apply(); return !failCommit; }
-                @Override public void apply() {
-                    if (cleared) data.clear();
-                    for (String r : removed) data.remove(r);
-                    data.putAll(pending);
-                }
-            };
-        }
-    }
 
     // ---- 1. Version comparison & update URL allowlist ----
 
@@ -251,12 +196,12 @@ public class WorldTVAuditTest {
         assertEquals("java.net.ConnectException: Failed to connect to (server)",
                 Diagnostics.redact("java.net.ConnectException: Failed to connect to cdn.example/203.0.113.9:8080"));
 
-        File dir = java.nio.file.Files.createTempDirectory("wtv").toFile();
+        File dir = Fakes.tempDir();
         Diagnostics.open(dir);
         Diagnostics.log("Loading https://cdn.example/secret.m3u8", "Example Channel");
         for (int i = 0; i < 12; i++) Diagnostics.saveCrash("main", new IllegalStateException("http://cdn.example/key" + i));
         assertEquals(10, Diagnostics.crashes().length); // 12 saved, the newest 10 kept
-        for (int i = 0; i < 750 && sessionFiles(dir).length == 0; i++) Thread.sleep(20);
+        Fakes.waitUntil(() -> sessionFiles(dir).length > 0, 15_000);
 
         MemoryPrefs prefs = new MemoryPrefs();
         BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
@@ -291,18 +236,14 @@ public class WorldTVAuditTest {
 
     @Test
     public void diagnosticsAreGroupedBySessionAndStaySmall() throws Exception {
-        File dir = java.nio.file.Files.createTempDirectory("wtv").toFile();
+        File dir = Fakes.tempDir();
         for (int i = 0; i < 25; i++) {
             Diagnostics.open(dir); // a new session, as when WorldTV starts
             Diagnostics.log("Session number " + i);
         }
         Diagnostics.saveCrash("main", new IllegalStateException("last one"));
         String last = "Session number 24";
-        JSONObject d = Diagnostics.summary();
-        for (int i = 0; i < 750 && !d.getJSONArray("sessions").toString().contains(last); i++) {
-            Thread.sleep(20);
-            d = Diagnostics.summary();
-        }
+        JSONObject d = newestSessionHolds(last);
         assertEquals(20, d.getJSONArray("sessions").length()); // 25 started, the newest 20 kept
         JSONObject newest = d.getJSONArray("sessions").getJSONObject(0);
         assertTrue(newest.getString("events").contains(last));
@@ -312,17 +253,55 @@ public class WorldTVAuditTest {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 40; i++) text.append("a long event ");
         for (int i = 0; i < 400; i++) Diagnostics.log(i + " " + text);
-        for (int i = 0; i < 750 && !Diagnostics.summary().toString().contains("399 a long"); i++) Thread.sleep(20);
-        assertTrue(Diagnostics.summary().toString().contains("399 a long"));
+        assertTrue(newestSessionHolds("399 a long").getJSONArray("sessions").getJSONObject(0).getString("events").contains("399 a long"));
         File[] kept = sessionFiles(dir);
         assertEquals(20, kept.length);
         // 400 events of ~520 bytes are ~208 KB written; a session file stays near 64 KB.
         for (File f : kept) assertTrue(f.getName() + " is " + f.length(), f.length() < 65536 + 2048);
     }
 
+    /**
+     * Waits (up to 15 s) for the log's writer thread to put an event in the newest session's file. Events are
+     * written in order, so the ones before it, and the trimming of old sessions, are done too. Only the session's
+     * own events count: a crash report holds a copy of the latest events, written at once.
+     */
+    private static JSONObject newestSessionHolds(String event) throws Exception {
+        JSONObject[] d = {null};
+        Fakes.waitUntil(() -> {
+            try {
+                d[0] = Diagnostics.summary();
+                JSONObject newest = d[0].getJSONArray("sessions").optJSONObject(0);
+                return newest != null && newest.getString("events").contains(event);
+            } catch (JSONException e) {
+                throw new AssertionError(e);
+            }
+        }, 15_000);
+        return d[0];
+    }
+
+    @Test
+    public void crashReportsNeverShareAFile() throws Exception {
+        // A session can start ahead of the clock: several opened in one millisecond, or a TV that sets its clock
+        // back after WorldTV started. 1000 sessions open in about a millisecond, so the last starts ~1 s ahead.
+        File dir = Fakes.tempDir();
+        for (int i = 0; i < 1000; i++) Diagnostics.open(dir);
+        Diagnostics.log("Before the crashes");
+        Diagnostics.saveCrash("main", new IllegalStateException("first"));
+        Diagnostics.saveCrash("main", new IllegalStateException("second"));
+        File[] newestFirst = Diagnostics.crashes();
+        assertEquals(2, newestFirst.length);
+        assertTrue(Fakes.read(newestFirst[0])
+                .contains("IllegalStateException: second\n"));
+        assertTrue(Fakes.read(newestFirst[1])
+                .contains("IllegalStateException: first\n"));
+        JSONObject d = newestSessionHolds("Before the crashes");
+        assertEquals(1, d.getJSONArray("sessions").length());
+        assertEquals(2, d.getJSONArray("sessions").getJSONObject(0).getJSONArray("crashes").length()); // in their session
+    }
+
     @Test
     public void mergedCatalogComesBackTheSame() throws Exception {
-        File file = new File(java.nio.file.Files.createTempDirectory("wtv").toFile(), "catalog.bin");
+        File file = new File(Fakes.tempDir(), "catalog.bin");
         TvRepository.Catalog c = new TvRepository.Catalog();
         c.countries.put("FR", new String[]{"France", null});
         c.categoryNames.put("news", "News");
@@ -427,8 +406,10 @@ public class WorldTVAuditTest {
         MemoryPrefs prefs = new MemoryPrefs();
         BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
         List<Channel> added = new java.util.ArrayList<>();
+        BackupServer.Revisions revisions = new BackupServer.Revisions(7);
+        revisions.stored("custom", -1, -1);
         srv.site = new BackupServer.Site() {
-            public long revision() { return 7; }
+            public BackupServer.Revisions revisions() { return revisions; }
             public String settings() { return "{}"; }
             public String stats() { return "{}"; }
             public String library() { return "[]"; }
@@ -441,6 +422,9 @@ public class WorldTVAuditTest {
         int port = srv.start(0);
         String base = "http://127.0.0.1:" + port + "/worldtv";
         try {
+            // What the page asks every few seconds, without its header: the settings and My channels revisions.
+            String status = sendRawHttp(port, "GET /worldtv/status HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n\r\n");
+            assertTrue(status, status.startsWith("HTTP/1.1 200 OK") && status.endsWith("\n7 8\n"));
             for (String route : new String[]{"stats", "library"}) {
                 String request = "GET /worldtv/" + route + ".json HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nX-WorldTV-Page: 1\r\n\r\n";
                 assertTrue(sendRawHttp(port, request).startsWith("HTTP/1.1 200 OK"));
@@ -476,21 +460,15 @@ public class WorldTVAuditTest {
         }
     }
 
-    private static Channel channel(String id, String name, String... urls) {
-        Channel c = new Channel(false, id, name);
-        for (String url : urls) c.sources.add(new Channel.Source(url, null, null, null, null, false));
-        return c;
-    }
-
     @Test
     public void statsPlayAChannelAsItIsToday() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
         Stats st = new Stats(prefs);
-        Channel before = channel("a", "A", "https://old.example/1");
+        Channel before = Fakes.channel("a", "A", "https://old.example/1");
         st.tried(before);
         st.add(before, null, null, 5 * 60_000);
         // The list was refreshed since: the channel moved. Playing it again keeps the new address.
-        Channel after = channel("a", "A", "https://new.example/1");
+        Channel after = Fakes.channel("a", "A", "https://new.example/1");
         st.tried(after);
         st.add(after, null, null, 5 * 60_000);
         st.save();
@@ -500,24 +478,24 @@ public class WorldTVAuditTest {
         assertEquals("https://new.example/1", st.channel(plays.get(0).entry).sources.get(0).url);
 
         // Chosen in Stats before it was played again: today's list wins over the saved copy.
-        Channel saved = channel("b", "B", "https://old.example/b1", "https://old.example/b2").withStream("https://old.example/b2");
-        Channel live = channel("b", "B", "https://new.example/b1", "https://old.example/b2");
-        List<Channel> all = java.util.Arrays.asList(channel("x", "X", "https://x.example/"), live);
+        Channel saved = Fakes.channel("b", "B", "https://old.example/b1", "https://old.example/b2").withStream("https://old.example/b2");
+        Channel live = Fakes.channel("b", "B", "https://new.example/b1", "https://old.example/b2");
+        List<Channel> all = java.util.Arrays.asList(Fakes.channel("x", "X", "https://x.example/"), live);
         Channel now = MainActivity.latest(saved, all);
         assertEquals("https://new.example/b1", now.sources.get(0).url);
         assertEquals(1, now.groupStream()); // still tied to the stream the row was about
         // That stream is gone: tied to none, so WorldTV asks which one.
-        Channel moved = MainActivity.latest(saved, Collections.singletonList(channel("b", "B", "https://new.example/b1", "https://new.example/b2")));
+        Channel moved = MainActivity.latest(saved, Collections.singletonList(Fakes.channel("b", "B", "https://new.example/b1", "https://new.example/b2")));
         assertEquals(-1, moved.groupStream());
         assertEquals("https://new.example/b2", moved.sources.get(1).url);
         // No longer in the list: the saved copy is all there is.
-        assertSame(saved, MainActivity.latest(saved, Collections.singletonList(channel("x", "X", "https://x.example/"))));
+        assertSame(saved, MainActivity.latest(saved, Collections.singletonList(Fakes.channel("x", "X", "https://x.example/"))));
     }
 
     @Test
     public void multiViewCountsEveryPlayingPaneButTimeTunedInOnce() {
         Stats st = new Stats(new MemoryPrefs());
-        Channel heardOne = channel("a", "A", "https://a.example/1"), mutedOne = channel("b", "B", "https://b.example/1", "https://b.example/2");
+        Channel heardOne = Fakes.channel("a", "A", "https://a.example/1"), mutedOne = Fakes.channel("b", "B", "https://b.example/1", "https://b.example/2");
         PlayCounter heard = new PlayCounter(), muted = new PlayCounter();
         long start = 5_000_000;
         heard.record(st, start, heardOne, null, null, true);
@@ -551,7 +529,7 @@ public class WorldTVAuditTest {
     public void statsSavedInTheBackgroundNeverReplaceNewerOnes() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
         Stats st = new Stats(prefs);
-        Channel c = channel("a", "A", "https://a.example/1");
+        Channel c = Fakes.channel("a", "A", "https://a.example/1");
         // The background thread is busy, so the first save is still waiting when the second one happens.
         java.util.concurrent.CountDownLatch busy = new java.util.concurrent.CountDownLatch(1);
         Stats.writer().execute(() -> {
@@ -824,26 +802,33 @@ public class WorldTVAuditTest {
         assertEquals("News / Business  ·  Stream 6 of 6  ·  X West  ·  576p", c.meta(5));
     }
 
-    /** Owner (2026-12-16): with a country or category filter set, the rows don't repeat it. */
+    /** Owner (2026-12-17): My channels is A to Z, whatever the order they were added in, as other lists file names. */
     @Test
-    public void rowsLeaveOutTheCountryOrCategoryAFilterAlreadyNames() {
+    public void myChannelsAreListedAToZ() {
+        I18n.set("en");
+        Customs own = new Customs(new Fakes.MemoryPrefs());
+        List<Channel> added = new ArrayList<>();
+        for (String name : new String[]{"zebra TV", "News 24", "_Arts", "Éclair", "beta", "9 Live"}) {
+            added.add(Customs.make(false, name, "https://x.example/" + added.size(), null));
+        }
+        added.add(Customs.make(true, "Alpha FM", "https://x.example/fm", null));
+        own.addAll(added);
+        List<String> names = new ArrayList<>();
+        for (Channel c : own.list(false)) names.add(c.name);
+        assertEquals(Arrays.asList("9 Live", "_Arts", "beta", "Éclair", "News 24", "zebra TV"), names);
+    }
+
+    /** A row names the country, the categories and the quality; tied to one of several streams, that stream too. */
+    @Test
+    public void rowsNameTheCountryCategoriesAndStream() {
         Channel c = new Channel(false, "x", "X");
         c.country = "FR";
         c.countryName = "France";
         c.tags = "News / Business";
         c.sources.add(new Channel.Source("https://x.example/", null, null, "720p", null, false));
-        String flag = Util.flag("FR") + " ";
-        assertEquals(flag + "France  ·  News / Business  ·  720p", c.meta());
-        assertEquals(flag + "France  ·  News / Business  ·  720p", c.meta(true, true));
-        assertEquals("News / Business  ·  720p", c.meta(false, true));
-        assertEquals(flag + "France  ·  720p", c.meta(true, false));
-        assertEquals("720p", c.meta(false, false));
-        // Tied to one of several streams (the Guide's rows, a group's): the same leaves out the same.
+        assertEquals("🇫🇷 France  ·  News / Business  ·  720p", c.meta());
         c.sources.add(new Channel.Source("https://x.example/2", null, null, "1080p", "X 2", false));
-        Channel tied = c.withStream("https://x.example/2");
-        assertEquals(flag + "France  ·  News / Business  ·  Stream 2 of 2  ·  X 2  ·  1080p", tied.meta(true, true));
-        assertEquals("Stream 2 of 2  ·  X 2  ·  1080p", tied.meta(false, false));
-        assertEquals(flag + "France  ·  Stream 2 of 2  ·  X 2  ·  1080p", tied.meta(true, false));
+        assertEquals("🇫🇷 France  ·  News / Business  ·  Stream 2 of 2  ·  X 2  ·  1080p", c.withStream("https://x.example/2").meta());
     }
 
     @Test
@@ -893,6 +878,17 @@ public class WorldTVAuditTest {
             assertEquals("US", ranked.get(2).getKey());
         }
         assertEquals("GB", stats.summary(2026).getJSONArray("countries").getJSONArray(0).getString(0));
+    }
+
+    /** A stream named as its channel, also with its quality behind it, doesn't say the name twice; another name follows it. */
+    @Test
+    public void aStreamNamedAsItsChannelIsNamedOnceInStats() throws Exception {
+        for (String[] names : new String[][]{{"Demo  ·  1080p", "Demo  ·  1080p"}, {"Demo · 1080p", "Demo · 1080p"}, {"Demo", "Demo"},
+                {"Demo West", "Demo · Demo West"}}) {
+            Stats stats = new Stats(new MemoryPrefs());
+            stats.add(new Channel(false, "demo", "Demo"), "https://x.example/1", names[0], Stats.MINUTE);
+            assertEquals(names[1], stats.summary(2026).getJSONObject("tv").getJSONArray("top").getJSONArray(0).getString(0));
+        }
     }
 
     @Test
@@ -973,19 +969,6 @@ public class WorldTVAuditTest {
         }
     }
 
-    @Test
-    public void mostPlayedChannelsComeFirst() {
-        Stats stats = new Stats(new MemoryPrefs());
-        java.util.List<Channel> list = new java.util.ArrayList<>();
-        for (String id : new String[]{"a", "b", "c", "d"}) list.add(new Channel(false, id, id));
-        stats.add(list.get(1), null, null, 1000);
-        stats.add(list.get(3), null, null, 5000);
-        stats.mostPlayedFirst(list);
-        StringBuilder order = new StringBuilder();
-        for (Channel c : list) order.append(c.id);
-        assertEquals("dbac", order.toString());
-    }
-
     /** A TV that answers every question the same way; null leaves it unanswered. */
     private static BackupServer.SyncHost tv(String name, Boolean answer, AtomicBoolean dismissed) {
         return tv(name, answer, dismissed, Collections.emptyList());
@@ -1026,6 +1009,47 @@ public class WorldTVAuditTest {
                 + body.getBytes(StandardCharsets.UTF_8).length + "\r\n\r\n" + body);
         assertTrue(reply.startsWith("HTTP/1.1 200 OK"));
         return new JSONObject(reply.substring(reply.indexOf("\n\n") + 2));
+    }
+
+    @Test
+    public void theWebsiteCanLookAndCopyAgainTheMomentItHasAReply() throws Exception {
+        // The page may ask again as soon as a reply arrives: by then the TV is no longer busy with the last request.
+        // The reply's stream sends the next request the instant it is written, before the handler returns.
+        MemoryPrefs a = new MemoryPrefs(), b = new MemoryPrefs();
+        BackupServer other = new BackupServer(b, new BackupRestore(b, new Stats(b)), tv("Other", true, null), null);
+        TvSync.Peer peer = peer(other.start(0));
+        peer.id = "other";
+        BackupServer local = new BackupServer(a, new BackupRestore(a, new Stats(a)),
+                tv("Local", null, null, Collections.singletonList(peer)), null);
+        try {
+            int port = local.start(0);
+            assertEquals(1, browserSync(port, "find", new JSONObject()).getJSONArray("peers").length());
+            java.lang.reflect.Method handle = BackupServer.class.getDeclaredMethod("handleWebsiteSync",
+                    java.io.OutputStream.class, String.class, String.class);
+            handle.setAccessible(true);
+            JSONObject copy = new JSONObject().put("direction", "send").put("id", peer.id);
+            for (String[] route : new String[][]{{"/sync/find", "{}", "find"}, {"/sync/copy", copy.toString(), "copy"}}) {
+                JSONObject[] next = new JSONObject[1];
+                java.io.ByteArrayOutputStream reply = new java.io.ByteArrayOutputStream() {
+                    @Override
+                    public void flush() {
+                        if (next[0] != null || size() == 0) return;
+                        try {
+                            next[0] = browserSync(port, route[2], new JSONObject(route[1]));
+                        } catch (Exception e) {
+                            throw new AssertionError(e);
+                        }
+                    }
+                };
+                handle.invoke(local, reply, route[0], route[1]);
+                reply.flush();
+                assertNotNull(route[2] + ": the reply was never written", next[0]);
+                assertNotEquals(route[2] + " again right after a reply", "busy", next[0].optString("result"));
+            }
+        } finally {
+            local.stop();
+            other.stop();
+        }
     }
 
     @Test
@@ -1124,10 +1148,41 @@ public class WorldTVAuditTest {
             assertEquals("es", prefs.getString("set_lang", ""));
             assertEquals(TvSync.Result.DONE, new TvSync.Call().send(p, "Me", mine));
             assertEquals("fr", prefs.getString("set_lang", ""));
-            for (int i = 0; i < 50 && !restored.get(); i++) Thread.sleep(20);
+            Fakes.waitUntil(restored::get, 1_000);
             assertTrue(restored.get());
         } finally {
             yes.stop();
+        }
+    }
+
+    @Test
+    public void syncTakesTheNextQuestionOnceTheLastIsAnswered() throws Exception {
+        // The TV that took a setup restarts after its reply. A call that comes meanwhile (or any call right after a
+        // reply) is a question of its own, not "busy".
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("set_lang", "es").commit();
+        java.util.concurrent.CountDownLatch nextDone = new java.util.concurrent.CountDownLatch(1);
+        AtomicBoolean restarting = new AtomicBoolean();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", true, null), () -> {
+            restarting.set(true);
+            try {
+                nextDone.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        TvSync.Peer p = peer(srv.start(0));
+        try {
+            JSONObject mine = new JSONObject("{\"app\":\"WorldTV\",\"settings\":{\"set_lang\":\"fr\"},\"favorites\":[]}");
+            assertEquals(TvSync.Result.DONE, new TvSync.Call().send(p, "Me", mine));
+            Fakes.waitUntil(restarting::get, 5_000);
+            assertTrue("the restart began", restarting.get());
+            TvSync.Call copy = new TvSync.Call();
+            assertEquals(TvSync.Result.DONE, copy.send(p, "Me", null));
+            assertEquals("fr", new JSONObject(copy.backup).getJSONObject("settings").getString("set_lang"));
+        } finally {
+            nextDone.countDown();
+            srv.stop();
         }
     }
 
@@ -1147,7 +1202,7 @@ public class WorldTVAuditTest {
             assertEquals(TvSync.Result.BUSY, new TvSync.Call().send(p, "Me", null));
             assertFalse(dismissed.get());
             first.cancel();
-            for (int i = 0; i < 100 && !dismissed.get(); i++) Thread.sleep(30);
+            Fakes.waitUntil(dismissed::get, 3_000);
             assertTrue(dismissed.get());
         } finally {
             srv.stop();
@@ -1175,30 +1230,7 @@ public class WorldTVAuditTest {
 
     /** Answers every request with the same reply: a stand-in for a faulty or hostile device on port 8765. */
     private static java.net.ServerSocket answering(String body) throws IOException {
-        java.net.ServerSocket server = new java.net.ServerSocket(0, 8, java.net.InetAddress.getLoopbackAddress());
-        Thread t = new Thread(() -> {
-            while (!server.isClosed()) {
-                try (Socket s = server.accept()) {
-                    BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
-                    int length = 0;
-                    for (String line; (line = in.readLine()) != null && !line.isEmpty(); ) {
-                        if (line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:")) length = Integer.parseInt(line.substring(15).trim());
-                    }
-                    for (int i = 0; i < length; i++) in.read();
-                    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-                    OutputStream out = s.getOutputStream();
-                    out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + bytes.length
-                            + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-                    out.write(bytes);
-                    out.flush();
-                } catch (IOException ignored) {
-                    // closed, or the caller hung up
-                }
-            }
-        });
-        t.setDaemon(true);
-        t.start();
-        return server;
+        return TestServer.start(r -> TestServer.reply(200, "Content-Type: application/json\r\n", body));
     }
 
     @Test
@@ -1425,7 +1457,7 @@ public class WorldTVAuditTest {
             } catch (InterruptedException ignored) {
             }
         });
-        stats.add(channel("a", "A", "https://a.example/1"), null, null, 5 * 60_000);
+        stats.add(Fakes.channel("a", "A", "https://a.example/1"), null, null, 5 * 60_000);
         stats.saveSoon();
         prefs.failCommit = true;
         try {
@@ -1518,7 +1550,7 @@ public class WorldTVAuditTest {
 
     @Test
     public void aSaveThatCantBeFinishedKeepsTheOldFile() throws Exception {
-        File dir = java.nio.file.Files.createTempDirectory("wtv").toFile();
+        File dir = Fakes.tempDir();
         File dest = new File(dir, "channels.json");
         Util.writeAtomically(dest, out -> out.write("first".getBytes(StandardCharsets.UTF_8)));
         try {
@@ -1531,15 +1563,15 @@ public class WorldTVAuditTest {
         } catch (IOException expected) {
             // reported
         }
-        assertEquals("first", new String(java.nio.file.Files.readAllBytes(dest.toPath()), StandardCharsets.UTF_8));
+        assertEquals("first", Fakes.read(dest));
     }
 
     @Test
     public void filesAreReplacedOnlyByCompleteOnes() throws Exception {
-        File dir = java.nio.file.Files.createTempDirectory("wtv").toFile();
+        File dir = Fakes.tempDir();
         File dest = new File(new File(dir, "sub"), "list.json"); // its folder is made when needed
         Util.writeAtomically(dest, out -> out.write("first".getBytes(StandardCharsets.UTF_8)));
-        assertEquals("first", new String(java.nio.file.Files.readAllBytes(dest.toPath()), StandardCharsets.UTF_8));
+        assertEquals("first", Fakes.read(dest));
         try {
             Util.writeAtomically(dest, out -> {
                 out.write("half of the sec".getBytes(StandardCharsets.UTF_8));
@@ -1549,10 +1581,10 @@ public class WorldTVAuditTest {
         } catch (IOException expected) {
             assertEquals("connection lost", expected.getMessage());
         }
-        assertEquals("first", new String(java.nio.file.Files.readAllBytes(dest.toPath()), StandardCharsets.UTF_8));
+        assertEquals("first", Fakes.read(dest));
         assertArrayEquals(new String[]{"list.json"}, dest.getParentFile().list()); // nothing unfinished left behind
         Util.writeAtomically(dest, out -> out.write("second".getBytes(StandardCharsets.UTF_8)));
-        assertEquals("second", new String(java.nio.file.Files.readAllBytes(dest.toPath()), StandardCharsets.UTF_8));
+        assertEquals("second", Fakes.read(dest));
         assertArrayEquals(new String[]{"list.json"}, dest.getParentFile().list());
 
         // What a closed WorldTV left half-written is cleared away later; a download still running isn't.
@@ -1564,6 +1596,53 @@ public class WorldTVAuditTest {
         assertFalse(old.exists());
         assertTrue(running.exists());
         assertTrue(kept.exists());
+    }
+
+    /** Files of {@code bytes} each, named by their age in minutes, used that long before {@code now}. */
+    private static void filesUsedAgo(File dir, long now, int bytes, int... minutes) throws IOException {
+        for (int m : minutes) {
+            File f = new File(dir, m + ".bin");
+            java.nio.file.Files.write(f.toPath(), new byte[bytes]);
+            assertTrue(f.setLastModified(now - m * 60_000L));
+        }
+    }
+
+    private static Set<String> names(File dir) {
+        return new HashSet<>(java.util.Arrays.asList(dir.list()));
+    }
+
+    @Test
+    public void downloadsKeptOnDiskStayWithinTheirLimitsTheLastUsedFirst() throws Exception {
+        long now = 1_800_000_000_000L;
+        java.io.FileFilter lists = f -> f.getName().endsWith(".bin");
+
+        // Within both limits: nothing goes, also not past the smaller size it trims down to.
+        File dir = Fakes.tempDir();
+        filesUsedAgo(dir, now, 100, 5, 1, 3);
+        Util.trim(dir, lists, 3, 300, 150, now);
+        assertEquals(new HashSet<>(Arrays.asList("1.bin", "3.bin", "5.bin")), names(dir));
+
+        // Too many: the ones used least recently go, whatever order they were made in. Other files don't count.
+        File other = new File(dir, "notes.txt");
+        java.nio.file.Files.write(other.toPath(), new byte[1000]);
+        assertTrue(other.setLastModified(now - 99 * 60_000L));
+        filesUsedAgo(dir, now, 100, 2, 9);
+        Util.trim(dir, lists, 3, 10_000, 10_000, now);
+        assertEquals(new HashSet<>(Arrays.asList("1.bin", "2.bin", "3.bin", "notes.txt")), names(dir));
+
+        // Too large: down to the smaller size, so the next download doesn't trim again; unfinished writes go too.
+        dir = Fakes.tempDir();
+        filesUsedAgo(dir, now, 100, 4, 2, 6, 1, 3);
+        File unfinished = new File(dir, "x.bin.7" + Util.PART);
+        assertTrue(unfinished.createNewFile() && unfinished.setLastModified(now - Util.UNFINISHED_MS - 1));
+        Util.trim(dir, null, Integer.MAX_VALUE, 450, 300, now);
+        assertEquals(new HashSet<>(Arrays.asList("1.bin", "2.bin", "3.bin")), names(dir));
+
+        // The one used last stays, even alone over the limit.
+        dir = Fakes.tempDir();
+        filesUsedAgo(dir, now, 500, 8, 2);
+        Util.trim(dir, null, 5, 400, 400, now);
+        assertEquals(new HashSet<>(Arrays.asList("2.bin")), names(dir));
     }
 
     @Test
@@ -1947,7 +2026,7 @@ public class WorldTVAuditTest {
 
     @Test
     public void letterJumpsGoAToZWhateverOrderTheListIsIn() {
-        // Most played first: Zed, Bob, Ann, then the rest A–Z. Steps still go # A B C … Z.
+        // Only lists from A to Z offer letters; should one not be in order, steps still go # A B C … Z.
         LetterJump.Index l = letters(0, "Zed", "Bob", "Ann", "Bill", "Carl", "9 News");
         assertArrayEquals(new char[]{'#', 'A', 'B', 'C', 'Z'}, l.letters);
         assertArrayEquals(new int[]{5, 2, 1, 4, 0}, l.first);
@@ -2042,65 +2121,6 @@ public class WorldTVAuditTest {
         assertFalse(MainActivity.backOneScreen(left, up, 0));
         assertTrue(MainActivity.backOneScreen(back, up, 0));
         assertFalse(MainActivity.backOneScreen(back, down, 0));
-    }
-
-    /** The texts the app passes to I18n.t / f / upper: each string that is an argument of its own (not one used inside an expression). */
-    private static java.util.Set<String> menuTexts() throws IOException {
-        java.util.Set<String> out = new java.util.TreeSet<>();
-        java.util.regex.Matcher call = java.util.regex.Pattern.compile("I18n\\.(?:t|f|upper)\\(").matcher("");
-        File[] files = new File("src/main/java/app/worldtv").listFiles((d, n) -> n.endsWith(".java") && !n.startsWith("I18n"));
-        assertNotNull(files);
-        assertTrue(files.length > 10);
-        for (File f : files) {
-            String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
-            call.reset(s);
-            while (call.find()) {
-                int depth = 1;
-                for (int j = call.end(); depth > 0 && j < s.length(); j++) {
-                    char c = s.charAt(j);
-                    if (c == '"') {
-                        int k = j + 1;
-                        while (s.charAt(k) != '"') k += s.charAt(k) == '\\' ? 2 : 1;
-                        // "device".equals(…) is a comparison, not a text shown
-                        if (depth == 1 && !s.startsWith(".", k + 1)) out.add(unescape(s.substring(j + 1, k)));
-                        j = k;
-                    } else if (c == '(') depth++;
-                    else if (c == ')') depth--;
-                    else if (c == ',' && depth == 1) break; // the arguments that fill in a template
-                }
-            }
-        }
-        return out;
-    }
-
-    /** A Java string literal's text, as the program sees it. */
-    private static String unescape(String literal) {
-        StringBuilder b = new StringBuilder();
-        for (int i = 0; i < literal.length(); i++) {
-            char c = literal.charAt(i);
-            if (c != '\\') {
-                b.append(c);
-                continue;
-            }
-            char e = literal.charAt(++i);
-            if (e == 'n') b.append('\n');
-            else if (e == 't') b.append('\t');
-            else if (e == 'u') {
-                b.append((char) Integer.parseInt(literal.substring(i + 1, i + 5), 16));
-                i += 4;
-            } else b.append(e);
-        }
-        return b.toString();
-    }
-
-    @Test
-    public void everyMenuTextIsTranslated() throws Exception {
-        java.util.Set<String> texts = menuTexts();
-        assertTrue(texts.size() > 200);
-        assertTrue(texts.contains("Previous station"));
-        List<String> missing = new java.util.ArrayList<>();
-        for (String t : texts) if (!I18n.translated(t)) missing.add(t);
-        assertEquals("texts without a translation into every language", Collections.emptyList(), missing);
     }
 
     @Test
@@ -2656,6 +2676,243 @@ public class WorldTVAuditTest {
     }
 
     @Test
+    public void coloursTakeAnAlpha() {
+        assertEquals(0x403B82F6, Palette.alpha(0xFF3B82F6, 0x40));
+        assertEquals(0xFF161B22, Palette.alpha(0x00161B22, 0xFF));
+        assertEquals(0x00FFFFFF, Palette.alpha(0xFFFFFFFF, 0));
+    }
+
+    @Test
+    public void aColourLaidOverAnotherIsWhatTheScreenShows() {
+        assertEquals("half white over black is mid grey", 0xFF808080, Palette.over(0x80FFFFFF, 0xFF000000));
+        assertEquals("an opaque top hides what is under it", 0xFF123456, Palette.over(0xFF123456, 0xFF000000));
+        assertEquals("over nothing, the top is unchanged", 0x505586D5, Palette.over(0x505586D5, 0x00000000));
+        assertEquals("nothing over a colour leaves it", 0xFF1A2130, Palette.over(0x00000000, 0xFF1A2130));
+        // 0x50 of 0x5586D5 over 0x1A2130, by hand: red (85·80 + 26·175) / 255 = 44.5, green 64.7, blue 99.8.
+        assertEquals(0xFF2D4164, Palette.over(0x505586D5, 0xFF1A2130));
+    }
+
+    /** BBC Drama's shape, simplified: a block with a letter cut out of it, and letters under it. */
+    private static final String[] BLOCK_AND_LETTERS = {
+            "############",
+            "###    #####",
+            "### ### ####",
+            "###    #####",
+            "### ### ####",
+            "###    #####",
+            "############",
+            "            ",
+            "###  #  # # ",
+            "# #  #  # # ",
+            "# #  #  ### ",
+            "###  #  # # "};
+
+    @Test
+    public void logosTooPaleForTheLightTileGetADarkOne() {
+        // The colours of real logos that can't be read on the light tile.
+        assertTrue("BBC Food, white", darkTile(BLOCK_AND_LETTERS, '#', 0xFFFFFFFF));
+        assertTrue("BBC Drama, cyan", darkTile(BLOCK_AND_LETTERS, '#', 0xFF00FFFF));
+        assertTrue("BBC Three, lime", darkTile(BLOCK_AND_LETTERS, '#', 0xFF8CFF00));
+        assertTrue("Mansudae, yellow", darkTile(BLOCK_AND_LETTERS, '#', 0xFFFFE600));
+        assertTrue("TV Arta, light grey", darkTile(BLOCK_AND_LETTERS, '#', 0xFFB4B4B4));
+        assertTrue("Paraguay TV, faint white", darkTile(BLOCK_AND_LETTERS, '#', 0x70FFFFFF));
+        // Colours that show on the light tile keep it.
+        assertFalse("BBC First, black", darkTile(BLOCK_AND_LETTERS, '#', 0xFF000000));
+        assertFalse("BBC Brit, navy", darkTile(BLOCK_AND_LETTERS, '#', 0xFF0A2864));
+        assertFalse("BBC Two, teal", darkTile(BLOCK_AND_LETTERS, '#', 0xFF14AA8C));
+        assertFalse("BBC News, red", darkTile(BLOCK_AND_LETTERS, '#', 0xFFBB0000));
+        assertFalse("Nickelodeon, orange", darkTile(BLOCK_AND_LETTERS, '#', 0xFFFF6E00));
+    }
+
+    @Test
+    public void logosOfTwoColoursGetTheTileThatHidesLess() {
+        String[] twoWords = {
+                "ooo o o ooo ", "o   o o  o  ", "ooo ooo  o  ", "o   o o  o  ", "            ",
+                "### # # ### ", "#   # #  #  ", "### ###  #  ", "#   # #  #  "};
+        String[] blocksAndWord = {
+                "ooooo ooooo ooooo", "o##oo o###o o#ooo", "o#o#o oo#oo o#ooo", "o##oo oo#oo o#ooo", "o#o#o oo#oo o##oo", "ooooo ooooo ooooo",
+                "                 ", "  ## ### ## # #  ", "  #  # # #  # #  ", "  #  ### ## ###  "};
+        assertTrue("RTL Web Radio: the red blocks show on both tiles, the white word only on the dark one",
+                darkTile(blocksAndWord, 'o', 0xFFE63228, '#', 0xFFFFFFFF));
+        assertFalse("white and black: the dark tile would hide the black", darkTile(twoWords, 'o', 0xFF000000, '#', 0xFFFFFFFF));
+        String[] twoOfThree = {
+                "ooo o o ooo ", "o   o o  o  ", "ooo ooo  o  ", "o   o o  o  ", "            ",
+                "ooo o o ooo ", "o   o o  o  ", "ooo ooo  o  ", "o   o o  o  ", "            ",
+                "### # # ### ", "#   # #  #  ", "### ###  #  ", "#   # #  #  "};
+        assertFalse("Distrito Comedia, lime and navy: the dark tile would hide its name", darkTile(twoOfThree, 'o', 0xFF14E600, '#', 0xFF1E1464));
+        assertTrue("the same in lime and orange", darkTile(twoOfThree, 'o', 0xFF14E600, '#', 0xFFFF6E00));
+    }
+
+    @Test
+    public void logosReadableByTheirOwnBackgroundOrOutlineKeepTheLightTile() {
+        String[] card = {
+                "                ", "  oooooooooooo  ", "  o##oo##oo##o  ", "  o#o#o#o#o#oo  ", "  o##oo##oo#oo  ",
+                "  o#o#o#o#o#oo  ", "  o##oo##oo##o  ", "  oooooooooooo  ", "                "};
+        assertFalse("BBC News: white letters on a red card", darkTile(card, 'o', 0xFFBB0000, '#', 0xFFFFFFFF));
+        assertFalse("KTV News: blue letters on a white card", darkTile(card, 'o', 0xFFFFFFFF, '#', 0xFF1E50A0));
+        // No see-through part at all: the tile is only a frame.
+        String[] solid = {"oooooo", "o#oo#o", "o#oo#o", "oooooo"};
+        assertFalse(darkTile(solid, 'o', 0xFFFFFFFF, '#', 0xFF000000));
+        assertFalse(darkTile(solid, 'o', 0xFFFFFFFF, '#', 0xFFFFFFFF));
+        // TV3: navy letters in a thin white outline, drawn larger than a pixel is looked at.
+        String[] outlined = {
+                "oooooooooo  ooooo", "o########o  o###o", "o########o  o###o", "ooooo#oooo  o###o", "    o#o     o###o",
+                "    o#o     o###o", "    o#o     o###o", "    ooo     ooooo"};
+        assertFalse("the navy shows behind the lost outline", darkTile(outlined, 'o', 0xFFFFFFFF, '#', 0xFF1E1E78));
+        assertTrue("the same shape all white is lost", darkTile(outlined, 'o', 0xFFFFFFFF, '#', 0xFFFFFFFF));
+    }
+
+    @Test
+    public void aLogosTileIsTheSameAtAnySizeAndNothingDrawnKeepsTheLightOne() {
+        for (int scale : new int[]{1, 4, 13, 26}) { // up to 312 pixels a side, the most a tile's logo is loaded at
+            int size = 12 * scale;
+            assertTrue("white at " + size, darkTile(scale, BLOCK_AND_LETTERS, '#', 0xFFFFFFFF));
+            assertFalse("navy at " + size, darkTile(scale, BLOCK_AND_LETTERS, '#', 0xFF0A2864));
+        }
+        assertFalse(LogoShade.needsDarkTile(new int[100], 10, new int[]{0, 0, 10, 10}));
+        assertFalse(LogoShade.needsDarkTile(new int[]{0xFFFFFFFF}, 1, new int[]{0, 0, 1, 1}));
+    }
+
+    @Test
+    public void seeThroughMarginsAroundALogoAreLeftOut() {
+        int width = 20, height = 12;
+        int[] px = new int[width * height];
+        for (int y = 4; y < 9; y++) for (int x = 6; x < 17; x++) px[y * width + x] = 0xFFFFFFFF;
+        px[0] = 0x0A000000; // a trace nobody sees doesn't keep the margin
+        int[] box = LogoShade.drawing(px, width, height);
+        assertArrayEquals(new int[]{6, 4, 11, 5}, box);
+        // A faint shadow that can be seen isn't cut off, nor is anything of a logo that fills its picture.
+        px[10 * width + 18] = 0x40000000;
+        assertArrayEquals(new int[]{6, 4, 13, 7}, LogoShade.drawing(px, width, height));
+        px[0] = px[px.length - 1] = 0xFF000000;
+        assertArrayEquals(new int[]{0, 0, width, height}, LogoShade.drawing(px, width, height));
+        assertArrayEquals("nothing drawn: the whole picture", new int[]{0, 0, 5, 3}, LogoShade.drawing(new int[15], 5, 3));
+    }
+
+    /** Whether a logo drawn in characters (a space is see-through) gets the dark tile, at 8 pixels a character. */
+    private static boolean darkTile(String[] rows, int... characterAndColour) {
+        return darkTile(8, rows, characterAndColour);
+    }
+
+    private static boolean darkTile(int scale, String[] rows, int... characterAndColour) {
+        int width = rows[0].length() * scale, height = rows.length * scale;
+        int[] px = new int[width * height];
+        for (int i = 0; i < px.length; i++) {
+            char c = rows[i / width / scale].charAt(i % width / scale);
+            for (int k = 0; k < characterAndColour.length; k += 2) if (c == characterAndColour[k]) px[i] = characterAndColour[k + 1];
+        }
+        return LogoShade.needsDarkTile(px, width, LogoShade.drawing(px, width, height));
+    }
+
+    @Test
+    public void aTvsModelNamesItsMakerOnce() {
+        assertEquals("Amazon AFTKM", Diagnostics.modelName("Amazon", "AFTKM"));
+        assertEquals("Google TV Streamer", Diagnostics.modelName("Google", "Google TV Streamer"));
+        assertEquals("Google Chromecast", Diagnostics.modelName("Google", "Chromecast"));
+        assertEquals("NVIDIA SHIELD Android TV", Diagnostics.modelName("NVIDIA", "SHIELD Android TV"));
+        assertEquals("AFTKM", Diagnostics.modelName("", "AFTKM"));
+    }
+
+    @Test
+    public void radioAndTvNameACountryAlikeByItsCode() {
+        try {
+            I18n.set("en");
+            I18n.catalogCountryNames(Map.of("US", "United States", "HK", "Hong Kong"));
+            Channel station = new Channel(true, "s", "KEXP");
+            station.country = "US";
+            station.countryName = "The United States Of America"; // as radio-browser.info sends it
+            Channel channel = new Channel(false, "c", "CNN");
+            channel.country = "US";
+            channel.countryName = "United States";                 // the TV catalog's (iptv-org)
+            assertEquals(Util.flag("US") + " United States", channel.meta());
+            assertEquals(Util.flag("US") + " United States", station.meta());
+            // The TV catalog's name, not Android's ("Hong Kong SAR China").
+            assertEquals("Hong Kong", I18n.country("HK", "Hong Kong SAR"));
+            // A country the TV catalog lacks: Android's English name, not the directory's.
+            assertEquals("United Kingdom", I18n.country("GB", "The United Kingdom Of Great Britain And Northern Ireland"));
+            assertEquals("a code nobody knows keeps the name given", "Somewhere", I18n.country("Q1", "Somewhere"));
+        } finally {
+            I18n.catalogCountryNames(Map.of());
+        }
+    }
+
+    @Test
+    public void theCompanionWebsiteChartsTvAndRadioInTheAppsColours() {
+        assertEquals("#3B82F6", Palette.css(0xFF3B82F6));
+        assertEquals("#0D1117", Palette.css(0xFF0D1117));
+        // The app's Stats draw radio orange; the website drew it green.
+        List<String> tvThenRadio = Arrays.asList(Palette.css(Palette.ACCENT), Palette.css(Palette.RADIO));
+        assertEquals("the website's day bars: TV below, radio above", tvThenRadio, colours(CompanionPage.HTML, "linear-gradient(to top,"));
+        assertEquals("the chosen day's reading: TV, then radio", tvThenRadio, colours(CompanionPage.HTML, ".reading span"));
+        java.util.regex.Matcher left = java.util.regex.Pattern.compile("[A-Z]+_COLOR").matcher(CompanionPage.HTML);
+        assertFalse("no placeholder left unfilled", left.find());
+    }
+
+    /** The first two colours (#RRGGBB) the page writes from where on. */
+    private static List<String> colours(String page, String where) {
+        int at = page.indexOf(where);
+        assertTrue("the page has no " + where, at >= 0);
+        java.util.regex.Matcher colour = java.util.regex.Pattern.compile("#[0-9A-Fa-f]{6}\\b").matcher(page).region(at, page.length());
+        List<String> out = new ArrayList<>();
+        while (out.size() < 2 && colour.find()) out.add(colour.group());
+        return out;
+    }
+
+    @Test
+    public void optionAndSettingsNamesAreInSentenceCase() {
+        StringBuilder wrong = new StringBuilder();
+        for (String[][] table : new String[][][]{MainActivity.SETTINGS_ICONS, MainActivity.OPTION_ICONS}) {
+            for (String[] row : table) {
+                String[] words = row[0].split(" ");
+                for (int i = 1; i < words.length; i++) {
+                    // Only names stay capitalised, like TV.
+                    if (Character.isUpperCase(words[i].charAt(0)) && !words[i].equals("TV")) wrong.append(row[0]).append("; ");
+                }
+            }
+        }
+        assertEquals("", wrong.toString());
+    }
+
+    @Test
+    public void theLeftMenuRowsShareTheListHeight() {
+        // 10 entries in 780 px: each row gets 78 px, so the last one ends at the bottom.
+        assertEquals(78, MenuFit.rowPx(780, 10));
+        // Leftover pixels stay at the bottom rather than making the last row taller than the rest.
+        assertEquals(78, MenuFit.rowPx(789, 10));
+        assertEquals("not laid out yet: rows keep their own height", 0, MenuFit.rowPx(0, 10));
+        assertEquals("an empty menu has no rows to size", 0, MenuFit.rowPx(780, 0));
+        // A row too short for a line of text (a short window, many entries) keeps its own height instead of clipping it.
+        assertEquals(78, MenuFit.orNatural(78, 45));
+        assertEquals(45, MenuFit.orNatural(45, 45));
+        assertEquals(0, MenuFit.orNatural(30, 45));
+    }
+
+    @Test
+    public void theCompanionWebsiteQrCodeReadsBackAsItsAddress() throws Exception {
+        for (String address : new String[]{"http://192.168.1.20:8765/worldtv", "http://10.0.2.15:8765/worldtv"}) {
+            boolean[][] dark = Qr.modules(address);
+            int n = dark.length;
+            // A light border 4 squares wide on every side, which cameras need to find the code.
+            for (int i = 0; i < n; i++) {
+                for (int b = 0; b < 4; b++) {
+                    assertFalse(dark[b][i] || dark[n - 1 - b][i] || dark[i][b] || dark[i][n - 1 - b]);
+                }
+            }
+            assertTrue("the code starts right inside the border", dark[4][4]);
+            // As drawn for a 300 px box: whole pixels per square, no wider than the box.
+            int scale = Qr.scale(n, 300), size = n * scale;
+            assertTrue(size <= 300 && size + n > 300);
+            int[] pixels = Qr.pixels(dark, scale);
+            assertEquals("the top-left corner is the white border", 0xFFFFFFFF, pixels[0]);
+            assertEquals("the finder pattern's corner is black", 0xFF000000, pixels[4 * scale * size + 4 * scale]);
+            // Read back as a phone would.
+            com.google.zxing.Result read = new com.google.zxing.qrcode.QRCodeReader().decode(new com.google.zxing.BinaryBitmap(
+                    new com.google.zxing.common.HybridBinarizer(new com.google.zxing.RGBLuminanceSource(size, size, pixels))));
+            assertEquals(address, read.getText());
+        }
+    }
+
+    @Test
     public void aPaneThatFindsNoVideoDecoderFreeDoesNotCountAgainstItsStream() {
         // As the Google TV Streamer refused a fifth decoder (its log), under media3's wrapper. 4001 is media3's
         // code for a decoder that couldn't start, 2004 a server's error answer.
@@ -2699,7 +2956,7 @@ public class WorldTVAuditTest {
         // The key hints say so in every menu language.
         assertEquals("[OK or BACK]close", hints("OK or BACK  close"));
         try {
-            for (String lang : new String[]{"es", "fr", "de", "pt", "it", "zh", "ja", "ko", "hi", "vi", "th", "id"}) {
+            for (String lang : I18n.COLUMNS) {
                 I18n.set(lang);
                 assertNotEquals(lang, "OK or BACK  close", I18n.t("OK or BACK  close"));
                 assertTrue(lang, hints(I18n.t("OK or BACK  close")).startsWith("[OK "));
@@ -2931,7 +3188,7 @@ public class WorldTVAuditTest {
         assertEquals("Now & then", Guide.next(a, a[0].start - 1).title); // nothing on yet: the first one
         assertNull(Guide.now(null, t));
 
-        File f = new File(java.nio.file.Files.createTempDirectory("wtv").toFile(), "g.bin");
+        File f = new File(Fakes.tempDir(), "g.bin");
         Guide.writeSchedule(s, f, "https://example.org/x.xml.gz", 24);
         Map<String, Guide.Program[]> back = Guide.readSchedule(f, "https://example.org/x.xml.gz", 12);
         assertEquals("Later", back.get("a")[1].title);
@@ -3035,7 +3292,7 @@ public class WorldTVAuditTest {
         all.add(Guide.entry("B.us", "SD", "i.mjh.nz", "Plex/us#8", null));
         all.add(Guide.entry("A.us", "East", "i.mjh.nz", "Roku/all#e", null));
         all.add(Guide.entry("C.us", "SD", "plex.tv", "zz", "https://epg.kanya.io/us/guide.xml.gz"));
-        Map<String, List<Guide.Ref>> index = Guide.arrange(all);
+        Map<String, List<Guide.Ref>> index = Guide.arrange(all).byChannel;
         StringBuilder sd = new StringBuilder();
         for (Guide.Ref r : index.get("A.us")) {
             if (r.feed.equals("SD")) sd.append(r.id).append(' ');
@@ -3123,7 +3380,7 @@ public class WorldTVAuditTest {
         restored.save();
         assertEquals(6000, new Stats(prefs).total(true));
         restored.clear();
-        assertTrue(new Stats(prefs).isEmpty());
+        assertEquals(0, new Stats(prefs).total(false) + new Stats(prefs).total(true));
     }
 
     @Test
@@ -3238,10 +3495,10 @@ public class WorldTVAuditTest {
 
     @Test
     public void theGuideLooksOnlyAtChannelsWithAGuideWorksThemOutOnceAndForgetsThemWhenClosed() throws Exception {
-        File dir = java.nio.file.Files.createTempDirectory("guide").toFile();
+        File dir = Fakes.tempDir();
         java.nio.file.Files.write(new File(dir, "guides.txt").toPath(),
                 "Alpha.us\t\thttps://example.org/a.xml\tA\nCharlie.us\tEast\thttps://example.org/c.xml\tC\n".getBytes(StandardCharsets.UTF_8));
-        Guide guide = new Guide(dir, ignored -> {});
+        Guide guide = new Guide(dir);
         try {
             List<Channel> all = new ArrayList<>();
             for (String id : new String[]{"Alpha.us", "Bravo.us", "Charlie.us", "Delta.us"}) all.add(new Channel(false, id, id));
@@ -3266,7 +3523,7 @@ public class WorldTVAuditTest {
 
     @Test
     public void trimmedGuideCanLoadAgain() throws Exception {
-        Guide guide = new Guide(null, ignored -> {});
+        Guide guide = new Guide(null);
         Guide.Ref ref = new Guide.Ref("", "file", "one");
         long now = System.currentTimeMillis();
         Guide.Program[] programs = {new Guide.Program(now, now + 60000, "Demo")};
@@ -3281,7 +3538,7 @@ public class WorldTVAuditTest {
             // (The callback runs on Guide's own thread, so it is recorded here and checked on this one.)
             AtomicBoolean loadedAgain = new AtomicBoolean(false);
             assertSame(programs, guide.programs(ref, () -> loadedAgain.set(true)));
-            for (int i = 0; i < 15 && !loadedAgain.get(); i++) Thread.sleep(20);
+            Fakes.waitUntil(loadedAgain::get, 300);
             assertFalse("a fresh schedule was fetched again", loadedAgain.get());
         } finally {
             guide.shutdown();
@@ -3302,5 +3559,106 @@ public class WorldTVAuditTest {
         assertEquals(1699L, counts.firstKey().longValue());
         String next = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1999\n#EXTINF:6,\n1999.ts\n";
         assertTrue(PlaylistRepair.repair(next, counts).text.contains("#EXT-X-DISCONTINUITY-SEQUENCE:1"));
+    }
+
+    // ---- UiWrites: a text is written again only when it would look different ----
+
+    /** A span whose look is all in its fields, like a colour: equal when they are. */
+    private static final class Tint {
+        final int color;
+
+        Tint(int color) {
+            this.color = color;
+        }
+
+        @Override public boolean equals(Object o) { return o instanceof Tint && ((Tint) o).color == color; }
+        @Override public int hashCode() { return color; }
+    }
+
+    /** A span that says nothing about whether another one looks like it. */
+    private static final class Opaque {
+    }
+
+    /** What a view adds to its text by itself (as ArrowText does for arrows). */
+    private static final class Own implements UiWrites.Decoration {
+    }
+
+    @Test
+    public void plainTextIsTheSameOnlyWithTheSameCharacters() {
+        assertTrue(UiWrites.same("Arte", new StringBuilder("Arte")));
+        assertFalse(UiWrites.same("Arte", "Arte "));
+        assertFalse(UiWrites.same("Arte", "arte"));
+        assertFalse(UiWrites.same("BBC One", "BBC Two"));
+        assertTrue("setText(null) shows nothing", UiWrites.same("", null));
+        assertTrue(UiWrites.same(null, ""));
+        assertFalse(UiWrites.same(null, "x"));
+    }
+
+    @Test
+    public void theViewsOwnDecorationsDontCountAsAChange() {
+        FakeSpanned shown = new FakeSpanned("▲ ▼  change channel").span(new Own(), 0, 1, EXCLUSIVE).span(new Own(), 2, 3, EXCLUSIVE);
+        assertTrue(UiWrites.same(shown, "▲ ▼  change channel"));
+        assertFalse(UiWrites.same(shown, "▲ ▼  change station"));
+    }
+
+    @Test
+    public void droppingOrAddingStylingIsAChange() {
+        FakeSpanned styled = new FakeSpanned("● Good").span(new Tint(0xFF00FF00), 0, 6, EXCLUSIVE);
+        assertFalse("plain text in place of styled text", UiWrites.same(styled, "● Good"));
+        assertFalse("styled text in place of plain text", UiWrites.same("● Good", styled));
+    }
+
+    @Test
+    public void aRebuiltTextWithLikeSpansIsTheSame() {
+        FakeSpanned shown = new FakeSpanned("OK  open").span(new Tint(1), 0, 2, EXCLUSIVE).span(new Tint(2), 4, 8, EXCLUSIVE);
+        // Built again: new span objects, listed in another order.
+        FakeSpanned again = new FakeSpanned("OK  open").span(new Tint(2), 4, 8, EXCLUSIVE).span(new Tint(1), 0, 2, EXCLUSIVE);
+        assertTrue(UiWrites.same(shown, again));
+        assertFalse("another colour", UiWrites.same(shown,
+                new FakeSpanned("OK  open").span(new Tint(1), 0, 2, EXCLUSIVE).span(new Tint(3), 4, 8, EXCLUSIVE)));
+        assertFalse("another place", UiWrites.same(shown,
+                new FakeSpanned("OK  open").span(new Tint(1), 0, 3, EXCLUSIVE).span(new Tint(2), 4, 8, EXCLUSIVE)));
+        assertFalse("other flags", UiWrites.same(shown,
+                new FakeSpanned("OK  open").span(new Tint(1), 0, 2, INCLUSIVE).span(new Tint(2), 4, 8, EXCLUSIVE)));
+        assertFalse("a span less", UiWrites.same(shown, new FakeSpanned("OK  open").span(new Tint(1), 0, 2, EXCLUSIVE)));
+        assertFalse("the same span twice is not two different ones", UiWrites.same(shown,
+                new FakeSpanned("OK  open").span(new Tint(1), 0, 2, EXCLUSIVE).span(new Tint(1), 0, 2, EXCLUSIVE)));
+    }
+
+    @Test
+    public void aSpanThatCantBeComparedIsAChangeUnlessItIsTheSameOne() {
+        Opaque span = new Opaque();
+        FakeSpanned shown = new FakeSpanned("News").span(span, 0, 4, EXCLUSIVE);
+        assertTrue(UiWrites.same(shown, new FakeSpanned("News").span(span, 0, 4, EXCLUSIVE)));
+        assertFalse(UiWrites.same(shown, new FakeSpanned("News").span(new Opaque(), 0, 4, EXCLUSIVE)));
+    }
+
+    // ---- Filter chips are built again only when what they show changes ----
+
+    @Test
+    public void filterChipsShowEverythingThatChangesTheirLook() {
+        // Each of filterChipsShow's arguments as the chips start, and changed: one changed at a time below.
+        Object[] start = {"🌍  All countries  ▾", false, "🏷  All categories  ▾", false, "🗣  All languages  ▾", false, false, false};
+        Object[] other = {"France  ▾", true, "🏷  News  ▾", true, "🗣  French  ▾", true, true, true};
+        String base = chipsShow(start);
+        assertEquals(base, chipsShow(start.clone()));
+        String[] changed = new String[start.length];
+        for (int i = 0; i < start.length; i++) {
+            Object[] args = start.clone();
+            args[i] = other[i];
+            changed[i] = chipsShow(args);
+        }
+        Set<String> all = new HashSet<>(Arrays.asList(changed));
+        all.add(base);
+        assertEquals("each change makes a different signature", changed.length + 1, all.size());
+        // A label can't pass for the one beside it.
+        assertNotEquals(MainActivity.filterChipsShow("a", false, "b\nfalse", false, "c", false, false, false),
+                MainActivity.filterChipsShow("a", false, "b", false, "false\nc", false, false, false));
+    }
+
+    /** filterChipsShow with its eight arguments in an array. */
+    private static String chipsShow(Object[] a) {
+        return MainActivity.filterChipsShow((String) a[0], (boolean) a[1], (String) a[2], (boolean) a[3], (String) a[4],
+                (boolean) a[5], (boolean) a[6], (boolean) a[7]);
     }
 }

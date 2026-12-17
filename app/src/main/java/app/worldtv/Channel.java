@@ -134,12 +134,12 @@ public class Channel {
         return normalizedName;
     }
 
-    /** Lower-cases and strips accents, so "cote" finds "Côte". */
+    /** Lower-cases and strips accents, so "cote" finds "Côte". A Greek ς counts as σ, as in "ΕΛΛΑΣ" typed for part of a word. */
     static String norm(String s) {
         boolean ascii = true;
         for (int i = 0; i < s.length() && ascii; i++) ascii = s.charAt(i) < 128;
         if (ascii) return s.toLowerCase(Locale.ROOT);
-        return MARKS.matcher(Normalizer.normalize(s, Normalizer.Form.NFD)).replaceAll("").toLowerCase(Locale.ROOT);
+        return MARKS.matcher(Normalizer.normalize(s, Normalizer.Form.NFD)).replaceAll("").toLowerCase(Locale.ROOT).replace('ς', 'σ');
     }
 
     public String key() {
@@ -190,18 +190,10 @@ public class Channel {
         return I18n.f("Stream %d of %d", streams.indexOf(stream) + 1, streams.size());
     }
 
-    /** The line under the name in lists: what the channel has to offer. */
+    /** The line under the name in lists: what the channel has to offer, the same whatever filters are in use (owner). */
     public String meta() {
-        return meta(true, true);
-    }
-
-    /**
-     * The same, leaving out the country or the categories when a filter in use already names them (every row
-     * would say the same).
-     */
-    String meta(boolean country, boolean categories) {
-        if (groupStream() >= 0) return meta(groupStream(), country, categories);
-        StringBuilder sb = about(country, categories);
+        if (groupStream() >= 0) return meta(groupStream());
+        StringBuilder sb = about();
         List<Integer> streams = streams(-1);
         if (streams.size() > 1) sep(sb).append(I18n.f("%d streams", streams.size()));
         String qualities = qualities(streams);
@@ -213,13 +205,9 @@ public class Channel {
 
     /** The line under the name while it plays: only what is true of the stream on screen. */
     String meta(int stream) {
-        return meta(stream, true, true);
-    }
-
-    private String meta(int stream, boolean country, boolean categories) {
-        if (stream < 0 || stream >= sources.size()) return locked(about(country, categories), allGeoBlocked());
+        if (stream < 0 || stream >= sources.size()) return locked(about(), allGeoBlocked());
         Source s = sources.get(stream);
-        StringBuilder sb = about(country, categories);
+        StringBuilder sb = about();
         if (sources.size() > 1) return sep(sb).append(streamLabel(stream)).toString();
         if (s.label != null && !s.label.isEmpty() && !s.label.equals(name)) sep(sb).append(s.label);
         if (s.quality != null && !s.quality.isEmpty()) sep(sb).append(s.quality);
@@ -243,14 +231,10 @@ public class Channel {
     }
 
     private StringBuilder about() {
-        return about(true, true);
-    }
-
-    private StringBuilder about(boolean withCountry, boolean withCategories) {
         StringBuilder sb = new StringBuilder();
-        if (withCountry && !countryName.isEmpty()) sb.append(Util.flag(country)).append(' ').append(I18n.country(country, countryName));
+        if (!countryName.isEmpty()) sb.append(Util.flag(country)).append(' ').append(I18n.country(country, countryName));
         // Channels saved by older versions have commas between their categories.
-        if (withCategories && !tags.isEmpty()) sep(sb).append(tags.replace(", ", BETWEEN));
+        if (!tags.isEmpty()) sep(sb).append(tags.replace(", ", BETWEEN));
         return sb;
     }
 
@@ -381,6 +365,7 @@ public class Channel {
         c.country = Util.opt(o, "country");
         c.countryName = Util.opt(o, "countryName");
         c.tags = Util.opt(o, "tags");
+        if (!c.radio && !id.startsWith("custom:")) c.tags = I18n.savedCategories(c.tags); // your own channels have their own words
         c.logo = Util.optNull(o, "logo");
         JSONArray la = o.optJSONArray("langs");
         if (la != null && la.length() > 0) {

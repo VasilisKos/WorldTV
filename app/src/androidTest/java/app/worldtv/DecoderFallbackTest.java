@@ -52,7 +52,7 @@ public class DecoderFallbackTest {
         thread.start();
         handler = new Handler(thread.getLooper());
         surface = new Surface(new SurfaceTexture(false)); // where a pane's pictures go
-        player = PanePlayers.on(handler, () -> {
+        player = Reach.on(handler, () -> {
             ExoPlayer p = PanePlayers.start(handler, new PaneSelection.Limit(), uri, new AnalyticsListener() {
                 @Override public void onVideoDecoderInitialized(EventTime time, String name, long initializedTimestampMs, long initializationDurationMs) {
                     decoder = name;
@@ -63,18 +63,23 @@ public class DecoderFallbackTest {
         });
         // A second of pictures out of the decoder, counted as WorldTV's freeze check counts them.
         PanePlayers.waitFor(handler, "the pane to play", 20_000,
-                () -> player.isPlaying() && MainActivity.pictures(player.getVideoDecoderCounters()) >= 25,
-                () -> "\n  state " + player.getPlaybackState() + ", decoder " + decoder + ", " + MainActivity.pictures(player.getVideoDecoderCounters()) + " pictures, error "
+                () -> player.isPlaying() && pictures() >= 25,
+                () -> "\n  state " + player.getPlaybackState() + ", decoder " + decoder + ", " + pictures() + " pictures, error "
                         + (player.getPlayerError() == null ? "none" : player.getPlayerError().getErrorCodeName()
                         + ": " + player.getPlayerError().getCause()));
         Log.i(TAG, "played on " + decoder);
         assertNotEquals("played on the hardware decoder it couldn't have", hardware, decoder);
-        assertEquals(Player.STATE_READY, (int) PanePlayers.on(handler, () -> player.getPlaybackState()));
+        assertEquals(Player.STATE_READY, (int) Reach.on(handler, () -> player.getPlaybackState()));
+    }
+
+    /** The pictures out so far; none before there is a decoder. */
+    private int pictures() {
+        return player.getVideoDecoderCounters() == null ? 0 : MainActivity.pictures(player.getVideoDecoderCounters());
     }
 
     @After
     public void release() throws Exception {
-        if (player != null) PanePlayers.on(handler, () -> {
+        if (player != null) Reach.on(handler, () -> {
             player.release();
             return null;
         });

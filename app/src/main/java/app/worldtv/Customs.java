@@ -30,9 +30,11 @@ final class Customs {
         for (Channel c : Channel.listFromJson(prefs.getString("custom", "[]"))) map.put(c.key(), c);
     }
 
+    /** Your own channels or stations, always A to Z (owner, 2026-12-17), on the TV and on the website alike. */
     List<Channel> list(boolean radio) {
         List<Channel> out = new ArrayList<>();
         for (Channel c : map.values()) if (c.radio == radio) out.add(c);
+        I18n.sortByName(out);
         return out;
     }
 

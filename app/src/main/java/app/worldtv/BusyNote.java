@@ -3,7 +3,6 @@ package app.worldtv;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -36,7 +35,7 @@ final class BusyNote extends LinearLayout {
         setPadding(Math.round(14 * dp), Math.round(8 * dp), Math.round(16 * dp), Math.round(8 * dp));
         GradientDrawable back = new GradientDrawable();
         back.setColor(color);
-        back.setCornerRadius(18 * dp);
+        back.setCornerRadius(Palette.PILL * dp); // a pill, like the chips
         setBackground(back);
         setOutlineProvider(null);
         setTranslationZ(dp); // above the pages that come to the front
@@ -48,7 +47,7 @@ final class BusyNote extends LinearLayout {
         label = new TextView(c);
         label.setTextColor(Color.WHITE);
         label.setTextSize(14);
-        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setTypeface(Palette.Type.MEDIUM);
         label.setSingleLine(true);
         addView(label);
         setVisibility(GONE);
@@ -81,7 +80,7 @@ final class BusyNote extends LinearLayout {
     private void update() {
         String newest = null;
         for (String text : jobs.values()) newest = text;
-        if (newest != null && !newest.contentEquals(label.getText())) label.setText(newest);
+        if (newest != null) UiWrites.setIfChanged(label, newest);
         boolean wanted = allowed && !jobs.isEmpty();
         removeCallbacks(wanted ? hide : show);
         if (wanted == up) return;

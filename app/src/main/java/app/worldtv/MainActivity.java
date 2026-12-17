@@ -20,6 +20,7 @@ import android.os.SystemClock;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.database.DataSetObserver;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -40,6 +41,7 @@ import android.view.KeyEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewPropertyAnimator;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -141,6 +143,7 @@ public class MainActivity extends Activity {
     private RadioBrowse radioBrowse;
     private List<Group> radioCountries = Collections.emptyList();
     private boolean loadingMore, globeLoading;
+    private Runnable globeNext; // the globe to open once the map has loaded
     private volatile int loadToken;
 
     // Sleep timer
@@ -151,7 +154,7 @@ public class MainActivity extends Activity {
     private FrameLayout radioStage;
     private LinearLayout radioStageCard;
     private ImageView radioStageLogo;
-    private TextView radioStageIcon, radioStageName, radioStageMeta, radioStageTrack, radioStageClock;
+    private TextView radioStageName, radioStageMeta, radioStageTrack, radioStageClock;
     private int radioDriftStep;
 
     // Full-screen quick menu (→ in full screen)
@@ -159,7 +162,7 @@ public class MainActivity extends Activity {
     private LinearLayout quickMenuRows;
     private TextView quickMenuTitle;
     private int choiceReturnRow = -1, subMenuReturnRow = -1;
-    /** The options submenu open (Closed Captions, Stream health), to go back to from one of its choices. */
+    /** The options submenu open (Closed captions, Stream health), to go back to from one of its choices. */
     private java.util.function.IntConsumer subMenu;
 
     // Multi-view (2 to 4 channels playing simultaneously)
@@ -178,7 +181,6 @@ public class MainActivity extends Activity {
     private LinearLayout splitBar;
     private TextView splitHint;
     private final PressOrHold fullscreenOk = new PressOrHold();
-    private Drawable badgeBgActive, badgeBgIdle;
     private SplitOutline splitOutline;
 
     // Multi-view channel picker (OK on any pane to quickly swap its stream)
@@ -207,28 +209,46 @@ public class MainActivity extends Activity {
     /** Counts radio lookups, so only the newest one fills the picker. */
     private volatile int splitPickerLoad;
     private final Map<Integer, ListCursor> pickerPositions = new HashMap<>();
-    private final Map<Group, ListCursor> browsePositions = new HashMap<>();
     // Companion website overlay
     private FrameLayout backupOverlay;
     private TextView backupUrlText, backupCloseButton;
-    private BackupServer backupServer;
+    /** The address as a QR code, beside it, while there is one to show. */
+    private LinearLayout backupQrBox;
+    private ImageView backupQr;
+    private volatile BackupServer backupServer;
 
     private FrameLayout root;
     private BusyNote busy;
     private View playerFocus; // holds the highlight in full screen
-    private LinearLayout browse, infoBar, infoBadges;
+    private FrameLayout browse;
+    /** The left menu's own layer, over the browse screen and over Stats. */
+    private FrameLayout menuLayer;
+    private LinearLayout infoBar, infoBadges;
     private ListView leftList, channelList;
     private TextView middleCount;
     private LinearLayout leftPane, midPane, rightPane;
     private boolean leftCollapsed;
-    private TextView modeTv, modeRadio, globeName, globeMeta, middleTitle, emptyText, nowName, nowMeta, infoName, infoMeta, infoProgram, infoDescription, infoHint;
+    private LinearLayout menuHeader;
+    private TextView menuTitle, modeTv, modeRadio, globeName, globeMeta, middleTitle, emptyText, nowName, nowMeta, nowTrack, infoName, infoMeta, infoProgram, infoDescription, infoHint;
     private EditText searchBox;
     // Search & browse (TV): chip rows under the search box; the country and category narrow the results.
-    private LinearLayout browseTabs, browseBar, recentSearchRow, browseCountryRow;
+    private LinearLayout browseBar, recentSearchRow, browseCountryRow;
+    private TextView browseRandom;
     private String browseCountry, browseCategory;
     private static final int MAX_RECENT_SEARCHES = 8;
-    /** Text size (sp) of the entries in the left menu and in Settings' section list: one size for both. */
-    private static final int MENU_TEXT_SP = 17;
+    /** The left column's width: the menu on the browse screen and the section list in Settings line up. */
+    private static final int LEFT_COLUMN_DP = 262;
+    /**
+     * The preview picture, 16:9, and the margins of the corner it sits in: one size and place on the browse screen
+     * and in the Guide (owner, 2026-12-17).
+     */
+    static final int PREVIEW_W = 320, PREVIEW_H = 180, PREVIEW_TOP = 24, PREVIEW_RIGHT = 40;
+    /** The left menu's width folded (a rail of icons, as in Rewind) and open (its column and padding). */
+    static final int RAIL_DP = 76, MENU_SIDE = 14, MENU_TOP = 24, LEFT_OPEN_DP = LEFT_COLUMN_DP + 2 * MENU_SIDE;
+    /** How far in the globe over the open menu starts, to be centred over the entries' icons. */
+    private static final int MENU_LOGO_IN = 6;
+    /** The left menu's row height in px, shared out by {@link #fitMenu()}; 0 before the menu is laid out. */
+    private int menuRowPx;
     private FrameLayout globeOverlay;
     private GlobeView globe;
     private View previewSlot;
@@ -244,18 +264,17 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         Diagnostics.install(this);
         super.onCreate(state);
-        getWindow().setBackgroundDrawable(new ColorDrawable(BG));
         prefs = getSharedPreferences("worldtv", MODE_PRIVATE);
         statePrefs = getSharedPreferences("worldtv_state", MODE_PRIVATE);
         I18n.set(setting("lang", "auto"));
         loadBrowse();
         radioBrowse = new RadioBrowse(statePrefs);
         tv = new TvRepository();
-        radio = new RadioRepository();
+        radio = new RadioRepository(new File(getCacheDir(), "radio")); // its own folder: clear() empties it
         applyRefreshInterval();
         channelGroups = new ChannelGroups(prefs, I18n.t("Favorites"));
-        JSONObject choices = streamChoices();
-        channelGroups.setStreams(choices::optString);
+        Map<String, String> choices = streamChoices();
+        channelGroups.setStreams(key -> choices.getOrDefault(key, ""));
         recents = new Recents(prefs);
         customs = new Customs(prefs);
         stats = new Stats(prefs);
@@ -265,10 +284,11 @@ public class MainActivity extends Activity {
         backupRestore = new BackupRestore(prefs, stats);
         prefs.registerOnSharedPreferenceChangeListener(prefsWatch);
         images = new ImageLoader(new File(getCacheDir(), "logos"));
+        images.onShown = this::shadeLogoTile;
         File guideDir = new File(getFilesDir(), "guide");
         //noinspection ResultOfMethodCallIgnored
         guideDir.mkdirs();
-        guide = new Guide(guideDir, on -> postUi(() -> guideUpdating(on)));
+        guide = new Guide(guideDir);
         applyGuideAhead();
         // Downloads that a closed WorldTV left half-written would otherwise stay in storage for good.
         File filesDir = getFilesDir();
@@ -279,6 +299,8 @@ public class MainActivity extends Activity {
         });
         buildUi();
         setContentView(root);
+        // The root paints every pixel (pageBackground), so the window's own background would only be drawn over.
+        getWindow().setBackgroundDrawable(null);
         leftOff = takeLeftOff();
         radioMode = startsWhereLeft() ? prefs.getBoolean("radioMode", false) : setting("startMode", "left").equals("radio");
         if (prefs.getBoolean("reopenSettings", false)) {
@@ -321,9 +343,8 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(statsTick);
         ui.postDelayed(statsTick, 30_000);
         if (guideShowing()) {
-            ui.removeCallbacks(guideTick);
-            fillGuide(); // resume background checks
-            guideTick.run(); // programs have moved on while WorldTV was away
+            fillGuide(); // resume background checks; programs have moved on while WorldTV was away
+            scheduleGuideTick();
         }
     }
 
@@ -333,7 +354,7 @@ public class MainActivity extends Activity {
         Diagnostics.offScreen();
         saveLeftOff();
         stopped = true;
-        ui.removeCallbacks(radioStageTick);
+        stopRadioStageTick();
         ui.removeCallbacks(hideInfo);
         setInfoVisible(false);
         ui.removeCallbacks(hideSplitBar);
@@ -450,71 +471,81 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         root = new FrameLayout(this);
-        root.setBackgroundColor(BG);
+        rootBackground = pageBackground();
+        root.setBackground(rootBackground);
 
-        browse = new LinearLayout(this);
-        browse.setOrientation(LinearLayout.HORIZONTAL);
-        browse.setPadding(dp(40), dp(24), dp(40), dp(24));
+        // The list and the preview keep their place; the left menu lies over them, a rail of icons while folded
+        // (like Rewind's), so folding and unfolding it never lays them out again and the preview keeps its size.
+        browse = new FrameLayout(this);
         root.addView(browse, new FrameLayout.LayoutParams(MATCH, MATCH));
-        busy = new BusyNote(this, ACCENT);
+        LinearLayout columns = new LinearLayout(this);
+        columns.setOrientation(LinearLayout.HORIZONTAL);
+        columns.setPadding(dp(RAIL_DP + 22), dp(PREVIEW_TOP), dp(PREVIEW_RIGHT), dp(24));
+        browse.addView(columns, new FrameLayout.LayoutParams(MATCH, MATCH));
+        busy = new BusyNote(this, PILL_ON);
         FrameLayout.LayoutParams note = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         note.bottomMargin = dp(14); // below the key hints
         root.addView(busy, note);
 
         // Left column: title, the TV / Radio switch, then the menu
         LinearLayout left = vbox();
+        left.setBackgroundColor(MENU);
+        left.setElevation(dp(12)); // it starts open, over the list
+        left.setPadding(dp(MENU_SIDE), dp(MENU_TOP), dp(MENU_SIDE), dp(MENU_TOP));
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        // The app's own icon, with slightly rounded corners, then the name.
-        android.widget.ImageView logo = new android.widget.ImageView(this);
-        logo.setImageResource(R.mipmap.ic_launcher);
-        logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        logo.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override
-            public void getOutline(View v, android.graphics.Outline o) {
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(7));
-            }
-        });
-        logo.setClipToOutline(true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(32), dp(32));
-        lp.leftMargin = dp(4);
-        header.addView(logo, lp);
-        TextView title = text(22, TEXT, true);
-        title.setText("WorldTV");
-        title.setSingleLine(true);
-        title.setPadding(dp(10), 0, 0, 0);
-        header.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1));
+        // The globe of the app's icon, white on the menu's blue like the icons under it (owner), then the name: each
+        // in line with the entries' icons and names.
+        View logo = new View(this);
+        logo.setBackground(new GlyphDrawable("🌐", 1));
+        header.setPadding(dp(MENU_LOGO_IN), 0, 0, 0);
+        header.addView(logo, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        menuHeader = header;
+        menuTitle = text(TITLE_SP, TEXT, true);
+        menuTitle.setText("WorldTV");
+        menuTitle.setSingleLine(true);
+        menuTitle.setPadding(dp(3), 0, 0, 0);
+        header.addView(menuTitle, new LinearLayout.LayoutParams(0, WRAP, 1));
         left.addView(header);
 
         // TV / Radio sit on their own row, in one tray, so they read as a switch rather than more buttons.
         LinearLayout modes = new LinearLayout(this);
         modes.setPadding(dp(4), dp(4), dp(4), dp(4));
-        modes.setBackground(round(PANEL, 0xFF2A3341, dp(1)));
-        modeTv = modeButton("📺 TV");
-        modeRadio = modeButton("📻 " + I18n.t("Radio"));
-        LinearLayout.LayoutParams m1 = new LinearLayout.LayoutParams(0, WRAP, 1);
-        m1.rightMargin = dp(4);
-        modes.addView(modeTv, m1);
+        modes.setClipToPadding(false); // room for the highlighted one to lift
+        modes.setBackground(round(BG, 0, 0, PILL)); // a well in the menu's panel
+        modeTv = modeButton(kindIcon(false) + " " + I18n.t("TV"));
+        modeRadio = modeButton(kindIcon(true) + " " + I18n.t("Radio"));
+        // 4 dp between the two, and none beside the one left alone in the folded menu.
+        android.graphics.drawable.GradientDrawable gap = new android.graphics.drawable.GradientDrawable();
+        gap.setSize(dp(4), 0);
+        modes.setDividerDrawable(gap);
+        modes.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        modes.addView(modeTv, new LinearLayout.LayoutParams(0, WRAP, 1));
         modes.addView(modeRadio, new LinearLayout.LayoutParams(0, WRAP, 1));
         LinearLayout.LayoutParams mlpModes = new LinearLayout.LayoutParams(MATCH, WRAP);
         mlpModes.topMargin = dp(12);
         left.addView(modes, mlpModes);
 
         leftList = list();
+        leftList.setDividerHeight(dp(MENU_GAP_DP));
         groupAdapter = new GroupAdapter();
         leftList.setAdapter(groupAdapter);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(MATCH, 0, 1);
         llp.topMargin = dp(12);
         left.addView(leftList, llp);
-        browse.addView(left, new LinearLayout.LayoutParams(dp(262), MATCH));
+        leftList.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot) v.post(this::fitMenu);
+        });
+        menuLayer = new FrameLayout(this);
+        menuLayer.addView(left, new FrameLayout.LayoutParams(dp(LEFT_OPEN_DP), MATCH));
         leftPane = left;
 
         // Middle column: channel list
         LinearLayout mid = vbox();
-        middleTitle = marquee(text(18, TEXT, true), true);
+        middleTitle = marquee(text(HEADING_SP, TEXT, true), true);
         middleTitle.setPadding(dp(6), dp(4), 0, dp(10));
         // The count sits apart from the title so a long country name can't push it off screen.
-        middleCount = text(16, MUTED, false);
+        middleCount = text(ROW_SP, MUTED, false);
         middleCount.setSingleLine(true);
         middleCount.setPadding(dp(12), dp(6), dp(4), dp(10));
         LinearLayout titleRow = new LinearLayout(this);
@@ -522,7 +553,9 @@ public class MainActivity extends Activity {
         titleRow.addView(middleTitle, new LinearLayout.LayoutParams(0, WRAP, 1));
         titleRow.addView(middleCount, new LinearLayout.LayoutParams(WRAP, WRAP));
         mid.addView(titleRow);
-        browseTabs = tabRow(mid, this::openBrowseTab);
+        // Over the list only Random, the one tab of the pop-up's that the left menu doesn't hold: alone, it shows its name.
+        browseRandom = (TextView) tabRow(mid, new String[]{tabLabels()[TAB_RANDOM]}, tab -> playRandomHere()).getChildAt(0);
+        browseRandom.setText(browseRandom.getContentDescription());
         searchBox = searchField(false);
         searchBox.setVisibility(View.GONE);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, WRAP);
@@ -539,9 +572,19 @@ public class MainActivity extends Activity {
 
         FrameLayout listFrame = new FrameLayout(this);
         channelList = list();
+        fadeEdges(channelList, 40);
         channelAdapter = new ChannelAdapter(false);
         channelList.setAdapter(channelAdapter);
-        emptyText = text(16, MUTED, false);
+        channelAdapter.registerDataSetObserver(new DataSetObserver() {
+            private boolean empty = true;
+
+            @Override public void onChanged() {
+                if (channelAdapter.getCount() == 0 == empty) return;
+                empty = !empty;
+                updateHints(getCurrentFocus()); // whether ▼ and ▶ have a list to go to
+            }
+        });
+        emptyText = text(ROW_SP, MUTED, false);
         emptyText.setGravity(Gravity.CENTER);
         emptyText.setPadding(dp(24), dp(24), dp(24), dp(24));
         listFrame.addView(channelList, new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -549,41 +592,69 @@ public class MainActivity extends Activity {
         channelList.setEmptyView(emptyText);
         mid.addView(listFrame, new LinearLayout.LayoutParams(MATCH, 0, 1));
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, MATCH, 1);
-        mlp.leftMargin = dp(18);
         mlp.rightMargin = dp(18);
-        browse.addView(mid, mlp);
+        columns.addView(mid, mlp);
         midPane = mid;
 
         // Right column: preview + now playing + remote hints
         LinearLayout right = vbox();
         previewSlot = new View(this);
-        right.addView(previewSlot, new LinearLayout.LayoutParams(dp(320), dp(180)));
-        nowName = marquee(text(18, TEXT, true), true);
+        right.addView(previewSlot, new LinearLayout.LayoutParams(dp(PREVIEW_W), dp(PREVIEW_H)));
+        nowName = marquee(text(HEADING_SP, TEXT, true), true);
         nowName.setPadding(0, dp(14), 0, dp(4));
         nowName.setText(I18n.t("Nothing playing"));
         right.addView(nowName);
         nowMeta = text(14, MUTED, false);
         nowMeta.setMaxLines(3);
         right.addView(nowMeta);
-        hintsView = text(14, MUTED, false);
+        nowTrack = songLine(14, 0);
+        right.addView(nowTrack);
+        hintsView = text(HINT_SP, MUTED, false);
         hintsView.setLineSpacing(dp(3), 1f);
         hintsView.setPadding(0, dp(18), 0, 0);
         right.addView(hintsView);
         // The data sources and disclaimer are on the Settings page; here they would run off the bottom.
-        browse.addView(right, new LinearLayout.LayoutParams(dp(320), MATCH));
+        columns.addView(right, new LinearLayout.LayoutParams(dp(PREVIEW_W), MATCH));
         rightPane = right;
-        // The menu folds away while browsing a list, so the list and preview get the whole screen.
-        root.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {
+        // The menu folds to its rail of icons while browsing a list.
+        root.getViewTreeObserver().addOnGlobalFocusChangeListener((before, now) -> {
+            // When the highlight goes from a row to the page around it (Stats, scrolled on), Android names the page as
+            // the view before too.
+            View was = before != now ? before : lastFocus != now ? lastFocus : null;
+            lastFocus = now;
+            coverBrowse(); // a page that just opened has taken the focus from the browse screen under it
             if (was != null && marqueeRows.containsKey(was)) was.setSelected(false);
             if (now != null && marqueeRows.containsKey(now)) now.setSelected(true);
-            if (now == null || fullscreen) return;
-            if (isInside(now, midPane)) setLeftCollapsed(true);
-            else if (isInside(now, leftPane)) setLeftCollapsed(false);
-            updateHints(now);
+            if (was != null && liftable.contains(was) && was.isAttachedToWindow()) lift(was, false); // not a chip just replaced
+            if (now != null && liftable.contains(now)) lift(now, true);
+            if (was != null && iconChips.contains(was)) showName(was, false);
+            if (now != null && iconChips.contains(now)) showName(now, true);
+            // Each screen's keys follow the highlight inside it, not into a pop-up over it.
+            if (isInside(now, splitPickerOverlay)) showSplitPickerKeys(now);
+            if (globeFromStats) showExploredKeys(now);
+            if (isInside(now, guidePage)) showGuideKeys(now);
+            if (isInside(now, settingsOverlay)) showSettingsKeys(now);
+            if (fullscreen) return;
+            if (isInside(now, midPane)) {
+                setLeftCollapsed(true);
+            } else if (isInside(now, leftPane)) {
+                refreshRecent();
+                setLeftCollapsed(false);
+            } else if (isInside(now, statsOverlay)) {
+                setLeftCollapsed(true);
+                if (!isInside(was, statsOverlay)) showStatsKeys(now);
+                return;
+            } else {
+                return;
+            }
+            if (statsShowing()) showStatsKeys(now);
+            else updateHints(now);
         });
 
         for (int i = 0; i < panes.length; i++) panes[i] = new Pane();
         panes[0].status(I18n.t("Pick a channel"));
+        buildStats();
+        root.addView(menuLayer, new FrameLayout.LayoutParams(MATCH, MATCH)); // over the lists and over Stats
         buildHealthTile();
         playerFocus = new View(this);
         playerFocus.setVisibility(View.GONE);
@@ -600,12 +671,11 @@ public class MainActivity extends Activity {
         infoBar = vbox();
         infoBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> liftOverlays());
         infoBar.setPadding(dp(56), dp(48), dp(56), dp(32));
-        infoBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{0xE6000000, 0x00000000}));
+        infoBar.setBackground(bottomShade());
         infoName = marquee(text(26, Color.WHITE, true), true);
-        infoMeta = marquee(text(16, 0xFFD0D7DE, false), true);
+        infoMeta = marquee(text(16, TEXT, false), true);
         infoMeta.setPadding(0, dp(4), 0, dp(8));
-        infoHint = text(13, 0xFFA0A8B0, false);
+        infoHint = text(HINT_SP, TEXT, false); // over the picture: as bright as the text above it
         infoBar.addView(infoName);
         infoBar.addView(infoMeta);
         infoProgram = marquee(text(18, Color.WHITE, true), true);
@@ -630,11 +700,19 @@ public class MainActivity extends Activity {
         leftList.setOnItemClickListener((parent, view, position, id) -> {
             if (position < 0 || position >= groups.size()) return;
             Group g = groups.get(position);
+            listFromMenu = true;
+            if (g.type == Group.STATS) {
+                if (statsShowing() && !statsRecap) focusStats(); // where it was left, as a list is
+                else showStats();
+                return;
+            }
+            menuCursor = currentGroup;
+            if (statsShowing()) closeStats();
+            else markMenu(); // not the entry chosen: a page that covers the menu is gone when the menu is back (openGroup marks a list)
             if (g.type == Group.REFRESH) { refresh(); return; }
             if (g.type == Group.GUIDE) { showGuide(); return; }
             if (g.type == Group.GLOBE) { showGlobe(); return; }
             if (g.type == Group.SETTINGS) { showSettings(); return; }
-            if (g.type == Group.STATS) { showStats(); return; }
             if (g != currentGroup) openGroup(g);
             else if (restoreGuideFocus()) return;
             if (g.type == Group.SEARCH) {
@@ -664,6 +742,12 @@ public class MainActivity extends Activity {
                 onChannelClicked(position - nc);
             }
         });
+        channelList.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (channelList.hasFocus() && onFolder() != hintsForFolder) updateHints(channelList);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
         channelList.setOnItemLongClickListener((parent, view, position, id) -> {
             longPressRow(position);
             return true;
@@ -691,7 +775,6 @@ public class MainActivity extends Activity {
         buildGuide();
         buildGlobe();
         buildSettings();
-        buildStats();
         buildAddCustom();
         buildUpdatePopup();
 
@@ -724,43 +807,92 @@ public class MainActivity extends Activity {
     private void updateHints(View f) {
         if (hintsView == null) return;
         List<String> h = new ArrayList<>();
-        if (f == leftList) {
-            h.add("OK  ·  open");
-            h.add("▶  ·  go into the list");
-            h.add("Hold ▲  ·  jump to the TV / Radio switch");
-            h.add("BACK  ·  exit");
-        } else if (f == modeTv || f == modeRadio) {
-            h.add("OK  ·  switch between TV and Radio");
-            h.add("▼  ·  back to the menu");
+        if (menuKeys(f, h)) {
+            // all there is to say
         } else if (f == searchBox) {
-            h.add("OK  ·  search");
-            h.add("Type a name, then ✓ on the keyboard");
-            h.add("▼  ·  results");
-            h.add("◀  ·  show the menu");
-        } else if (f != null && f.getParent() == browseTabs) {
-            h.add(browseTabs.indexOfChild(f) == TAB_RANDOM ? "OK  ·  play something from this list" : "OK  ·  open");
-            h.add("◀ ▶  ·  other lists");
-            h.add("▼  ·  results");
+            h.add(I18n.t("OK  ·  search"));
+            h.add(I18n.t("Type a name, then ✓ on the keyboard"));
+            h.add(I18n.t("▼  ·  filters"));
+            menuHints(h);
+        } else if (f == browseRandom) {
+            h.add(I18n.t(randomElsewhere() ? "OK  ·  play something from your search" : "OK  ·  play something from this list"));
+            if (searchBox.getVisibility() == View.VISIBLE) h.add(I18n.t("▼  ·  search box"));
+            else if (onGroupPage()) h.add(I18n.t("▼  ·  choose a group"));
+            else if (channelAdapter.getCount() > 0) h.add(I18n.t("▼  ·  results"));
+            menuHints(h);
         } else if (f != null && (f.getParent() == recentSearchRow || f.getParent() == browseCountryRow)) {
-            h.add("OK  ·  choose");
-            h.add("◀ ▶  ·  other filters");
-            h.add("▼  ·  results");
+            h.add(I18n.t("OK  ·  choose"));
+            if (!onGroupPage()) h.add(I18n.t("◀ ▶  ·  other filters")); // there it is the group and what can be done with it
+            if (channelAdapter.getCount() > 0) h.add(I18n.t("▼  ·  results"));
+            h.add(I18n.t(listFromMenu ? "BACK  ·  show the menu" : "BACK  ·  exit")); // ◀ goes there only from the first one
+        } else if (hintsForFolder = f == channelList && onFolder()) {
+            // A country or category found by searching, or My channels' "Add a channel": nothing to play or to hold.
+            h.add(I18n.t("OK  ·  open"));
+            listHints(h);
         } else {
             // The channel / station list (also the default before anything has focus).
             boolean custom = currentGroup != null && currentGroup.type == Group.CUSTOM;
-            h.add("OK  ·  play in the preview");
-            if (current() != null) h.add("▶ / OK again  ·  watch full screen");
-            h.add(custom ? "Hold OK  ·  remove from this list" : "Hold OK  ·  add to or remove from a group");
-            if (browseBar.getVisibility() == View.VISIBLE) {
-                h.add(currentGroup != null && currentGroup.type == Group.GROUPS ? "▲ at the top  ·  choose a group" : "▲ at the top  ·  go to the filters");
-            }
-            if (channelListJumpsByLetter()) h.add("Hold ▲ ▼  ·  jump by letter");
-            h.add("◀  ·  show the menu");
+            h.add(I18n.t("OK  ·  play in the preview"));
+            if (current() != null) h.add(I18n.t("▶ / OK again  ·  watch full screen"));
+            h.add(I18n.t(custom ? "Hold OK  ·  remove from this list" : "Hold OK  ·  add to or remove from a group"));
+            listHints(h);
             // ↑ ↓ to change channel is shown on the full-screen info bar itself.
         }
-        String[] lines = new String[h.size()];
-        for (int i = 0; i < lines.length; i++) lines[i] = I18n.t(h.get(i));
-        hintsView.setText(KeyHints.lines(lines));
+        UiWrites.setIfChanged(hintsView, KeyHints.lines(h.toArray(new String[0]))); // the same words aren't drawn anew
+    }
+
+    /** The open menu's keys, or those of the TV / Radio switch over it; false where the highlight is in neither. */
+    private boolean menuKeys(View f, List<String> h) {
+        if (f == leftList) {
+            h.add(I18n.t("OK  ·  open"));
+            if (!statsShowing() && listOpens()) h.add(I18n.t("▶  ·  go into the list"));
+            h.add(I18n.t("Hold ▲  ·  jump to the TV / Radio switch"));
+            if (statsShowing()) {
+                h.add(I18n.t("▶ or BACK  ·  close the menu"));
+                return true;
+            }
+        } else if (f == modeTv || f == modeRadio) {
+            h.add(I18n.t("◀ ▶  ·  TV or Radio"));
+            h.add(I18n.t("OK  ·  choose"));
+            h.add(I18n.t("▼  ·  back to the menu"));
+        } else {
+            return false;
+        }
+        h.add(I18n.t("BACK  ·  close the menu"));
+        return true;
+    }
+
+    /** The keys of every row in the list. */
+    private void listHints(List<String> h) {
+        if (browseBar.getVisibility() == View.VISIBLE) {
+            h.add(I18n.t(onGroupPage() ? "▲ at the top  ·  choose a group" : "▲ at the top  ·  go to the filters"));
+        }
+        if (jumpsByLetter(channelList)) h.add(I18n.t("Hold ▲ ▼  ·  jump by letter"));
+        menuHints(h);
+    }
+
+    /** Where ◀ and BACK go from the list and what is over it. */
+    private void menuHints(List<String> h) {
+        h.add(I18n.t(listFromMenu ? "◀ or BACK  ·  show the menu" : "◀  ·  show the menu"));
+        if (!listFromMenu) h.add(I18n.t("BACK  ·  exit"));
+    }
+
+    /** Whether the hints are those of a row that opens something, so that they change only between such rows and channels. */
+    private boolean hintsForFolder;
+
+    /** Whether the highlighted row of the list opens something, rather than being a channel. */
+    private boolean onFolder() {
+        int at = channelList.getSelectedItemPosition();
+        return at >= 0 && at < shownCountries.size();
+    }
+
+    private boolean onGroupPage() {
+        return currentGroup != null && currentGroup.type == Group.GROUPS;
+    }
+
+    /** Whether ▶ in the menu has somewhere to go (enterList). */
+    private boolean listOpens() {
+        return channelAdapter.getCount() > 0 || onGroupPage() || currentGroup != null && currentGroup.type == Group.SEARCH;
     }
 
     private static boolean isInside(View v, View parent) {
@@ -770,18 +902,29 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    /** Hides the left menu and widens the list and preview, or brings the menu back. */
+    /**
+     * Folds the left menu to a rail of its icons, or opens it out over the list with its names. Only the menu
+     * changes: the list and the preview stay where they are, at their size.
+     */
     private void setLeftCollapsed(boolean collapsed) {
         if (collapsed == leftCollapsed) return;
         leftCollapsed = collapsed;
-        leftPane.setVisibility(collapsed ? View.GONE : View.VISIBLE);
-        LinearLayout.LayoutParams m = (LinearLayout.LayoutParams) midPane.getLayoutParams();
-        m.leftMargin = collapsed ? 0 : dp(18);
-        midPane.setLayoutParams(m);
-        int w = collapsed ? dp(440) : dp(320);
-        rightPane.getLayoutParams().width = w;
-        rightPane.setLayoutParams(rightPane.getLayoutParams());
-        previewSlot.setLayoutParams(new LinearLayout.LayoutParams(w, w * 9 / 16));
+        leftPane.getLayoutParams().width = dp(collapsed ? RAIL_DP : LEFT_OPEN_DP);
+        leftPane.setLayoutParams(leftPane.getLayoutParams());
+        leftPane.setElevation(collapsed ? 0 : dp(12)); // open, it casts a shadow on the list it covers
+        menuTitle.setVisibility(collapsed ? View.GONE : View.VISIBLE);
+        menuHeader.setGravity(collapsed ? Gravity.CENTER : Gravity.CENTER_VERTICAL); // the logo over the icons
+        menuHeader.setPadding(collapsed ? 0 : dp(MENU_LOGO_IN), 0, 0, 0);
+        showModeButtons();
+        groupAdapter.notifyDataSetChanged(); // the rows' names, or only their icons
+    }
+
+    /** TV and Radio, by name; folded, only the one in use, by its icon. */
+    private void showModeButtons() {
+        for (TextView b : new TextView[]{modeTv, modeRadio}) {
+            b.setVisibility(!leftCollapsed || b.isSelected() ? View.VISIBLE : View.GONE);
+            showName(b, !leftCollapsed);
+        }
     }
 
     // A horizontal round trip should preserve the cursor, even if a different channel is playing.
@@ -808,7 +951,42 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    /**
+     * From the menu into the list (or Stats) that is showing, where the highlight was before, which folds the menu. An
+     * empty list (nothing in Recent yet, say) keeps it in the menu.
+     * @param toStay not just closing the menu: BACK comes back to it
+     */
+    private void enterList(boolean toStay) {
+        listFromMenu = toStay;
+        if (statsShowing()) {
+            focusStats();
+            return;
+        }
+        int pos = leftList.getSelectedItemPosition();
+        if (pos >= 0 && pos < groups.size()) menuCursor = groups.get(pos);
+        if (restoreGuideFocus()) return;
+        if (currentGroup != null && currentGroup.type == Group.SEARCH) {
+            enterBrowse();
+        } else if (channelAdapter.getCount() > 0) {
+            channelList.requestFocus();
+        } else if (onGroupPage()) {
+            browseFilterTarget().requestFocus();
+        }
+    }
+
+    /**
+     * BACK goes back the way the list was come to: to the menu when it was opened from there (owner, 2026-12-17). BACK
+     * there closes the menu again, and then leaves WorldTV, as it does where the list was there from the start.
+     */
+    private boolean listFromMenu;
+
     private void backToMenu() {
+        if (statsShowing()) {
+            statsFocus = getCurrentFocus();
+            openMenu();
+            leftList.setSelection(menuRowShown());
+            return;
+        }
         rememberGuideFocus();
         int pos = groups.indexOf(menuCursor);
         if (pos < 0) pos = groups.indexOf(currentGroup);
@@ -817,16 +995,44 @@ public class MainActivity extends Activity {
     }
 
     private boolean anyOverlayShowing() {
-        return settingsShowing() || statsShowing() || globeShowing() || guideShowing() || updatePopupShowing()
+        return statsShowing() || overlayOverStats();
+    }
+
+    /** Any overlay but Stats, which is a page beside the menu, like a list. */
+    private boolean overlayOverStats() {
+        return settingsShowing() || globeShowing() || guideShowing() || updatePopupShowing()
                 || addCustomShowing() || backupShowing() || listPickerShowing()
                 || quickMenuShowing() || splitPickerShowing() || syncQuestionShowing();
     }
 
-    /** Moves focus to the left menu, unfolding it first if it is hidden. */
+    /** Moves focus to the left menu, opening it out first if it is folded to its rail. */
     private void focusLeft() {
-        if (anyOverlayShowing()) return; // don't pull focus out from under an overlay
+        // Don't pull focus out from under an overlay. The menu opens over Stats, though, and moves on there.
+        if (anyOverlayShowing() && !(statsShowing() && menuHasFocus())) return;
+        openMenu();
+    }
+
+    private void openMenu() {
         setLeftCollapsed(false);
-        leftList.requestFocus();
+        if (!leftList.requestFocus()) focusSwitch(); // empty while the lists are downloaded again
+    }
+
+    /** To the TV / Radio switch, on the mode in use. */
+    private void focusSwitch() {
+        (radioMode ? modeRadio : modeTv).requestFocus();
+    }
+
+    /** The menu's entry for what is on screen: Stats, or the list. */
+    private int menuRowShown() {
+        if (!statsShowing()) return groups.indexOf(currentGroup);
+        for (int i = 0; i < groups.size(); i++) if (groups.get(i).type == Group.STATS) return i;
+        return -1;
+    }
+
+    private void markMenu() {
+        int pos = menuRowShown();
+        if (pos >= 0) leftList.setItemChecked(pos, true);
+        else if (leftList.getCheckedItemPosition() >= 0) leftList.setItemChecked(leftList.getCheckedItemPosition(), false);
     }
 
     // ------------------------------------------------------------------ settings
@@ -993,15 +1199,14 @@ public class MainActivity extends Activity {
     }
 
     private void buildSettings() {
-        settingsOverlay = new FrameLayout(this);
-        settingsOverlay.setBackgroundColor(BG);
+        settingsOverlay = new Page();
+        settingsOverlay.setBackground(pageBackground());
         settingsOverlay.setVisibility(View.GONE);
         settingsScroll = new ScrollView(this);
         settingsScroll.setFocusable(false);
         settingsScroll.setVerticalScrollBarEnabled(false);
         // Keeps the focused row clear of the screen edges (and fades rows scrolling out of view).
-        settingsScroll.setVerticalFadingEdgeEnabled(true);
-        settingsScroll.setFadingEdgeLength(dp(56));
+        fadeEdges(settingsScroll, 56);
         settingsScroll.setClipToPadding(true); // drawing into the padding misplaced the edge fade
         settingsScroll.setPadding(0, dp(12), 0, dp(28));
         LinearLayout col = vbox();
@@ -1009,16 +1214,14 @@ public class MainActivity extends Activity {
         col.addView(settingsRows);
 
         LinearLayout nav = vbox();
-        TextView title = text(24, TEXT, true);
-        title.setText(Group.settingsLabel());
-        title.setPadding(dp(10), 0, 0, dp(4));
-        nav.addView(title);
-        TextView sub = text(13, MUTED, false);
-        sub.setText(KeyHints.row(I18n.t("OK  choose  ·  ◀ or BACK  go back")));
-        sub.setPadding(dp(10), 0, 0, dp(14));
-        nav.addView(sub);
+        // As big as WorldTV's name over the menu, and in line with the sections' names.
+        TextView[] heading = titleBlock(nav, Group.settingsLabel(), "", false);
+        settingsKeys = heading[1];
+        for (TextView t : heading) t.setPadding(dp(10), t.getPaddingTop(), 0, t.getPaddingBottom());
+        heading[1].setTextColor(MENU_MUTED);
         settingsNav = vbox();
         nav.addView(settingsNav);
+        showSettingsKeys(null);
 
         header("Language");
         choice("lang", "Menu language", "Language for menus and messages", I18n.CODES, I18n.NAMES, "auto",
@@ -1030,14 +1233,9 @@ public class MainActivity extends Activity {
 
         header("Browsing");
         subheader("Lists");
-        choice("sortOrder", "Sort lists", "Channels and stations by name, or what you play most first",
-                new String[]{"az", "mine"}, new String[]{"A–Z", "Most played by you"},
-                "az", () -> {
-                    reopenCurrentGroup();
-                });
         choice("recentCount", "Recently played", "How many to remember, for TV and for radio",
                 new String[]{"0", "5", "10", "20", "50"}, new String[]{"Off", "5", "10", "20", "50"}, String.valueOf(DEFAULT_RECENT), () -> {
-                    if (currentGroup != null && currentGroup.type == Group.RECENT) reopenCurrentGroup();
+                    if (recentList()) reopenCurrentGroup();
                 });
 
         subheader("What's shown");
@@ -1074,6 +1272,7 @@ public class MainActivity extends Activity {
                 this::sleepTimerValueLabel, () -> showSleepTimerList(sleepRow[0]), () -> { })
                 .choices(this::sleepChoices, this::sleepChoice, val -> setSleepTimer(Integer.parseInt(val)));
         sleepRow[0] = actionRow;
+        sleepRowRefresh = actionRefresh;
         subheader("Changing channels");
         choice("infoSecs", "Channel info in full screen", "How long the name stays up after changing channel",
                 new String[]{"3", "5", "10"}, new String[]{secs(3), secs(5), secs(10)}, "5", null);
@@ -1088,7 +1287,7 @@ public class MainActivity extends Activity {
         choice("healthCorner", "Stream health position", "The corner where they appear",
                 StreamHealth.CORNERS, StreamHealth.CORNER_NAMES, StreamHealth.DEFAULT_CORNER, this::syncHealth);
 
-        subheader("Closed Captions");
+        subheader("Closed captions");
         choice("captions", "Show captions", "Shown when a channel includes them",
                 new String[]{"system", "on", "off"}, new String[]{"Same as the TV", "On", "Off"}, "system",
                 () -> {
@@ -1139,7 +1338,7 @@ public class MainActivity extends Activity {
                 : I18n.f("Removes %d recently played channels and stations", recentShown()), () -> recentShown() > 0, () -> {
                     recents.clear();
                     toast(I18n.t("Recently played cleared"));
-                    if (currentGroup != null && currentGroup.type == Group.RECENT) reopenCurrentGroup();
+                    if (recentList()) reopenCurrentGroup();
                 });
         clearAction("Clear recent searches", () -> recentSearchCount() == 0 ? I18n.t("No recent searches")
                 : I18n.f("Removes %d recent TV and radio searches", recentSearchCount()), () -> recentSearchCount() > 0, () -> {
@@ -1162,15 +1361,22 @@ public class MainActivity extends Activity {
                 "Kept on this TV", "Your settings, groups, own channels, Recent, stats and diagnostics stay here unless you back up, sync or download them.",
                 "Over the internet", "Channel lists come from iptv-org and radio-browser.info, which also receives your radio searches. Streams and logos come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.",
                 "Program guide", "WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info.",
-                "On your home network", "While WorldTV is open, any device at home can use the companion website: see stats and Recent, change settings, add channels and download backups.",
+                "On your home network", "While WorldTV is open, any device at home can use the companion website: see this TV's name, model, Android version and home network address, see stats and Recent, change settings, add channels and download backups.",
                 "Other TVs", "Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you choose Allow on this TV.");
+        // Ends with this TV, as Rewind's website does (owner, 2026-12-16): here and on the website alike.
+        subheader("This TV");
+        showThisTv = notes(() -> thisTvNotes);
 
         settingsScroll.addView(col);
         LinearLayout split = new LinearLayout(this);
-        split.setPadding(dp(40), dp(28), dp(40), 0);
-        split.addView(nav, new LinearLayout.LayoutParams(dp(270), MATCH));
+        split.setPadding(0, 0, dp(40), 0);
+        // The same blue column as the browse screen's open menu, as wide, with its entries in the same place.
+        nav.setBackgroundColor(MENU);
+        nav.setPadding(dp(MENU_SIDE), dp(MENU_TOP), dp(MENU_SIDE), 0);
+        split.addView(nav, new LinearLayout.LayoutParams(dp(LEFT_OPEN_DP), MATCH));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, MATCH, 1);
-        plp.leftMargin = dp(28);
+        plp.leftMargin = dp(18);
+        plp.topMargin = dp(MENU_TOP);
         split.addView(settingsScroll, plp);
         settingsOverlay.addView(split, new FrameLayout.LayoutParams(MATCH, MATCH));
         selectSettingsSection(0);
@@ -1234,7 +1440,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshSettingsRows() {
-        site.changed();
+        site.revisions.settingsChanged();
         for (Runnable r : settingsRefreshers) r.run();
     }
 
@@ -1317,32 +1523,31 @@ public class MainActivity extends Activity {
     private EditText addName, addLink;
     private final FormState form = new FormState();
 
+    /** A text field, alike everywhere: the forms and both search boxes. */
     private EditText formField(String hint, boolean url) {
         EditText e = new EditText(this);
         e.setSingleLine(true);
         e.setHint(hint);
         e.setTextColor(TEXT);
         e.setHintTextColor(MUTED);
-        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, ROW_SP);
         e.setPadding(dp(14), dp(10), dp(14), dp(10));
         if (url) e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        StateListDrawable sb = new StateListDrawable();
-        sb.addState(new int[]{android.R.attr.state_focused}, round(PANEL2, ACCENT, dp(2)));
-        sb.addState(new int[]{}, round(PANEL2, 0, 0));
-        e.setBackground(sb);
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_focused}, round(PANEL2, ACCENT, dp(2)));
+        bg.addState(new int[]{}, round(PANEL2, 0, 0));
+        e.setBackground(bg);
         return e;
     }
 
     private void buildAddCustom() {
         addCustomOverlay = new FrameLayout(this);
-        addCustomOverlay.setBackgroundColor(0x99000000);
+        addCustomOverlay.setBackgroundColor(SCRIM);
         addCustomOverlay.setVisibility(View.GONE);
         LinearLayout card = dialogCard();
-        addTitle = text(20, TEXT, true);
-        card.addView(addTitle);
-        addHint = text(13, MUTED, false);
-        addHint.setPadding(0, dp(6), 0, dp(14));
-        card.addView(addHint);
+        TextView[] heading = titleBlock(card, "", "", true);
+        addTitle = heading[0];
+        addHint = heading[1];
         addName = formField(I18n.t("Name (optional)"), false);
         addName.setImeOptions(EditorInfo.IME_ACTION_NEXT);
         LinearLayout.LayoutParams f1 = new LinearLayout.LayoutParams(MATCH, WRAP);
@@ -1368,16 +1573,13 @@ public class MainActivity extends Activity {
         addCancelButton = buttons[1];
         addSaveButton.setOnClickListener(v -> saveCustom());
         addCancelButton.setOnClickListener(v -> hideAddCustom());
-        addCustomOverlay.addView(card, new FrameLayout.LayoutParams(dp(520), WRAP, Gravity.CENTER));
+        addCustomOverlay.addView(card, new FrameLayout.LayoutParams(dp(DIALOG_DP), WRAP, Gravity.CENTER));
         root.addView(addCustomOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
     }
 
     /** A pop-up's card, in the middle of the screen over a dimmed one: add a channel, an update, a sync question. */
     private LinearLayout dialogCard() {
-        LinearLayout card = vbox();
-        card.setPadding(dp(28), dp(22), dp(28), dp(22));
-        card.setBackground(round(PANEL, ACCENT, dp(2)));
-        return card;
+        return panel(vbox(), PANEL_OPAQUE);
     }
 
     /** The two buttons at the bottom of a pop-up's card, side by side. @param firstIsMain shows the first one as the main choice */
@@ -1385,12 +1587,15 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         TextView a = modeButton(first), b = modeButton(second);
         a.setSelected(firstIsMain);
-        for (TextView t : new TextView[]{a, b}) t.setPadding(dp(22), dp(10), dp(22), dp(10));
-        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(WRAP, WRAP);
-        gap.rightMargin = dp(10);
-        row.addView(a, gap);
-        row.addView(b, new LinearLayout.LayoutParams(WRAP, WRAP));
-        card.addView(row);
+        for (TextView t : new TextView[]{a, b}) {
+            t.setPadding(dp(22), dp(10), dp(22), dp(10));
+            row.addView(t, liftRoom(new LinearLayout.LayoutParams(WRAP, WRAP)));
+        }
+        // The buttons' room to lift reaches into the card's own, so they still line up with its text.
+        card.setClipToPadding(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        lp.leftMargin = -dp(LIFT_ROOM_DP);
+        card.addView(row, lp);
         return new TextView[]{a, b};
     }
 
@@ -1436,7 +1641,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAddCustom() {
-        openForm("＋  " + I18n.t(radioMode ? "Add a station" : "Add a channel"), addCustomHint(), I18n.t("Name (optional)"), "", null);
+        openForm("＋  " + I18n.t(radioMode ? "Add a station" : "Add a channel"), addCustomHint(), I18n.t("Name (optional)"), "", channelList);
     }
 
     /** What an own channel or station can be added from. */
@@ -1472,13 +1677,10 @@ public class MainActivity extends Activity {
 
     private void hideAddCustom() {
         hideKeyboard();
-        addCustomOverlay.setVisibility(View.GONE);
+        closeBackTo(addCustomOverlay, formReturn);
         form.close();
         formDone = null;
-        if (formReturn != null && formReturn.isAttachedToWindow()) {
-            formReturn.requestFocus();
-            return;
-        }
+        if (formReturn != null && formReturn.isAttachedToWindow()) return;
         if (channelAdapter.getCount() > 0) channelList.requestFocus();
         else focusLeft();
     }
@@ -1525,8 +1727,8 @@ public class MainActivity extends Activity {
                 hideAddCustom();
                 if (radio == radioMode && currentGroup != null && currentGroup.type == Group.CUSTOM) {
                     reopenCurrentGroup();
-                    // Land on the newest entry (they're listed in the order added).
-                    channelList.setSelection(channelAdapter.getCount() - 1);
+                    // Land on the one just added (the first of several), wherever its name puts it.
+                    channelList.setSelection(new ListCursor(new ArrayList<>(), result, 0).resolve(shownCountries, shown));
                     channelList.requestFocus();
                 }
             });
@@ -1555,15 +1757,10 @@ public class MainActivity extends Activity {
 
     private void buildUpdatePopup() {
         updatePopup = new FrameLayout(this);
-        updatePopup.setBackgroundColor(0x99000000);
+        updatePopup.setBackgroundColor(SCRIM);
         updatePopup.setVisibility(View.GONE);
         LinearLayout card = dialogCard();
-        TextView title = text(20, TEXT, true);
-        title.setText(I18n.t("Update available"));
-        card.addView(title);
-        updatePopupText = text(14, MUTED, false);
-        updatePopupText.setPadding(0, dp(8), 0, dp(18));
-        card.addView(updatePopupText);
+        updatePopupText = titleBlock(card, I18n.t("Update available"), "", true)[1];
         updateNotesTitle = text(15, ACCENT, true);
         updateNotesTitle.setText(I18n.t("Release notes"));
         card.addView(updateNotesTitle);
@@ -1610,7 +1807,7 @@ public class MainActivity extends Activity {
         updatePopupText.setText(I18n.f("WorldTV %s is ready to install. You have %s.",
                 updateRelease.version, installedVersion()));
         View card = updatePopup.getChildAt(0);
-        card.getLayoutParams().width = Math.min(dp(hasNotes ? 600 : 460), root.getWidth() - dp(48));
+        card.getLayoutParams().width = Math.min(dp(DIALOG_DP), root.getWidth() - dp(48));
         updateNotesTitle.setVisibility(hasNotes ? View.VISIBLE : View.GONE);
         updateNotesScroll.setVisibility(hasNotes ? View.VISIBLE : View.GONE);
         updateNotes.setText(updateRelease.notes);
@@ -1621,9 +1818,9 @@ public class MainActivity extends Activity {
     }
 
     private void hideUpdatePopup() {
-        updatePopup.setVisibility(View.GONE);
-        if (focusBeforePopup != null && focusBeforePopup.isShown()) focusBeforePopup.requestFocus();
-        else focusLeft();
+        boolean back = focusBeforePopup != null && focusBeforePopup.isShown();
+        closeBackTo(updatePopup, back ? focusBeforePopup : null);
+        if (!back) focusLeft();
     }
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
@@ -1646,7 +1843,8 @@ public class MainActivity extends Activity {
                     updateState = UPDATE_INSTALL_FAILED;
                     refreshSettingsRows();
                     String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                    toast(I18n.t("Couldn't install the update") + (msg != null && !msg.isEmpty() ? ": " + msg : ""));
+                    Diagnostics.log("Update not installed: " + msg); // Android's own words, always in English
+                    toast(I18n.t("Couldn't install the update"));
                 } else {
                     activeInstallSessionId = -1;
                 }
@@ -1771,20 +1969,62 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static final String[][] SETTINGS_ICONS = {
-            {"Language", "🌐"}, {"Start-up", "🚀"}, {"Browsing", "🔎"}, {"Playback", "▶️"},
+    static final String[][] SETTINGS_ICONS = {
+            {"Language", "🌐"}, {"Start-up", "🚀"}, {"Browsing", "🔎"}, {"Playback", "🎬"},
             {"Sync & data", "💾"}, {"About & updates", "ℹ️"}};
+
+    /**
+     * The options pop-up's rows, and the pop-ups they open, and their icons. Each is an emoji that Icons has a
+     * picture for (like Settings'), never a text symbol such as ▤ or ★, which some TVs draw narrow, pulling its name
+     * out of line.
+     */
+    static final String[][] OPTION_ICONS = {
+            {"Add stream", "➕️"}, {"Change channel", kindIcon(false)}, {"Change station", kindIcon(true)}, {"Quality", "📶"},
+            {"Closed captions", "💬"}, {"Switch stream", "📡"}, {"Groups", "📁"}, {"Watch this one full screen", "🎦"},
+            {"Remove this stream", "➖"}, {"Layout", "🔲"}, {"Put in main view", "⭐"}, {"Previous channel", "🔙"},
+            {"Previous station", "🔙"}, {"Audio track", "🔊"}, {"Sleep timer", "🌙"}, {"Stream health", "📊"},
+            {"Stream health position", "📍"}};
+
+    /** What icon() gives for a label that isn't in its table. */
+    private static final String NO_ICON = "•";
+
+    /** The icon for label in one of the tables above, or a dot. */
+    static String icon(String[][] table, String label) {
+        for (String[] i : table) if (i[0].equals(label)) return i[1];
+        return NO_ICON;
+    }
+
+    /** An options row's title, and the title of the pop-up it opens: its icon, then its translated name. */
+    private static String option(String label) {
+        return popupTitle(label, NO_ICON);
+    }
+
+    /**
+     * A pop-up's title: its icon, then its translated name. The icon is label's own in OPTION_ICONS, so a pop-up has
+     * the same one wherever it opens from; one that has none (Placement, Menu language) takes inside's, the icon of what
+     * it belongs to (Closed captions, a Settings section).
+     */
+    static String popupTitle(String label, String inside) {
+        String icon = icon(OPTION_ICONS, label);
+        return (icon.equals(NO_ICON) ? inside : icon) + "  " + I18n.t(label);
+    }
+
+    /** While Settings is built: the icon of the section, and of the part of it, the rows go in (for their pop-ups' titles). */
+    private String settingsSectionIcon = NO_ICON, settingsPartIcon = NO_ICON;
 
     /** Starts a Settings section: an entry in the list on the left and a page of rows on the right. */
     private void header(String label) {
-        String icon = "•";
-        for (String[] i : SETTINGS_ICONS) if (i[0].equals(label)) icon = i[1];
+        String icon = icon(SETTINGS_ICONS, label);
+        settingsSectionIcon = settingsPartIcon = icon;
         settingsModel.section(icon, I18n.t(label));
         final int index = settingsSections.size();
-        TextView item = text(MENU_TEXT_SP, TEXT, true);
+        // An entry like the left menu's: the same text, row, highlight and gap.
+        TextView item = text(MENU_SP, TEXT, true);
         item.setText(icon + "  " + I18n.t(label));
         marquee(item, false);
-        item.setPadding(dp(16), dp(11), dp(16), dp(11));
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setBackground(menuItemBackground());
+        menuRow(item);
         item.setFocusable(true);
         item.setClickable(true);
         item.setOnFocusChangeListener((v, has) -> {
@@ -1793,14 +2033,14 @@ public class MainActivity extends Activity {
         });
         item.setOnClickListener(v -> focusSettingsRow(settingsFocusIndex));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        lp.bottomMargin = dp(4);
+        lp.bottomMargin = dp(MENU_GAP_DP);
         settingsNav.addView(item, lp);
         settingsNavItems.add(item);
 
         settingsSection = vbox();
-        TextView t = text(24, ACCENT, true);
+        TextView t = text(HEADING_SP, TEXT, true); // as the list's title on the browse screen
         t.setText(I18n.t(label));
-        t.setPadding(dp(4), 0, 0, dp(12));
+        t.setPadding(dp(6), dp(4), 0, dp(10));
         settingsSection.addView(t);
         settingsSection.setVisibility(View.GONE);
         settingsRows.addView(settingsSection, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -1809,51 +2049,89 @@ public class MainActivity extends Activity {
 
     /** A small heading inside a long Settings section. */
     private void subheader(String label) {
+        String icon = icon(OPTION_ICONS, label); // Stream health, Closed captions: as in the options pop-up
+        settingsPartIcon = icon.equals(NO_ICON) ? settingsSectionIcon : icon;
         settingsModel.heading(I18n.t(label));
-        TextView t = text(12, MUTED, true);
-        t.setText(I18n.upper(label));
-        t.setLetterSpacing(0.08f);
+        TextView t = overline(label);
         t.setPadding(dp(6), settingsSection.getChildCount() > 1 ? dp(14) : dp(2), 0, dp(6));
         settingsSection.addView(t);
     }
 
     /** A card to read: titles, each with its text. It takes the highlight, so that a long one can be scrolled to. */
     private void notes(String... titlesAndTexts) {
-        LinearLayout card = vbox();
-        card.setPadding(dp(14), dp(11), dp(14), dp(11));
-        card.setBackground(settingBackground());
+        String[] shown = new String[titlesAndTexts.length];
+        for (int i = 0; i < shown.length; i++) shown[i] = I18n.t(titlesAndTexts[i]);
+        notes(() -> shown);
+    }
+
+    /**
+     * The same, for texts that can change (title, text, title, text…, always as many); the website reads them as
+     * they are whenever it asks. @return what shows them again as they are now, writing only what changed
+     */
+    private Runnable notes(java.util.function.Supplier<String[]> titlesAndTexts) {
+        LinearLayout card = cardRow();
+        card.setOrientation(LinearLayout.VERTICAL);
+        cardHighlight(card);
         card.setFocusable(true);
-        List<String[]> notes = new ArrayList<>();
-        for (int i = 0; i < titlesAndTexts.length; i += 2) {
-            String[] note = {I18n.t(titlesAndTexts[i]), I18n.t(titlesAndTexts[i + 1])};
-            notes.add(note);
-            TextView title = text(14, TEXT, true), about = text(12, MUTED, false);
-            title.setText(note[0]);
+        TextView[] views = new TextView[titlesAndTexts.get().length];
+        for (int i = 0; i + 1 < views.length; i += 2) {
+            TextView title = rowTitle(), about = text(SUB_SP, MUTED, false);
             title.setPadding(0, i == 0 ? 0 : dp(9), 0, dp(1));
-            about.setText(note[1]);
             about.setLineSpacing(dp(1), 1);
-            card.addView(title);
-            card.addView(about);
+            card.addView(views[i] = title);
+            card.addView(views[i + 1] = about);
         }
+        Runnable show = () -> {
+            String[] now = titlesAndTexts.get();
+            for (int i = 0; i < views.length; i++) if (views[i] != null) UiWrites.setIfChanged(views[i], now[i]);
+        };
+        show.run();
         card.setOnKeyListener((v, code, ev) -> code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        lp.bottomMargin = dp(4);
-        settingsSection.addView(card, lp);
+        settingsSection.addView(card, cardGap());
         settingsFocusRows.add(card);
-        settingsModel.notes(notes);
+        settingsModel.notes(titlesAndTexts);
+        return show;
     }
 
-    /** How the row with the highlight looks, in every list. */
+    /** How the row with the highlight looks, in every list: a lighter surface (over what is under it) in a thin ACCENT ring. */
     private GradientDrawable highlight() {
-        return round(0x403B82F6, ACCENT, dp(3));
+        return highlight(Color.TRANSPARENT);
     }
 
-    /** The background of a row that can be chosen, in Settings, Stats and the options: lit up while highlighted. */
+    /** @param under the row's own fill, which the highlight is laid over (a list draws its highlight behind its rows: litCard) */
+    private GradientDrawable highlight(int under) {
+        return round(Palette.over(FOCUS_FILL, under), ACCENT, dp(2));
+    }
+
+    /** Gives a card row that takes the highlight its look (settingBackground) and lets it lift. */
+    private void cardHighlight(View row) {
+        row.setBackground(settingBackground());
+        liftable.add(row);
+    }
+
+    /**
+     * The background of a row that can be chosen, in Settings, Stats and the options: lit up while highlighted, as
+     * a list's card row is under the list's highlight, and lifted ({@link #lift}).
+     */
     private StateListDrawable settingBackground() {
+        return litCard(android.R.attr.state_focused);
+    }
+
+    /**
+     * A card row's PANEL surface, lit up as highlight(PANEL) in the given state: focused for a row that takes the
+     * focus itself, selected for a card row in a list. A list draws its highlight behind its rows (list()), where
+     * a card's own surface would hide it, so a card in a list shows the highlight itself.
+     */
+    private StateListDrawable litCard(int state) {
         StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_focused}, highlight());
+        bg.addState(new int[]{state}, highlight(PANEL));
         bg.addState(new int[]{}, round(PANEL, 0, 0));
         return bg;
+    }
+
+    /** A card row's background in a list (list()): its surface, lit while it is the list's highlighted row. */
+    private StateListDrawable listCard() {
+        return litCard(android.R.attr.state_selected);
     }
 
     private void selectSettingsSection(int index) {
@@ -1873,10 +2151,8 @@ public class MainActivity extends Activity {
     /** The chosen section: filled while the list has focus, outlined while you're in its settings. */
     private void styleSettingsNav() {
         for (int i = 0; i < settingsNavItems.size(); i++) {
-            TextView t = settingsNavItems.get(i);
-            boolean sel = i == settingsSectionIndex, focused = t.isFocused();
-            t.setBackground(round(focused ? ACCENT : sel ? 0x403B82F6 : 0x00000000, sel && !focused ? ACCENT : 0, dp(2)));
-            t.setTextColor(focused ? Color.WHITE : sel ? ACCENT : TEXT);
+            // Like the left menu: the open section shaded, the highlighted one ringed (menuItemBackground).
+            settingsNavItems.get(i).setActivated(i == settingsSectionIndex);
         }
     }
 
@@ -1897,34 +2173,31 @@ public class MainActivity extends Activity {
         styleSettingsNav();
     }
 
+    private TextView settingsKeys;
+
+    /** Settings' keys: in a section, or (also before anything has the highlight) in the list of sections. */
+    private void showSettingsKeys(View f) {
+        boolean inSection = f != null && f.getParent() != settingsNav && isInside(f, settingsOverlay);
+        UiWrites.setIfChanged(settingsKeys, KeyHints.row(I18n.t(inSection ? "OK  choose  ·  ◀ or BACK  go back" : "OK  open   ·   BACK  close")));
+    }
+
     private void focusSettingsNav() {
         if (settingsNavItems.isEmpty()) return;
         settingsNavItems.get(settingsSectionIndex).requestFocus();
     }
 
     private LinearLayout settingRow(TextView[] out) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(9), dp(14), dp(9));
-        row.setBackground(settingBackground());
+        LinearLayout row = cardRow();
+        cardHighlight(row);
         row.setFocusable(true);
-        LinearLayout texts = vbox();
-        TextView name = marquee(text(16, TEXT, true), false);
-        TextView desc = text(12, MUTED, false);
+        TextView[] texts = rowTexts(row, MUTED);
+        marquee(texts[0], false);
         marqueeRows.put(row, true);
-        texts.addView(name);
-        texts.addView(desc);
-        row.addView(texts, new LinearLayout.LayoutParams(0, WRAP, 1));
-        TextView value = text(15, ACCENT, true);
-        value.setPadding(dp(12), 0, 0, 0);
-        row.addView(value);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        lp.bottomMargin = dp(4);
-        settingsSection.addView(row, lp);
+        settingsSection.addView(row, cardGap());
         settingsFocusRows.add(row);
-        out[0] = name;
-        out[1] = desc;
-        out[2] = value;
+        out[0] = texts[0];
+        out[1] = texts[1];
+        out[2] = rowValue(row, ACCENT);
         return row;
     }
 
@@ -1971,11 +2244,12 @@ public class MainActivity extends Activity {
         java.util.function.Supplier<String> about = () -> I18n.t(key.equals("startMode") && startsWhereLeft()
                 ? "The same list, channel, full screen and multi-view as when you left" : desc);
         boolean list = values.length > 2;
+        String popup = popupTitle(title, settingsPartIcon); // its list's title, with the icon of where it is
         Runnable refresh = () -> {
-            t[1].setText(about.get());
+            UiWrites.setIfChanged(t[1], about.get());
             int i = Arrays.asList(values).indexOf(setting(key, def));
             String label = I18n.t(labels[Math.max(i, 0)]);
-            t[2].setText(list ? label + "  ›" : label);
+            UiWrites.setIfChanged(t[2], list ? label + "  ›" : label);
         };
         refresh.run();
         settingsRefreshers.add(refresh);
@@ -1999,7 +2273,7 @@ public class MainActivity extends Activity {
             if (!isOk(code)) return false;
             if (ev.getAction() != KeyEvent.ACTION_DOWN || ev.getRepeatCount() > 0) return true;
             if (list) {
-                showListPicker(I18n.t(title), items.get(), 0, now.get(), val -> {
+                showListPicker(popup, items.get(), 0, now.get(), val -> {
                     if (!val.equals(now.get())) set.accept(val);
                 }, row);
             } else {
@@ -2016,8 +2290,8 @@ public class MainActivity extends Activity {
         LinearLayout row = settingRow(t);
         t[0].setText(I18n.t(title));
         Runnable refresh = () -> {
-            t[1].setText(desc.get());
-            t[2].setText(value.get());
+            UiWrites.setIfChanged(t[1], desc.get());
+            UiWrites.setIfChanged(t[2], value.get());
         };
         refresh.run();
         settingsRefreshers.add(refresh);
@@ -2037,11 +2311,13 @@ public class MainActivity extends Activity {
             return true;
         });
         actionRow = row;
+        actionRefresh = refresh;
         return settingsModel.action(title, I18n.t(title), desc, value, run);
     }
 
-    /** The row the last call to action() made. */
+    /** The row the last call to action() made, and what brings its texts up to date. */
     private View actionRow;
+    private Runnable actionRefresh;
 
     /** A row that clears something after a second press. */
     private void clearAction(String title, java.util.function.Supplier<String> desc, java.util.function.Supplier<Boolean> available, Runnable clear) {
@@ -2060,6 +2336,8 @@ public class MainActivity extends Activity {
     private FrameLayout listPickerOverlay;
     private TextView listPickerTitle, listPickerHint;
     private LinearLayout listPickerPanel;
+    /** The list's looks as a pop-up and as a page, made once. */
+    private Drawable listPickerCard, listPickerScrim, listPickerPage;
     /** Leading rows that aren't in alphabetical order (Any, All countries…): ← → letter jumps skip them. */
     private int listPickerFixed;
     private String listPickerCurrent;
@@ -2080,27 +2358,24 @@ public class MainActivity extends Activity {
     private BaseAdapter listPickerAdapter;
 
     private void buildListPicker() {
-        listPickerOverlay = new FrameLayout(this);
-        listPickerOverlay.setBackgroundColor(BG);
+        listPickerOverlay = new Page();
         listPickerOverlay.setVisibility(View.GONE);
+        listPickerPage = pageBackground();
+        listPickerScrim = new ColorDrawable(SCRIM);
         LinearLayout col = vbox();
         listPickerPanel = col;
-        listPickerTitle = marquee(text(24, TEXT, true), false);
-        col.addView(listPickerTitle);
-        listPickerHint = text(14, MUTED, false);
-        listPickerHint.setPadding(0, dp(4), 0, dp(14));
-        col.addView(listPickerHint);
+        listPickerCard = panel(col, PANEL_OPAQUE).getBackground();
+        TextView[] heading = titleBlock(col, "", "", false); // a pop-up's title while it shows as one
+        listPickerTitle = marquee(heading[0], false);
+        listPickerHint = heading[1];
 
-        listPickerList = new ListView(this);
-        listPickerList.setDivider(new ColorDrawable(Color.TRANSPARENT));
-        listPickerList.setDividerHeight(dp(4));
-        listPickerList.setSelector(highlight());
-        listPickerList.setDrawSelectorOnTop(true);
-        listPickerList.setVerticalScrollBarEnabled(false);
-        listPickerList.setVerticalFadingEdgeEnabled(true);
-        listPickerList.setFadingEdgeLength(dp(40));
+        listPickerList = list();
+        listPickerList.setChoiceMode(ListView.CHOICE_MODE_NONE);
+        listPickerList.setDividerHeight(dp(4)); // the gap between card rows
+        // Its rows are opaque cards that light up themselves (listCard): a highlight drawn behind them is never seen.
+        listPickerList.setSelector(new ColorDrawable(Color.TRANSPARENT));
+        fadeEdges(listPickerList, 40);
         listPickerList.setClipToPadding(true);
-        listPickerList.setPadding(0, dp(4), 0, dp(28));
         listPickerAdapter = new BaseAdapter() {
             @Override public int getCount() { return listPickerItems.size(); }
             @Override public Object getItem(int i) { return listPickerItems.get(i); }
@@ -2110,14 +2385,10 @@ public class MainActivity extends Activity {
                 LinearLayout row;
                 TextView label, check;
                 if (convert == null) {
-                    row = new LinearLayout(MainActivity.this);
-                    row.setGravity(Gravity.CENTER_VERTICAL);
-                    row.setPadding(dp(14), dp(10), dp(14), dp(10));
-                    row.setBackground(round(PANEL, 0, 0));
-                    label = text(16, TEXT, true);
-                    marquee(label, false);
-                    check = text(16, ACCENT, true);
-                    check.setPadding(dp(12), 0, 0, 0);
+                    row = cardRow();
+                    row.setBackground(listCard());
+                    label = marquee(rowTitle(), false);
+                    check = checkMark();
                     row.addView(label, new LinearLayout.LayoutParams(0, WRAP, 1));
                     row.addView(check);
                     row.setTag(new TextView[]{label, check});
@@ -2159,6 +2430,13 @@ public class MainActivity extends Activity {
         root.addView(listPickerOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
     }
 
+    /** The list's keys under its title, or the note in their place; written only when they change. */
+    private void showListPickerKeys(boolean letters, String note) {
+        UiWrites.setIfChanged(listPickerHint, note != null ? note : KeyHints.row(
+                letters ? I18n.t("◀ ▶ / hold ▲ ▼  jump by letter") : null, I18n.t("OK  select  ·  BACK  cancel"),
+                listPickerLongPick != null ? I18n.t("Hold OK  ·  remove") : null));
+    }
+
     /** Focus the active filter without adding a check mark beside it. */
     private void showFilterPicker(String title, List<String[]> items, int fixed, String current,
                                   java.util.function.Consumer<String> pick, View returnTo) {
@@ -2180,26 +2458,30 @@ public class MainActivity extends Activity {
     private void showListPicker(String title, List<String[]> items, int fixed, String current,
                                 java.util.function.Consumer<String> pick, View returnTo) {
         listPickerTitle.setText(title);
-        boolean letters = items.size() - fixed > 12;
-        listPickerHint.setText(KeyHints.row(letters ? I18n.t("◀ ▶ / hold ▲ ▼  jump by letter") : null,
-                I18n.t("OK  select  ·  BACK  cancel"),
-                listPickerLongPick != null ? I18n.t("Hold OK  ·  remove") : null));
-        if (listPickerNote != null) listPickerHint.setText(listPickerNote);
+        listPickerFixed = lettersFrom(items, fixed);
+        showListPickerKeys(listPickerFixed >= 0, listPickerNote);
         listPickerNote = null;
         guidePicker = null;
         listPickerSerial++;
         listPickerItems.clear();
         listPickerItems.addAll(items);
-        listPickerFixed = letters ? fixed : -1;
         listPickerCurrent = listPickerUnmarked ? null : current;
         listPickerUnmarked = false;
         listPickerPick = pick;
         listPickerReturn = returnTo;
         // A few choices show as a pop-up over the screen; a long list gets the whole page.
         boolean popup = items.size() <= 8 && !(guideShowing() && checkingGuides);
-        listPickerOverlay.setBackgroundColor(popup ? 0xB3000000 : BG);
-        listPickerPanel.setBackground(popup ? round(BG, 0x553B82F6, dp(1)) : null);
-        listPickerPanel.setPadding(popup ? dp(24) : 0, popup ? dp(22) : dp(28), popup ? dp(24) : 0, popup ? dp(6) : 0);
+        listPickerOverlay.setBackground(popup ? listPickerScrim : listPickerPage);
+        listPickerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, popup ? POPUP_TITLE_SP : TITLE_SP);
+        if (popup) {
+            listPickerPanel.setBackground(listPickerCard);
+            panelRoom(listPickerPanel); // the same room under its last row as any panel's
+            listPickerList.setPadding(0, dp(4), 0, 0);
+        } else {
+            listPickerPanel.setBackground(null);
+            listPickerPanel.setPadding(0, dp(24), 0, 0); // where every page's title starts
+            listPickerList.setPadding(0, dp(4), 0, dp(28)); // room below the last row, clear of the edge's fade
+        }
         listPickerPanel.setLayoutParams(new FrameLayout.LayoutParams(dp(620), popup ? WRAP : MATCH,
                 popup ? Gravity.CENTER : Gravity.CENTER_HORIZONTAL));
         listPickerList.setLayoutParams(new LinearLayout.LayoutParams(MATCH, popup ? WRAP : 0, popup ? 0 : 1));
@@ -2213,12 +2495,22 @@ public class MainActivity extends Activity {
         listPickerList.requestFocus();
     }
 
+    /**
+     * Closes what is in front and puts the highlight back on the view it came from, before anything is hidden: Android
+     * would put it on the first view of the screen meanwhile, which in Settings opens the first section, and in the
+     * browse screen the menu.
+     */
+    private static void closeBackTo(View overlay, View from) {
+        if (from != null) from.requestFocus();
+        overlay.setVisibility(View.GONE);
+        if (from != null && !from.hasFocus()) from.requestFocus();
+    }
+
     private void hideListPicker() {
-        listPickerOverlay.setVisibility(View.GONE);
+        closeBackTo(listPickerOverlay, listPickerReturn);
         guidePicker = null;
         listPickerPick = null;
         listPickerLongPick = null;
-        if (listPickerReturn != null) listPickerReturn.requestFocus();
         listPickerReturn = null;
         Runnable onHide = listPickerOnHide;
         listPickerOnHide = null;
@@ -2248,7 +2540,7 @@ public class MainActivity extends Activity {
         LetterJump.Index l = letterIndexes.get(list);
         if (l != null && l.size() == n) return l;
         if (!letterIndexes.containsKey(list)) {
-            android.database.DataSetObserver changed = new android.database.DataSetObserver() {
+            DataSetObserver changed = new DataSetObserver() {
                 @Override public void onChanged() { letterIndexes.put(list, null); }
                 @Override public void onInvalidated() { letterIndexes.put(list, null); }
             };
@@ -2262,14 +2554,24 @@ public class MainActivity extends Activity {
     /** ▲ or ▼ in a list of folders above channels: see {@link #holdLetterKey(KeyEvent, ListView, java.util.function.Supplier, int)}. */
     private boolean holdLetterKey(KeyEvent e, ListView list, List<Group> folders, List<Channel> channels) {
         int floor = folders.size(), n = floor + channels.size();
-        boolean letters = list != channelList || channelListJumpsByLetter();
-        return holdLetterKey(e, list, !letters ? null : () -> letterIndex(list, n, floor,
+        return holdLetterKey(e, list, !jumpsByLetter(list) ? null : () -> letterIndex(list, n, floor,
                 i -> i >= floor && i - floor < channels.size() ? channels.get(i - floor).name : null), n);
     }
 
-    /** Popular worldwide is a ranking, most listened to first: there a held key moves row by row (owner). */
-    private boolean channelListJumpsByLetter() {
-        return !popularList();
+    /**
+     * Only a list from A to Z jumps by letter (owner, 2026-12-17). In the others a held key moves row by row: Popular
+     * worldwide goes by listeners, Recent from the newest to the oldest, and a group keeps its own order.
+     */
+    private boolean jumpsByLetter(ListView list) {
+        if (list == splitPickerList) return splitPickerTab == TAB_BROWSE;
+        return list != channelList || !popularList() && !recentList() && !onGroupPage();
+    }
+
+    /** Where the names to jump through start in a list of choices, or -1: a short list, or one that isn't from A to Z. */
+    private static int lettersFrom(List<String[]> items, int fixed) {
+        if (items.size() - fixed <= 12) return -1;
+        for (int i = fixed + 1; i < items.size(); i++) if (I18n.compare(items.get(i - 1)[2], items.get(i)[2]) > 0) return -1;
+        return fixed;
     }
 
     /**
@@ -2309,14 +2611,14 @@ public class MainActivity extends Activity {
             letterBadge.setVisibility(View.GONE);
             root.addView(letterBadge, new FrameLayout.LayoutParams(dp(76), dp(64)));
         }
-        letterBadge.setText(String.valueOf(c));
+        UiWrites.setIfChanged(letterBadge, String.valueOf(c));
         int[] at = new int[2], origin = new int[2];
         list.getLocationInWindow(at);
         root.getLocationInWindow(origin);
         letterBadge.setTranslationX(at[0] - origin[0] + (list.getWidth() - dp(76)) / 2f);
         letterBadge.setTranslationY(at[1] - origin[1] + (list.getHeight() - dp(64)) / 2f);
         letterBadge.setVisibility(View.VISIBLE);
-        letterBadge.bringToFront();
+        if (root.getChildAt(root.getChildCount() - 1) != letterBadge) letterBadge.bringToFront(); // which lays out anew
         root.removeCallbacks(hideLetterBadge);
         root.postDelayed(hideLetterBadge, 800);
     }
@@ -2324,33 +2626,44 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ companion website
 
     private void buildBackupOverlay() {
-        backupOverlay = new FrameLayout(this);
-        backupOverlay.setBackgroundColor(BG);
+        backupOverlay = new Page();
+        backupOverlay.setBackground(pageBackground());
         backupOverlay.setVisibility(View.GONE);
 
         LinearLayout col = vbox();
-        col.setPadding(0, dp(36), 0, dp(28));
+        col.setPadding(0, dp(24), 0, dp(28));
+        titleBlock(col, "🌐  " + I18n.t("Companion website"),
+                I18n.t("Change settings, add channels, back up and more with a phone or computer"), false);
 
-        TextView title = text(24, TEXT, true);
-        title.setText("🌐  " + I18n.t("Companion website"));
-        col.addView(title);
-        TextView sub = text(14, MUTED, false);
-        sub.setText(I18n.t("Change settings, add channels, back up and more with a phone or computer"));
-        sub.setPadding(0, dp(4), 0, dp(20));
-        col.addView(sub);
-
-        LinearLayout card1 = vbox();
+        LinearLayout card1 = new LinearLayout(this);
+        card1.setOrientation(LinearLayout.HORIZONTAL);
+        card1.setGravity(Gravity.CENTER_VERTICAL);
         card1.setBackground(round(PANEL, 0, 0));
         card1.setPadding(dp(18), dp(14), dp(18), dp(16));
-        TextView h1 = text(15, TEXT, true);
+        LinearLayout words = vbox();
+        card1.addView(words, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        TextView h1 = rowTitle();
         h1.setText(I18n.t("From a phone or computer on your home network"));
-        card1.addView(h1);
-        TextView d1 = text(13, MUTED, false);
+        words.addView(h1);
+        TextView d1 = text(HINT_SP, MUTED, false);
         d1.setText(I18n.t("Open this address in a web browser. It works whenever WorldTV is open on this TV:"));
         d1.setPadding(0, dp(4), 0, dp(10));
-        card1.addView(d1);
+        words.addView(d1);
         backupUrlText = text(20, ACCENT, true);
-        card1.addView(backupUrlText);
+        words.addView(backupUrlText);
+        backupQrBox = vbox();
+        backupQrBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        backupQr = new ImageView(this);
+        backupQr.setScaleType(ImageView.ScaleType.CENTER); // drawn to whole pixels a square: rescaling would blur it
+        backupQrBox.addView(backupQr, new LinearLayout.LayoutParams(dp(QR_DP), dp(QR_DP)));
+        TextView scan = text(SUB_SP, MUTED, false);
+        scan.setText(I18n.t("Or scan with a phone"));
+        scan.setGravity(Gravity.CENTER_HORIZONTAL);
+        scan.setPadding(0, dp(6), 0, 0);
+        backupQrBox.addView(scan, new LinearLayout.LayoutParams(dp(QR_DP), WRAP));
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        qlp.leftMargin = dp(18);
+        card1.addView(backupQrBox, qlp);
         LinearLayout.LayoutParams c1lp = new LinearLayout.LayoutParams(MATCH, WRAP);
         c1lp.bottomMargin = dp(16);
         col.addView(card1, c1lp);
@@ -2358,12 +2671,15 @@ public class MainActivity extends Activity {
         backupCloseButton = modeButton(I18n.t("Close"));
         backupCloseButton.setPadding(dp(28), dp(10), dp(28), dp(10));
         backupCloseButton.setOnClickListener(v -> hideBackup());
-        col.addView(backupCloseButton, new LinearLayout.LayoutParams(WRAP, WRAP));
+        col.addView(backupCloseButton, liftRoom(new LinearLayout.LayoutParams(WRAP, WRAP)));
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(620), MATCH, Gravity.CENTER_HORIZONTAL);
         backupOverlay.addView(col, lp);
         root.addView(backupOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
     }
+
+    /** The QR code's width: big enough for a phone across the room to read, beside the address. */
+    private static final int QR_DP = 150;
 
     private boolean backupShowing() {
         return backupOverlay != null && backupOverlay.getVisibility() == View.VISIBLE;
@@ -2387,33 +2703,85 @@ public class MainActivity extends Activity {
         } catch (IOException e) { // tried again when the companion website is opened
             Diagnostics.log("The companion website couldn't start: " + e);
         }
+        // This TV may have been looked up before the server started (Settings reopened by recreate() does it in
+        // onCreate): again, now it has started or failed, only if that changes what About & updates says.
+        Boolean noted = thisTvNotedRunning;
+        if (noted != null && noted != backupServer.running()) runBg(this::lookUpThisTvAgain);
     }
 
     private void showBackup() {
         stats.save();
         startBackupServer();
         String ip = BackupServer.localIp();
-        if (ip == null) {
-            backupUrlText.setText(I18n.t("Not connected to a network"));
-        } else if (!backupServer.running()) {
-            backupUrlText.setText(I18n.t("Couldn't start local backup server"));
-        } else {
-            backupUrlText.setText("http://" + ip + ":" + backupServer.port() + BackupServer.PAGE);
-        }
+        String address = backupServer.address(ip);
+        backupUrlText.setText(addressText(ip, address));
+        backupQr.setImageBitmap(address == null ? null : Qr.bitmap(address, dp(QR_DP)));
+        backupQrBox.setVisibility(address == null ? View.GONE : View.VISIBLE);
         backupOverlay.setVisibility(View.VISIBLE);
         backupCloseButton.requestFocus();
     }
 
     private void hideBackup() {
         if (!backupShowing()) return;
+        if (settingsShowing()) focusSettingsRow(settingsFocusIndex); // first, as closeBackTo does
         backupOverlay.setVisibility(View.GONE);
-        if (settingsShowing()) focusSettingsRow(settingsFocusIndex);
+        backupQr.setImageBitmap(null); // made again, for the address then, next time
     }
 
     // ------------------------------------------------------------------ sync with another TV
 
     /** The call that is waiting for the other TV's answer. */
     private TvSync.Call syncCall;
+
+    /** The companion website's address, or why there is none. @param ip this TV's (BackupServer.localIp()) */
+    private static String addressText(String ip, String address) {
+        return address != null ? address : I18n.t(ip == null ? "Not connected to a network" : "Couldn't start local backup server");
+    }
+
+    /**
+     * This TV at the end of About & updates, here and on the website: its name, its model and Android version, and
+     * the companion website's address (title, text, title, text). Empty until first looked up (lookUpThisTv).
+     */
+    private volatile String[] thisTvNotes = {"", "", "", ""};
+    /** Whether the server was running when thisTvNotes was last looked up; null before the first look-up. */
+    private volatile Boolean thisTvNotedRunning;
+    /** Shows thisTvNotes again in About & updates. */
+    private Runnable showThisTv;
+
+    /**
+     * Looks this TV up again, off the UI thread (it lists the network and reads the TV's name), for Settings and the
+     * website; About & updates shows it again only when something changed. @return it, for the website's header
+     */
+    private JSONObject lookUpThisTv() throws JSONException {
+        String ip = BackupServer.localIp(), name = deviceName(), model = Diagnostics.model();
+        BackupServer server = backupServer;
+        boolean running = server != null && server.running();
+        String[] notes = {name, model + Channel.KINDS + Diagnostics.android(),
+                I18n.t("Companion website"), addressText(ip, server != null ? server.address(ip) : null)};
+        thisTvNotedRunning = running;
+        if (!Arrays.equals(notes, thisTvNotes)) {
+            thisTvNotes = notes;
+            site.revisions.settingsChanged();
+            postUi(() -> {
+                if (showThisTv != null) showThisTv.run();
+            });
+        }
+        // Started or stopped while this was looked up (startBackupServer may have read thisTvNotedRunning just
+        // before it was set): once more, so the address isn't left out of date.
+        BackupServer now = backupServer;
+        if ((now != null && now.running()) != running) return lookUpThisTv();
+        return new JSONObject().put("name", name).put("model", model).put("android", Diagnostics.android())
+                .put("ip", ip != null ? ip : "");
+    }
+
+    /** lookUpThisTv(), for runBg. */
+    private void lookUpThisTvAgain() {
+        try {
+            lookUpThisTv();
+        } catch (JSONException ignored) {
+            // only the JSON for the website, which isn't asking
+        }
+    }
 
     /** The name given to this TV in its own settings, or its model. */
     private String deviceName() {
@@ -2541,20 +2909,18 @@ public class MainActivity extends Activity {
     /** Settings and My channels, for the companion website. It calls on the server's threads. */
     private final WebSite site = new WebSite();
 
+    /** Called on the UI thread, whichever thread wrote. */
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefsWatch = (p, key) -> {
-        if (key == null || key.startsWith("set_") || key.equals("groups") || key.equals("custom") || key.equals("recents")) site.changed();
+        boolean counted = "recents".equals(key) || "groups".equals(key); // only worked out when they can have changed
+        site.revisions.stored(key, counted ? recentShown() : -1, counted ? channelGroups.size() : -1);
     };
 
     private final class WebSite implements BackupServer.Site {
-        private final java.util.concurrent.atomic.AtomicLong revision = new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
-
-        void changed() {
-            revision.incrementAndGet();
-        }
+        final BackupServer.Revisions revisions = new BackupServer.Revisions(System.currentTimeMillis());
 
         @Override
-        public long revision() {
-            return revision.get();
+        public BackupServer.Revisions revisions() {
+            return revisions;
         }
 
         private <T> T onUi(java.util.concurrent.Callable<T> work) throws IOException {
@@ -2600,9 +2966,28 @@ public class MainActivity extends Activity {
             return new JSONObject().put("mode", mode).put("title", title).put("rows", rows);
         }
 
+        /** With the revision it is at, read first: a change while it is put together makes the page ask again. */
         @Override
         public String settings() throws IOException {
-            return onUi(() -> new JSONObject().put("sections", settingsModel.json()).toString());
+            JSONObject tv;
+            try {
+                tv = lookUpThisTv(); // first, so that About & updates ends with this TV as it is now
+            } catch (JSONException e) {
+                throw new IOException(e);
+            }
+            long rev = revisions.settings();
+            JSONArray sections = onUi(() -> {
+                // The counts of Recent and groups shown now: a later write that leaves them as they are changes
+                // nothing the page shows (before this, the first write after starting always looked like a change).
+                revisions.counts(recentShown(), channelGroups.size());
+                return settingsModel.json();
+            });
+            try {
+                return new JSONObject().put("sections", sections).put("tv", tv).put("rev", rev)
+                        .put("lang", I18n.locale().toLanguageTag()).toString();
+            } catch (JSONException e) {
+                throw new IOException(e);
+            }
         }
 
         @Override
@@ -2617,7 +3002,8 @@ public class MainActivity extends Activity {
 
         @Override
         public String channels() throws IOException {
-            return onUi(() -> new JSONObject().put("tv", list(false)).put("radio", list(true)).toString());
+            long rev = revisions.channels();
+            return onUi(() -> new JSONObject().put("tv", list(false)).put("radio", list(true)).put("rev", rev).toString());
         }
 
         /** Never the links: they can be private. */
@@ -2659,9 +3045,9 @@ public class MainActivity extends Activity {
     private void customsChanged(boolean radioList) {
         if (radioList != radioMode || currentGroup == null || currentGroup.type != Group.CUSTOM) return;
         boolean inList = channelList.hasFocus();
-        int at = channelList.getSelectedItemPosition();
+        ListCursor at = new ListCursor(shownCountries, shown, channelList.getSelectedItemPosition());
         reopenCurrentGroup();
-        if (inList) channelList.setSelection(Math.min(Math.max(at, 0), channelAdapter.getCount() - 1));
+        if (inList) channelList.setSelection(at.resolve(shownCountries, shown)); // the same channel, also when one came before it
     }
 
     /** Closes what is in front and shows a Settings row, for something the website starts on the TV. */
@@ -2671,8 +3057,8 @@ public class MainActivity extends Activity {
         if (listPickerShowing()) hideListPicker();
         if (addCustomShowing()) hideAddCustom();
         if (backupShowing()) hideBackup();
+        if (globeShowing()) hideGlobe(); // back to Stats, when it was opened from there
         if (statsShowing()) hideStats();
-        if (globeShowing()) hideGlobe();
         guideReturn = false;
         if (guideShowing()) hideGuide();
         if (fullscreen) exitFullscreen();
@@ -2728,17 +3114,12 @@ public class MainActivity extends Activity {
         hideKeyboard();
         focusBeforeSync = getCurrentFocus();
         syncOverlay = new FrameLayout(this);
-        syncOverlay.setBackgroundColor(0xB3000000);
+        syncOverlay.setBackgroundColor(SCRIM);
         syncOverlay.setClickable(true);
         LinearLayout card = dialogCard();
-        TextView title = text(20, TEXT, true);
-        title.setText(I18n.f(q.offer ? "Replace this TV's setup with the one from %s?" : "Copy this TV's setup to %s?", q.from));
-        card.addView(title);
-        TextView detail = text(14, MUTED, false);
-        detail.setText(I18n.t(q.offer ? "This TV's settings, groups, own channels, Recent and stats are replaced."
-                : "Its settings, groups, own channels, Recent and stats are sent. Nothing changes on this TV."));
-        detail.setPadding(0, dp(8), 0, dp(18));
-        card.addView(detail);
+        titleBlock(card, I18n.f(q.offer ? "Replace this TV's setup with the one from %s?" : "Copy this TV's setup to %s?", q.from),
+                I18n.t(q.offer ? "This TV's settings, groups, own channels, Recent and stats are replaced."
+                        : "Its settings, groups, own channels, Recent and stats are sent. Nothing changes on this TV."), true);
         // Neither is shown as the main choice: replacing a setup is the other TV's owner's call.
         TextView[] buttons = dialogButtons(card, I18n.t("Allow"), I18n.t("Decline"), false);
         syncAllowButton = buttons[0];
@@ -2750,7 +3131,7 @@ public class MainActivity extends Activity {
             hideSyncQuestion(q);
         });
         syncDeclineButton.setOnClickListener(v -> declineSync());
-        syncOverlay.addView(card, new FrameLayout.LayoutParams(dp(560), WRAP, Gravity.CENTER));
+        syncOverlay.addView(card, new FrameLayout.LayoutParams(dp(DIALOG_DP), WRAP, Gravity.CENTER));
         root.addView(syncOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
         // Decline has the highlight: someone pressing OK for something else must not replace a setup.
         syncDeclineButton.requestFocus();
@@ -2767,9 +3148,9 @@ public class MainActivity extends Activity {
         if (syncOverlay == null || (q != null && q != syncQuestion)) return;
         syncQuestion.close();
         syncQuestion = null;
+        closeBackTo(syncOverlay, focusBeforeSync != null && focusBeforeSync.isShown() ? focusBeforeSync : null);
         root.removeView(syncOverlay);
         syncOverlay = null;
-        if (focusBeforeSync != null && focusBeforeSync.isShown()) focusBeforeSync.requestFocus();
         focusBeforeSync = null;
     }
 
@@ -2786,6 +3167,9 @@ public class MainActivity extends Activity {
     private int exploredIndex, exploredYear;
     private LinearLayout exploredFilterRow; // TV and radio / TV / Radio, at the top of the list
     private TextView globeKeys;
+    /** When a held arrow last hopped to another country on the globe, and how far apart its hops are. */
+    private long globeHoppedAt;
+    private static final int GLOBE_HOP_MS = 250;
     private final PressOrHold globeUp = new PressOrHold(); // holding ▲ on the globe goes up to the filters
     /** The countries lit on the globe, by ISO code. */
     private Map<String, Group> globeLit = new HashMap<>();
@@ -2800,26 +3184,33 @@ public class MainActivity extends Activity {
     /** The row last selected, so ↑ ↓ continue from it after scrolling instead of landing on it again. */
     private View lastStatsRow;
     private int statsLeaveDir; // which way the page was going when it scrolled away from lastStatsRow
-    private static final int RADIO_COLOR = 0xFFE0A33A;
+
+    /** Rows scrolling out of a list fade at its top and bottom edges, over lengthDp, rather than being cut off. */
+    private void fadeEdges(View list, int lengthDp) {
+        list.setVerticalFadingEdgeEnabled(true);
+        list.setFadingEdgeLength(dp(lengthDp));
+    }
 
     private void buildStats() {
-        statsOverlay = new FrameLayout(this);
-        statsOverlay.setBackgroundColor(BG);
+        statsOverlay = new Page();
+        statsOverlay.setBackground(pageBackground());
         statsOverlay.setVisibility(View.GONE);
         statsScroll = new ScrollView(this);
         statsScroll.setVerticalScrollBarEnabled(false);
-        statsScroll.setVerticalFadingEdgeEnabled(true);
-        statsScroll.setFadingEdgeLength(dp(56));
-        // Keep the content inside the padding: drawing into it put the edge fade across a row on Fire TV.
-        statsScroll.setClipToPadding(true);
+        fadeEdges(statsScroll, 56);
         // The page itself holds focus while you scroll; only rows that do something take it.
         statsScroll.setFocusable(true);
         statsScroll.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
-        statsScroll.setPadding(0, dp(28), 0, dp(28));
         statsCol = vbox();
         statsScroll.addView(statsCol);
-        statsOverlay.addView(statsScroll, new FrameLayout.LayoutParams(dp(620), MATCH, Gravity.CENTER_HORIZONTAL));
-        root.addView(statsOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+        // Margins, not padding: a page scrolls its highlighted row clear of the edge's fade, but doesn't count its padding.
+        FrameLayout.LayoutParams in = new FrameLayout.LayoutParams(dp(620), MATCH, Gravity.CENTER_HORIZONTAL);
+        in.topMargin = dp(24);
+        in.bottomMargin = dp(28);
+        statsOverlay.addView(statsScroll, in);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, MATCH);
+        lp.leftMargin = dp(RAIL_DP); // beside the folded menu, as the lists are (owner)
+        root.addView(statsOverlay, lp);
     }
 
     private boolean statsShowing() {
@@ -2838,36 +3229,28 @@ public class MainActivity extends Activity {
     }
 
     private void statsHeader(String label) {
-        TextView t = text(12, MUTED, true);
-        t.setLetterSpacing(0.12f);
-        t.setText(I18n.upper(label));
+        TextView t = overline(label);
         t.setPadding(dp(4), dp(16), 0, dp(4));
         statsCol.addView(t);
     }
 
     /** One line of the stats page. With an action, the row can be selected and OK runs it. */
     private View statsRow(CharSequence title, String desc, String value, float share, Runnable action) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(8), dp(14), dp(8));
+        LinearLayout row = cardRow();
         if (action != null) {
-            row.setBackground(settingBackground());
+            cardHighlight(row);
             row.setFocusable(true);
             row.setTag(action);
             statsActions.add(row);
         } else {
             row.setBackground(round(PANEL, 0, 0));
         }
-        LinearLayout texts = vbox();
-        TextView name = marquee(text(15, TEXT, true), action == null);
-        name.setText(title);
-        texts.addView(name);
+        TextView[] words = rowTexts(row, MUTED);
+        LinearLayout texts = (LinearLayout) words[0].getParent();
+        marquee(words[0], action == null).setText(title);
         if (action != null) marqueeRows.put(row, true);
-        if (desc != null && !desc.isEmpty()) {
-            TextView d = marquee(text(12, MUTED, false), action == null);
-            d.setText(desc);
-            texts.addView(d);
-        }
+        if (desc != null && !desc.isEmpty()) marquee(words[1], action == null).setText(desc);
+        else words[1].setVisibility(View.GONE);
         if (share > 0) {
             // A thin bar showing this entry's share of the top entry's time.
             FrameLayout track = new FrameLayout(this);
@@ -2878,14 +3261,8 @@ public class MainActivity extends Activity {
             tlp.topMargin = dp(5);
             texts.addView(track, tlp);
         }
-        row.addView(texts, new LinearLayout.LayoutParams(0, WRAP, 1));
-        TextView v = text(15, ACCENT, true);
-        v.setPadding(dp(12), 0, 0, 0);
-        v.setText(value);
-        row.addView(v);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        lp.bottomMargin = dp(4);
-        statsCol.addView(row, lp);
+        rowValue(row, ACCENT).setText(value);
+        statsCol.addView(row, cardGap());
         return row;
     }
 
@@ -2928,7 +3305,7 @@ public class MainActivity extends Activity {
                     c.drawRoundRect(r, rad, rad, paint);
                 }
                 if (hRadio > 0) {
-                    paint.setColor(RADIO_COLOR);
+                    paint.setColor(RADIO);
                     r.set(x0, base - hTv - hRadio, x1, base - hTv - (hTv > 0 ? 1.5f * d : 0));
                     c.drawRoundRect(r, rad, rad, paint);
                 }
@@ -2944,11 +3321,11 @@ public class MainActivity extends Activity {
         chart.setPadding(dp(8), dp(8), dp(8), dp(8));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, dp(150));
         statsCol.addView(chart, lp);
-        TextView legend = text(12, MUTED, false);
+        TextView legend = text(SUB_SP, MUTED, false);
         android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
         appendSwatch(sb, ACCENT);
         sb.append(I18n.t("Live TV")).append("      ");
-        appendSwatch(sb, RADIO_COLOR);
+        appendSwatch(sb, RADIO);
         sb.append(I18n.t("Radio"));
         legend.setText(sb);
         legend.setPadding(dp(4), dp(6), 0, dp(4));
@@ -2966,14 +3343,14 @@ public class MainActivity extends Activity {
         long sum = tv + radio;
         if (sum <= 0) return;
         int pTv = Math.round(100f * tv / sum), pRadio = 100 - pTv;
-        LinearLayout row = vbox();
-        row.setPadding(dp(14), dp(10), dp(14), dp(10));
+        LinearLayout row = cardRow();
+        row.setOrientation(LinearLayout.VERTICAL);
         row.setBackground(round(PANEL, 0, 0));
         LinearLayout line = new LinearLayout(this);
-        TextView name = text(15, TEXT, true);
+        TextView name = rowTitle();
         name.setText(I18n.t("TV and radio"));
         line.addView(name, new LinearLayout.LayoutParams(0, WRAP, 1));
-        TextView v = text(15, TEXT, true);
+        TextView v = text(VALUE_SP, TEXT, true);
         android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
         int s = sb.length();
         sb.append(I18n.t("TV")).append(" ").append(String.valueOf(pTv)).append("%");
@@ -2981,7 +3358,7 @@ public class MainActivity extends Activity {
         sb.append("   ·   ");
         s = sb.length();
         sb.append(I18n.t("Radio")).append(" ").append(String.valueOf(pRadio)).append("%");
-        sb.setSpan(new android.text.style.ForegroundColorSpan(RADIO_COLOR), s, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new android.text.style.ForegroundColorSpan(RADIO), s, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         v.setText(sb);
         line.addView(v);
         row.addView(line);
@@ -2991,15 +3368,13 @@ public class MainActivity extends Activity {
         View a = new View(this);
         a.setBackgroundColor(ACCENT);
         View b = new View(this);
-        b.setBackgroundColor(RADIO_COLOR);
+        b.setBackgroundColor(RADIO);
         bar.addView(a, new LinearLayout.LayoutParams(0, MATCH, Math.max(pTv, 0)));
         bar.addView(b, new LinearLayout.LayoutParams(0, MATCH, Math.max(pRadio, 0)));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(MATCH, dp(8));
         blp.topMargin = dp(8);
         row.addView(bar, blp);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        lp.bottomMargin = dp(4);
-        statsCol.addView(row, lp);
+        statsCol.addView(row, cardGap());
     }
 
     /** "🇺🇸  United States", or "" when the country isn't known. */
@@ -3016,18 +3391,16 @@ public class MainActivity extends Activity {
         return place.isEmpty() ? stream : place + Channel.KINDS + stream;
     }
 
-    /** Ranked channel or station rows; OK plays one (and ↑ ↓ in full screen go through the list). */
+    /** Ranked channel or station rows: only to read, so ▲ ▼ scroll past them (owner, 2026-12-17). */
     private void statsTopList(List<Stats.Play> top) {
         if (top.isEmpty()) {
             statsRow(I18n.t("Nothing yet"), null, "", 0, null);
             return;
         }
-        List<Channel> playable = new ArrayList<>();
         for (int i = 0; i < top.size(); i++) {
             Stats.Play p = top.get(i);
-            Channel c = statsChannel(p.entry, p.url);
-            statsRow((i + 1) + ".  " + p.entry.name, statsPlace(p.entry, p.stream, c), duration(p.ms), (float) p.ms / Math.max(1, top.get(0).ms),
-                    playsFromStats(playable, c));
+            statsRow((i + 1) + ".  " + p.entry.name, statsPlace(p.entry, p.stream, statsChannel(p.entry, p.url)), duration(p.ms),
+                    (float) p.ms / Math.max(1, top.get(0).ms), null);
         }
     }
 
@@ -3076,7 +3449,7 @@ public class MainActivity extends Activity {
     }
 
     private void playFromStats(List<Channel> list, int index) {
-        playFromStats(list, index, getCurrentFocus(), () -> statsOverlay.setVisibility(View.GONE));
+        playFromStats(list, index, getCurrentFocus(), this::closeStats);
     }
 
     /** @param close hides the screen the channel was chosen on, once a stream is picked */
@@ -3085,7 +3458,6 @@ public class MainActivity extends Activity {
         if (d != null) list.set(index, latest(list.get(index), d.all));
         chooseStream(list.get(index), returnTo, () -> {
             close.run();
-            statsRecap = false;
             play(list, index, true);
         });
     }
@@ -3099,15 +3471,55 @@ public class MainActivity extends Activity {
         return i < 0 ? saved : all.get(i).withStream(saved.groupStreamUrl());
     }
 
-    private void statsTitle(String title, String subtitle) {
-        TextView t = text(24, TEXT, true);
-        t.setText(title);
-        statsCol.addView(t);
-        TextView sub = text(14, MUTED, false);
-        sub.setText(subtitle);
-        sub.setPadding(0, dp(4), 0, dp(4));
-        sub.setLineSpacing(dp(2), 1f);
-        statsCol.addView(sub);
+    /** Starts a Stats page: its title, what it shows and its keys. */
+    private void startStats(boolean recap, String title, String about) {
+        if (statsShowing()) statsScroll.requestFocus(); // taking away the highlighted row would put the highlight in the menu
+        statsRecap = recap;
+        statsCol.removeAllViews();
+        statsActions.clear();
+        lastStatsRow = null;
+        statsFocus = null;
+        statsAbout = about;
+        statsKeys = titleBlock(statsCol, title, "", false)[1]; // the keys come with the rows: statsShown()
+    }
+
+    private TextView statsKeys;
+    private String statsAbout;
+    /** Where the highlight was in Stats when the menu opened over it. */
+    private View statsFocus;
+
+    /** The keys for where the highlight is: in Stats, or in the menu open over it. */
+    private void showStatsKeys(View f) {
+        List<String> h = new ArrayList<>();
+        boolean menu = menuKeys(f, h);
+        if (!menu) {
+            h.add(I18n.t("▲ ▼  scroll"));
+            if (!statsActions.isEmpty()) h.add(I18n.t("OK  ·  open"));
+            if (statsRecap) {
+                h.add(I18n.t("◀  ·  show the menu"));
+                h.add(I18n.t("BACK  ·  back to Stats"));
+            } else {
+                menuHints(h);
+            }
+        }
+        CharSequence keys = KeyHints.row(h.toArray(new String[0]));
+        int covered = 0;
+        if (menu) { // the open menu lies over the start of the line: its keys go beside it
+            int[] at = new int[2], from = new int[2];
+            statsKeys.getLocationInWindow(at);
+            root.getLocationInWindow(from);
+            covered = Math.max(0, dp(LEFT_OPEN_DP + 16) - (at[0] - from[0]));
+        }
+        statsKeys.setPadding(covered, statsKeys.getPaddingTop(), 0, statsKeys.getPaddingBottom());
+        showKeys(statsKeys, menu || statsAbout == null ? keys : TextUtils.concat(statsAbout + "\n", keys));
+    }
+
+    /** Back into Stats from the menu or the globe, where the highlight was. */
+    private void focusStats() {
+        View to = isInside(statsFocus, statsCol) || statsFocus == statsScroll ? statsFocus
+                : lastStatsRow != null && statsActions.contains(lastStatsRow) ? lastStatsRow : statsScroll;
+        statsFocus = null;
+        to.requestFocus();
     }
 
     private static int year() {
@@ -3117,12 +3529,7 @@ public class MainActivity extends Activity {
     private void showStats() {
         if (fullscreen) return;
         recordPlayTime(); // include what's playing right now
-        statsRecap = false;
-        statsCol.removeAllViews();
-        statsActions.clear();
-        lastStatsRow = null;
-        statsTitle("📊  " + I18n.t("Stats"), I18n.t("Time spent watching and listening on this TV  ·  BACK to close")
-                + Channel.KINDS + I18n.t("▲ ▼  scroll") + "\n" + I18n.t("OK on a channel or station plays it"));
+        startStats(false, "📊  " + I18n.t("Stats"), I18n.t("Time spent watching and listening on this TV"));
         int y = year();
         statsRow("✨  " + I18n.f("Your %d in WorldTV", y), I18n.t("Time, busiest month, top channels and more"), "›", 0,
                 this::showRecap);
@@ -3178,24 +3585,20 @@ public class MainActivity extends Activity {
                 // One stream of a channel that does play is listed by itself.
                 String where = statsPlace(en, f.stream, c);
                 String tries = I18n.f("Failed %d of %d tries", f.fails, f.tries);
-                statsRow((en.radio ? "📻  " : "📺  ") + en.name, where.isEmpty() ? tries : where + Channel.KINDS + tries,
+                statsRow(kindIcon(en.radio) + "  " + en.name, where.isEmpty() ? tries : where + Channel.KINDS + tries,
                         "", 0, playsFromStats(playable, c));
             }
         }
 
         statsOverlay.setVisibility(View.VISIBLE);
+        markMenu();
         statsShown();
     }
 
     /** The yearly recap: time, days, streak, month by month, busiest month and day, favourites. */
     private void showRecap() {
-        statsRecap = true;
-        statsCol.removeAllViews();
-        statsActions.clear();
-        lastStatsRow = null;
         int y = year();
-        statsTitle("✨  " + I18n.f("Your %d in WorldTV", y), I18n.t("BACK to return to Stats") + Channel.KINDS
-                + I18n.t("▲ ▼  scroll") + "\n" + I18n.t("OK on a channel or station plays it"));
+        startStats(true, "✨  " + I18n.f("Your %d in WorldTV", y), null);
         long tv = stats.yearTotal(y, false), radio = stats.yearTotal(y, true);
         statsRow(I18n.t("Time tuned in"), null, duration(tv + radio), 0, null);
         statsSplit(tv, radio);
@@ -3250,13 +3653,10 @@ public class MainActivity extends Activity {
         statsShown();
     }
 
-    /**
-     * Selects the first row that does something when it's on screen, so the first OK isn't lost (the recap
-     * row on Stats). Otherwise the page itself has focus and ▼ scrolls to the rows.
-     */
-    /** Ends a Stats page: the note under it, then back to its top. */
+    /** Ends a Stats page: its keys and the note under it, then back to its top. */
     private void statsShown() {
-        TextView note = text(13, 0xFF5B6573, false);
+        showStatsKeys(null);
+        TextView note = text(SUB_SP, MUTED, false);
         note.setPadding(dp(4), dp(20), 0, 0);
         note.setText(I18n.t("Stats are kept only on this TV."));
         statsCol.addView(note);
@@ -3264,14 +3664,17 @@ public class MainActivity extends Activity {
         focusFirstStatsRow();
     }
 
+    /**
+     * Selects the first row that does something when it's on screen, so the first OK isn't lost (the recap
+     * row on Stats). Otherwise the page itself has focus and ▼ scrolls to the rows.
+     */
     private void focusFirstStatsRow() {
         statsScroll.requestFocus();
         lastStatsRow = null;
         statsScroll.post(() -> {
             if (statsOverlay.getVisibility() != View.VISIBLE || statsActions.isEmpty() || !statsScroll.isFocused()) return;
             View first = statsActions.get(0);
-            int shown = statsScroll.getHeight() - statsScroll.getPaddingTop() - statsScroll.getPaddingBottom();
-            if (first.getBottom() > statsScroll.getScrollY() + shown) return;
+            if (first.getBottom() > statsScroll.getScrollY() + statsScroll.getHeight()) return;
             lastStatsRow = first;
             first.requestFocus();
         });
@@ -3288,7 +3691,7 @@ public class MainActivity extends Activity {
         // Turning back after scrolling past a row picks that row again first.
         boolean anchorIsNext = !onRow && anchor != null && dir != statsLeaveDir;
         int top = statsScroll.getScrollY();
-        int bottom = top + statsScroll.getHeight() - statsScroll.getPaddingTop() - statsScroll.getPaddingBottom();
+        int bottom = top + statsScroll.getHeight();
         int step = dp(140);
         View target = null;
         if (dir > 0) {
@@ -3325,17 +3728,35 @@ public class MainActivity extends Activity {
     }
 
     private void hideStats() {
+        closeStats();
+        focusLeft();
+    }
+
+    /** Closes Stats for another place: the list under it is what the menu and its keys are about again. */
+    private void closeStats() {
         statsOverlay.setVisibility(View.GONE);
         statsRecap = false;
-        focusLeft();
+        markMenu();
+        updateHints(getCurrentFocus());
     }
 
     /** Opens the globe from Stats, with every country you've tuned in to highlighted. */
     private void showExploredGlobe() {
+        whenGlobeLoaded(() -> {
+            if (statsShowing() && !overlayOverStats()) showExploredGlobeLoaded();
+        });
+    }
+
+    private void showExploredGlobeLoaded() {
         exploredYear = statsRecap ? year() : 0;
-        List<Map.Entry<String, Long>> list = stats.countriesBy(exploredYear, 0, exploredRadio());
-        if (list.isEmpty()) list = stats.countriesBy(exploredYear, 0); // nothing of that kind (yet): show both
+        int kind = exploredKind();
+        List<Map.Entry<String, Long>> list = stats.countriesBy(exploredYear, 0, exploredRadio(kind));
+        if (list.isEmpty()) { // nothing of that kind (yet): show both, and say so with the tab that's open
+            list = stats.countriesBy(exploredYear, 0);
+            kind = 0;
+        }
         if (list.isEmpty()) return;
+        exploredShownKind = kind;
         globeFromStats = true;
         explored = list;
         exploredIndex = 0;
@@ -3345,37 +3766,45 @@ public class MainActivity extends Activity {
         fillExploredFilters();
         globeCard.setVisibility(View.GONE);
         exploredPanel.setVisibility(View.VISIBLE);
-        statsOverlay.setVisibility(View.GONE);
-        showGlobe(list.get(0).getKey());
+        showGlobeLoaded(list.get(0).getKey());
     }
 
     private void buildExploredPanel() {
-        exploredPanel = vbox();
+        exploredPanel = panel(vbox(), PANEL_SEE_THROUGH);
         exploredPanel.setVisibility(View.GONE);
-        exploredPanel.setPadding(dp(14), dp(14), dp(14), dp(12));
-        exploredPanel.setBackground(round(0xD90D1117, 0x333B82F6, dp(1)));
-        exploredFilterRow = new LinearLayout(this);
-        exploredFilterRow.setPadding(0, 0, 0, dp(12));
-        exploredPanel.addView(exploredFilterRow);
-        exploredTitle = text(10, MUTED, true);
-        exploredTitle.setLetterSpacing(0.1f);
+        // TV and radio, TV, Radio: tabs, so the three fit in the panel's width in every language.
+        exploredFilterRow = tabRow(exploredPanel, new String[]{kindIcon(false) + kindIcon(true) + " " + I18n.t("TV and radio"),
+                kindIcon(false) + " " + I18n.t("TV"), kindIcon(true) + " " + I18n.t("Radio")}, this::setExploredKind);
+        exploredTitle = overline(null);
         exploredTitle.setPadding(dp(4), 0, 0, dp(8));
         exploredPanel.addView(exploredTitle);
         exploredScroll = new ScrollView(this);
         exploredScroll.setVerticalScrollBarEnabled(false);
         exploredScroll.setFocusable(false);
+        fadeEdges(exploredScroll, 40); // the row cut by the bottom fades out, as in the other lists
         exploredRows = vbox();
         exploredScroll.addView(exploredRows);
         exploredPanel.addView(exploredScroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
-        TextView keys = text(10, MUTED, false);
-        keys.setPadding(dp(4), dp(10), 0, 0);
-        keys.setLineSpacing(dp(2), 1f);
-        keys.setText(KeyHints.lines(I18n.t("▲ ▼  next country"), I18n.t("▲ at the top  ·  TV or radio"),
-                I18n.t("OK  what you played there   ·   BACK  close")));
-        exploredPanel.addView(keys);
+        exploredKeysText = text(HINT_SP, MUTED, false);
+        exploredKeysText.setPadding(dp(4), dp(10), 0, 0);
+        exploredKeysText.setLineSpacing(dp(2), 1f);
+        showExploredKeys(null);
+        exploredPanel.addView(exploredKeysText);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(330), MATCH, Gravity.START);
         lp.setMargins(dp(20), dp(18), dp(20), dp(18));
         globeOverlay.addView(exploredPanel, lp);
+    }
+
+    private TextView exploredKeysText;
+
+    /**
+     * The keys under the countries you explored, or of the tabs over them while one has the highlight: its name first
+     * (only its icon shows, as in the channel pop-up), and as many lines, so nothing moves.
+     */
+    private void showExploredKeys(View f) {
+        String tab = tabName(f, exploredFilterRow);
+        UiWrites.setIfChanged(exploredKeysText, KeyHints.stacked(tab == null ? exploredKeys() : new String[]{tab,
+                I18n.t("OK  ·  choose"), I18n.t("◀ ▶  ·  other filters"), I18n.t("▼  back to the globe")}));
     }
 
     /** Which countries the list counts: 0 TV and radio, 1 TV, 2 radio. Kept between sessions, like other filters. */
@@ -3383,26 +3812,25 @@ public class MainActivity extends Activity {
         return statePrefs.getInt("exploredKind", 0);
     }
 
-    private Boolean exploredRadio() {
-        int kind = exploredKind();
+    /** What countriesBy() and playsIn() are asked for, for a kind: null both, else whether radio. */
+    private static Boolean exploredRadio(int kind) {
         return kind == 0 ? null : kind == 2;
     }
 
     private void fillExploredFilters() {
-        rebuildChips(exploredFilterRow, () -> {
-            String[] labels = {I18n.t("TV and radio"), "📺  " + I18n.t("TV"), "📻  " + I18n.t("Radio")};
-            for (int i = 0; i < labels.length; i++) {
-                int kind = i;
-                browseChip(exploredFilterRow, "kind" + i, labels[i], i == exploredKind(), () -> setExploredKind(kind));
-            }
-        });
+        openTab(exploredFilterRow, exploredShownKind);
     }
+
+    /** The kind the list shows now (exploredKind(), unless there was nothing of that kind to show). */
+    private int exploredShownKind;
 
     /** TV, radio or both: the list, the ranks and the lit countries follow; the highlighted country stays if it can. */
     private void setExploredKind(int kind) {
-        statePrefs.edit().putInt("exploredKind", kind).apply();
+        if (kind == exploredShownKind) return; // already showing
+        exploredShownKind = kind;
+        if (kind != exploredKind()) statePrefs.edit().putInt("exploredKind", kind).apply();
         String keep = exploredIndex < explored.size() ? explored.get(exploredIndex).getKey() : null;
-        explored = stats.countriesBy(exploredYear, 0, exploredRadio());
+        explored = stats.countriesBy(exploredYear, 0, exploredRadio(kind));
         exploredIndex = 0;
         for (int i = 0; i < explored.size(); i++) if (explored.get(i).getKey().equals(keep)) exploredIndex = i;
         exploredTitle.setText(I18n.upper("Countries you've tuned in to") + Channel.KINDS + explored.size());
@@ -3422,21 +3850,20 @@ public class MainActivity extends Activity {
     private void fillExploredRows() {
         exploredRows.removeAllViews();
         if (explored.isEmpty()) {
-            TextView none = text(14, MUTED, false);
+            TextView none = text(ROW_SP, MUTED, false);
             none.setText(I18n.t("Nothing yet"));
-            none.setPadding(dp(10), dp(7), dp(10), dp(7));
+            none.setPadding(dp(14), dp(10), dp(14), dp(10));
             exploredRows.addView(none);
             return;
         }
         for (int i = 0; i < explored.size(); i++) {
             Map.Entry<String, Long> e = explored.get(i);
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(10), dp(7), dp(10), dp(7));
-            TextView name = marquee(text(14, TEXT, true), false);
+            LinearLayout row = cardRow();
+            row.setPadding(row.getPaddingLeft(), dp(4), row.getPaddingRight(), dp(4)); // a long list in a short panel: rows closer
+            TextView name = marquee(rowTitle(), false);
             name.setText((i + 1) + ".  " + place(e.getKey()));
             row.addView(name, new LinearLayout.LayoutParams(0, WRAP, 1));
-            TextView time = text(12, MUTED, false);
+            TextView time = text(SUB_SP, MUTED, false);
             time.setText(duration(e.getValue()));
             time.setPadding(dp(10), 0, 0, 0);
             row.addView(time);
@@ -3445,14 +3872,13 @@ public class MainActivity extends Activity {
         markExploredRow();
     }
 
-    /** Highlights the country chosen in the list and keeps it in view. */
+    /** Highlights the country chosen in the list and keeps it in view: only the rows that change are touched. */
     private void markExploredRow() {
-        for (int i = 0; i < exploredRows.getChildCount(); i++) {
-            View row = exploredRows.getChildAt(i);
-            boolean on = i == exploredIndex;
-            row.setBackground(on ? round(ACCENT, 0, dp(8)) : null);
-            ((TextView) ((LinearLayout) row).getChildAt(0)).setSelected(on); // a long name scrolls
-            ((TextView) ((LinearLayout) row).getChildAt(1)).setTextColor(on ? TEXT : MUTED);
+        View on = exploredRows.getChildAt(exploredIndex);
+        if (on != exploredMarked) {
+            if (exploredMarked != null) markExplored(exploredMarked, false);
+            if (on != null) markExplored(on, true);
+            exploredMarked = on;
         }
         exploredRows.post(() -> {
             View row = exploredRows.getChildAt(exploredIndex);
@@ -3461,6 +3887,17 @@ public class MainActivity extends Activity {
             if (row.getTop() < y) exploredScroll.scrollTo(0, row.getTop());
             else if (row.getBottom() > y + h) exploredScroll.scrollTo(0, row.getBottom() - h);
         });
+    }
+
+    /** The explored list's highlighted row, and its highlight, made once and handed from row to row. */
+    private View exploredMarked;
+    private Drawable exploredHighlight;
+
+    private void markExplored(View row, boolean on) {
+        if (exploredHighlight == null) exploredHighlight = highlight();
+        row.setBackground(on ? exploredHighlight : null); // as the highlighted row of every list
+        ((TextView) ((LinearLayout) row).getChildAt(0)).setSelected(on); // a long name scrolls
+        ((TextView) ((LinearLayout) row).getChildAt(1)).setTextColor(on ? TEXT : MUTED);
     }
 
     /** ↑ ↓ in the list: the next country, and the globe turns to it. */
@@ -3476,7 +3913,7 @@ public class MainActivity extends Activity {
     private void showExploredPlays() {
         if (exploredIndex >= explored.size()) return;
         String code = explored.get(exploredIndex).getKey();
-        List<Stats.Play> plays = stats.playsIn(code, exploredYear, exploredRadio());
+        List<Stats.Play> plays = stats.playsIn(code, exploredYear, exploredRadio(exploredShownKind)); // as the list counts them
         List<Channel> playable = new ArrayList<>();
         List<String[]> items = new ArrayList<>();
         for (Stats.Play p : plays) {
@@ -3485,7 +3922,7 @@ public class MainActivity extends Activity {
             if (c != null) playable.add(c);
             int at = c == null ? -1 : c.groupStream();
             String stream = p.stream == null ? "" : at < 0 ? p.stream.name : c.streamText(at);
-            String label = (p.entry.radio ? "📻  " : "📺  ") + p.entry.name
+            String label = kindIcon(p.entry.radio) + "  " + p.entry.name
                     + (stream == null || stream.isEmpty() || stream.equals(p.entry.name) ? "" : Channel.KINDS + stream)
                     + Channel.KINDS + duration(p.ms);
             items.add(new String[]{value, label, p.entry.name});
@@ -3510,8 +3947,10 @@ public class MainActivity extends Activity {
         globe.setRanking(java.util.Collections.emptyList());
         if (backToStats) {
             statsOverlay.setVisibility(View.VISIBLE);
-            if (lastStatsRow != null && statsActions.contains(lastStatsRow)) lastStatsRow.requestFocus();
-            else statsScroll.requestFocus();
+            markMenu(); // a list may have been opened again under the globe
+            focusStats();
+        } else {
+            closeStats();
         }
     }
 
@@ -3522,6 +3961,7 @@ public class MainActivity extends Activity {
     private void showSettings() {
         if (fullscreen) return;
         for (Runnable r : settingsRefreshers) r.run();
+        runBg(this::lookUpThisTvAgain); // its address may have changed since
         settingsOverlay.setVisibility(View.VISIBLE);
         settingsScroll.scrollTo(0, 0);
         selectSettingsSection(settingsSectionIndex);
@@ -3534,21 +3974,17 @@ public class MainActivity extends Activity {
     }
 
     private void buildGlobe() {
-        globeOverlay = new FrameLayout(this);
+        globeOverlay = new Page();
         globeOverlay.setVisibility(View.GONE);
         globe = new GlobeView(this);
         globeOverlay.addView(globe, new FrameLayout.LayoutParams(MATCH, MATCH));
-        LinearLayout info = vbox();
-        info.setPadding(dp(16), dp(12), dp(18), dp(13));
-        info.setBackground(round(0xD90D1117, 0x333B82F6, dp(1)));
-        TextView heading = text(10, MUTED, true);
-        heading.setLetterSpacing(0.1f);
-        heading.setText(I18n.upper("Pick a country"));
+        LinearLayout info = panel(vbox(), PANEL_SEE_THROUGH);
+        TextView heading = overline("Pick a country");
         globeName = marquee(text(19, TEXT, true), true);
         globeName.setPadding(0, dp(3), 0, dp(1));
         globeName.setMaxWidth(dp(240));
-        globeMeta = text(12, MUTED, false);
-        globeKeys = text(10, MUTED, false);
+        globeMeta = text(SUB_SP, MUTED, false);
+        globeKeys = text(HINT_SP, MUTED, false);
         globeKeys.setPadding(0, dp(9), 0, 0);
         globeKeys.setLineSpacing(dp(2), 1f);
         globeFilterRow = new LinearLayout(this);
@@ -3563,15 +3999,16 @@ public class MainActivity extends Activity {
         globeOverlay.addView(info, ilp);
         globeCard = info;
         buildExploredPanel();
+        globe.setCovers(globeCard, exploredPanel); // the chosen country is centred beside whichever shows
         globe.setListener(c -> {
             Group g = c.group;
-            globeName.setText(g != null ? g.label : c.name);
+            UiWrites.setIfChanged(globeName, g != null ? g.label : c.name);
             int n = g == null ? 0 : globeCount(g);
             String count = n > 0 ? I18n.count(n, radioMode) : g != null && !radioMode && !globeFromStats
                     && globeFiltered() ? I18n.t("No channels match these filters") : "";
             int rank = globe.rank(c.code);
             String time = rank > 0 ? "#" + rank + Channel.KINDS + duration(globe.timeAt(rank)) : "";
-            globeMeta.setText(time.isEmpty() ? count : count.isEmpty() ? time : time + Channel.KINDS + count);
+            UiWrites.setIfChanged(globeMeta, time.isEmpty() ? count : count.isEmpty() ? time : time + Channel.KINDS + count);
             fillGlobeFilters(); // the country chip follows the globe
         });
         root.addView(globeOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -3587,35 +4024,42 @@ public class MainActivity extends Activity {
     }
 
     private void showGlobe(String startCode) {
-        if (fullscreen) return;
-        if (!globe.isLoaded()) {
-            if (globeLoading) return;
-            globeLoading = true;
-            runBg(() -> {
-                boolean ok = true;
-                try {
-                    globe.load();
-                } catch (Exception e) {
-                    ok = false;
-                }
-                final boolean loadedOk = ok;
-                postUi(() -> {
-                    globeLoading = false;
-                    if (!loadedOk) {
-                        toast(I18n.t("Couldn't load the map"));
-                        if (globeFromStats) leaveExploredGlobe(true);
-                        return;
-                    }
-                    showGlobeLoaded(startCode);
-                });
-            });
+        whenGlobeLoaded(() -> {
+            if (!fullscreen && !anyOverlayShowing()) showGlobeLoaded(startCode);
+        });
+    }
+
+    /**
+     * Opens a globe once the map is there (it loads the first time). Until then nothing on screen changes, and the last
+     * one asked for counts; open itself checks that nothing it would cover has been opened meanwhile.
+     */
+    private void whenGlobeLoaded(Runnable open) {
+        if (globe.isLoaded()) {
+            open.run();
             return;
         }
-        showGlobeLoaded(startCode);
+        globeNext = open;
+        if (globeLoading) return;
+        globeLoading = true;
+        runBg(() -> {
+            boolean ok = true;
+            try {
+                globe.load();
+            } catch (Exception e) {
+                ok = false;
+            }
+            final boolean loadedOk = ok;
+            postUi(() -> {
+                globeLoading = false;
+                Runnable next = globeNext;
+                globeNext = null;
+                if (loadedOk) next.run();
+                else toast(I18n.t("Couldn't load the map"));
+            });
+        });
     }
 
     private void showGlobeLoaded(String startCode) {
-        if (fullscreen) return;
         globeLit = globeGroups();
         globe.setGroups(globeLit);
         if (!globe.hasAnyCountry()) {
@@ -3632,6 +4076,7 @@ public class MainActivity extends Activity {
         showGlobeKeys(false);
         globeOverlay.setVisibility(View.VISIBLE);
         globe.requestFocus();
+        if (globeFromStats) statsOverlay.setVisibility(View.GONE); // only now, so the list under it never shows
         globe.selectCode(globeStart(globeCode(start)), false);
     }
 
@@ -3717,9 +4162,9 @@ public class MainActivity extends Activity {
     }
 
     private void showGlobeKeys(boolean filters) {
-        globeKeys.setText(filters
-                ? KeyHints.lines(I18n.t("OK  ·  choose"), I18n.t("◀ ▶  ·  other filters"), I18n.t("▼  back to the globe"))
-                : KeyHints.lines(I18n.t("◀ ▲ ▼ ▶  next country"), globeFromStats ? null : I18n.t("Hold ▲  filters"),
+        UiWrites.setIfChanged(globeKeys, filters
+                ? KeyHints.stacked(I18n.t("OK  ·  choose"), I18n.t("◀ ▶  ·  other filters"), I18n.t("▼  back to the globe"))
+                : KeyHints.stacked(I18n.t("◀ ▲ ▼ ▶  next country"), globeFromStats ? null : I18n.t("Hold ▲  filters"),
                         I18n.t("OK  open   ·   BACK  close")));
     }
 
@@ -3741,7 +4186,8 @@ public class MainActivity extends Activity {
 
     /**
      * The filters over a list (Search & browse, the pop-up, the globe, the Guide), alike everywhere: country,
-     * category and broadcast language, then Clear when {@code clear} is given, then recent searches.
+     * category and broadcast language, then Clear when {@code clear} is given, then recent searches. Each shows
+     * only its icon (the country's flag once chosen) until it has the highlight; the ones in use are lit.
      *
      * @param country  the country chip's text, or null for All countries
      * @param category the category chosen, or null for All categories
@@ -3750,17 +4196,70 @@ public class MainActivity extends Activity {
     private void filterChips(LinearLayout row, String country, boolean countrySet, java.util.function.Consumer<View> countries,
             String category, java.util.function.Consumer<View> categories, String lang, java.util.function.Consumer<View> languages,
             Runnable clear, Boolean recentOf) {
+        String countryLabel = (country != null ? country : "🌍  " + I18n.t("All countries")) + "  ▾";
+        String categoryLabel = "🏷  " + (category != null ? category : I18n.t("All categories")) + "  ▾";
+        String langLabel = "🗣  " + (lang.equals("any") ? I18n.t("All languages") : broadcastLangName(lang)) + "  ▾";
+        boolean recent = recentOf != null && !recentSearches(recentOf).isEmpty();
+        FilterChips now = new FilterChips(filterChipsShow(countryLabel, countrySet, categoryLabel, category != null,
+                langLabel, !lang.equals("any"), clear != null, recent), countries, categories, languages, clear);
+        FilterChips before = row.getTag() instanceof FilterChips ? (FilterChips) row.getTag() : null;
+        if (before != null && before.shows.equals(now.shows) && row.getChildCount() > 0) {
+            row.setTag(now); // the same chips: only what they open may have changed (the results a category counts)
+            return;
+        }
+        if (before != null && row.getChildCount() > 0 && pastCountry(before.shows).equals(pastCountry(now.shows))) {
+            row.setTag(now); // only the country's name, as at each hop on the globe: the other chips stay
+            View chip = row.getChildAt(0);
+            chip.setContentDescription(countryLabel);
+            showName(chip, chip.isFocused());
+            return;
+        }
         rebuildChips(row, () -> {
+            row.setTag(now); // before the chips can take the focus
             View[] chips = new View[3];
-            chips[0] = browseChip(row, "country", (country != null ? country : "🌍  " + I18n.t("All countries")) + "  ▾",
-                    countrySet, () -> countries.accept(chips[0]));
-            chips[1] = browseChip(row, "category", "🏷  " + (category != null ? category : I18n.t("All categories")) + "  ▾",
-                    category != null, () -> categories.accept(chips[1]));
-            chips[2] = browseChip(row, "lang", "🗣  " + (lang.equals("any") ? I18n.t("All languages") : broadcastLangName(lang)) + "  ▾",
-                    !lang.equals("any"), () -> languages.accept(chips[2]));
-            if (clear != null) browseChip(row, "clear", "✕  " + I18n.t("Clear"), false, clear);
-            if (recentOf != null) addRecentSearchesChip(row, recentOf);
+            chips[0] = iconChip(row, "country", countryLabel, countrySet, () -> chipsOf(row).countries.accept(chips[0]));
+            chips[1] = iconChip(row, "category", categoryLabel, category != null, () -> chipsOf(row).categories.accept(chips[1]));
+            chips[2] = iconChip(row, "lang", langLabel, !lang.equals("any"), () -> chipsOf(row).languages.accept(chips[2]));
+            if (clear != null) iconChip(row, "clear", "✕  " + I18n.t("Clear"), false, () -> chipsOf(row).clear.run());
+            if (recent) addRecentSearchesChip(row, recentOf);
         });
+    }
+
+    /**
+     * What a row of filter chips shows, and what its chips do: filterChips() builds the chips again only when what
+     * they show changes. The latest call's actions are used, so chips kept from an earlier call act on what is
+     * listed now. A row's tag; any other rebuild of the row (rebuildChips) drops it.
+     */
+    private static final class FilterChips {
+        final String shows;
+        final java.util.function.Consumer<View> countries, categories, languages;
+        final Runnable clear;
+
+        FilterChips(String shows, java.util.function.Consumer<View> countries, java.util.function.Consumer<View> categories,
+                    java.util.function.Consumer<View> languages, Runnable clear) {
+            this.shows = shows;
+            this.countries = countries;
+            this.categories = categories;
+            this.languages = languages;
+            this.clear = clear;
+        }
+    }
+
+    private static FilterChips chipsOf(LinearLayout row) {
+        return (FilterChips) row.getTag();
+    }
+
+    /** Everything filter chips show: their labels, which are lit, and whether Clear and Recent searches are there. */
+    static String filterChipsShow(String country, boolean countrySet, String category, boolean categorySet,
+                                  String lang, boolean langSet, boolean clear, boolean recent) {
+        char gap = '\0'; // in no label
+        return country + gap + countrySet + gap + category + gap + categorySet + gap + lang + gap + langSet
+                + gap + clear + gap + recent;
+    }
+
+    /** filterChipsShow() without the country's label. */
+    private static String pastCountry(String shows) {
+        return shows.substring(shows.indexOf('\0'));
     }
 
     /** Holding ▲ on the globe: to the filter that is set, else the country. */
@@ -3793,8 +4292,38 @@ public class MainActivity extends Activity {
         }
         items.sort((a, b) -> I18n.compare(a[2], b[2]));
         GlobeView.Country now = globe.selected();
-        showFilterPicker("🌍  " + I18n.t("Country"), items, 0, now != null ? now.code : "",
-                code -> globe.selectCode(code, true), chip);
+        showFilterPicker("🌍  " + I18n.t("Country"), items, 0, now != null ? now.code : "", this::chooseGlobeCountry, chip);
+    }
+
+    /** The country drop-down on the globe: turns to it, and it becomes Search & browse's country, like its other filters. */
+    private void chooseGlobeCountry(String code) {
+        globe.selectCode(code, true);
+        browseGlobeCountry();
+        if (currentGroup != null && currentGroup.type == Group.SEARCH) reopenCurrentGroup();
+    }
+
+    /** The category drop-down on the globe: the highlighted country's, which Search & browse then shows with it. */
+    private void chooseGlobeCategory(String value) {
+        Group country = globeCountry();
+        if (country == null) return;
+        String v = value.equals("*") ? null : value;
+        browseGlobeCountry(); // the country first, so it can't drop the new category as one it lacks
+        if (radioMode) {
+            radioBrowse.genre(country.id, v);
+        } else {
+            browseCategory = v;
+            saveBrowse();
+        }
+        if (currentGroup != null && currentGroup.type == Group.SEARCH) reopenCurrentGroup();
+        refreshGlobe();
+    }
+
+    /** A filter chosen on the globe is the highlighted country's: Search & browse gets that country too, TV and radio alike. */
+    private void browseGlobeCountry() {
+        Group g = globeCountry();
+        if (g == null) return;
+        if (radioMode) radioBrowse.country(g.id);
+        else setBrowseCountry(g.id);
     }
 
     /** The category drop-down: what the highlighted country has (TV), or the genres kept for it (radio). */
@@ -3803,11 +4332,8 @@ public class MainActivity extends Activity {
         if (radioMode) {
             if (country == null) return;
             String now = radioBrowse.genreOf(country.id);
-            showFilterPicker("🏷  " + I18n.t("Category"), radioGenreItems(null, null), 1, now == null ? "*" : now, value -> {
-                radioBrowse.genre(country.id, value.equals("*") ? null : value);
-                if (country.id.equals(radioBrowse.country())) reopenCurrentGroup();
-                refreshGlobe();
-            }, chip);
+            showFilterPicker("🏷  " + I18n.t("Category"), radioGenreItems(null, null), 1, now == null ? "*" : now,
+                    this::chooseGlobeCategory, chip);
             return;
         }
         TvRepository.Data d = tv.data();
@@ -3818,12 +4344,7 @@ public class MainActivity extends Activity {
             countCategories(found, c);
         }
         showFilterPicker("🏷  " + I18n.t("Category"), categoryItems(found, browseCategory), 1,
-                browseCategory == null ? "*" : browseCategory, val -> {
-                    browseCategory = val.equals("*") ? null : val;
-                    saveBrowse();
-                    if (currentGroup != null && currentGroup.type == Group.SEARCH) runSearch(searchBox.getText().toString());
-                    refreshGlobe();
-                }, chip);
+                browseCategory == null ? "*" : browseCategory, this::chooseGlobeCategory, chip);
     }
 
     private void clearGlobeFilters() {
@@ -3846,6 +4367,68 @@ public class MainActivity extends Activity {
         globe.selectCode(globeStart(sel != null ? sel.code : globeCode(deviceCountry())), false);
     }
 
+    /**
+     * A page that covers the whole screen (Settings, Stats, the companion website's, a long list to choose from,
+     * the globe). While one is up the browse screen under it isn't drawn: coverBrowse().
+     */
+    private final class Page extends FrameLayout {
+        Page() {
+            super(MainActivity.this);
+        }
+
+        @Override
+        public void setVisibility(int visibility) {
+            if (visibility != VISIBLE && getVisibility() == VISIBLE && browse != null) {
+                // The browse screen is back before the focus leaves this page, so it can go there as it always has.
+                closingPage = this;
+                coverBrowse();
+                closingPage = null;
+            }
+            super.setVisibility(visibility);
+            if (browse != null) coverBrowse(); // also when only its look changed (the list picker's)
+        }
+    }
+
+    /** The Page on its way out, counted as gone already (Page.setVisibility). */
+    private Page closingPage;
+
+    /** Whether something covers the whole browse screen: full screen, the Guide, or a page that hides it all. */
+    private boolean browseCovered() {
+        return menuCovered() || up(statsOverlay);
+    }
+
+    /** The same for the left menu, which stays beside Stats. */
+    private boolean menuCovered() {
+        return fullscreen || guideShowing() || up(settingsOverlay) || up(backupOverlay) || up(globeOverlay)
+                || up(listPickerOverlay) && listPickerOverlay.getBackground() == listPickerPage;
+    }
+
+    private boolean up(View page) {
+        return page != null && page != closingPage && page.getVisibility() == View.VISIBLE;
+    }
+
+    /**
+     * Draws the browse screen only while nothing covers it. INVISIBLE, not GONE: it keeps its layout, so the
+     * preview's place, the lists' positions and the rows to focus again stay as they are. A page hides it once
+     * the page has the focus (the focus listener calls this again), so focus is never pulled from under a page
+     * that is still opening; full screen and the Guide hide it at once, as they always have.
+     */
+    private void coverBrowse() {
+        boolean cover = browseCovered(), noMenu = menuCovered(), page = cover && !fullscreen && !guideShowing();
+        if (page && (browse.hasFocus() || noMenu && menuLayer.hasFocus())) return;
+        // The one with the focus goes last, so the focus moves on to the page and not to the other one.
+        boolean menuLast = menuLayer.hasFocus();
+        if (!menuLast) menuLayer.setVisibility(noMenu ? View.INVISIBLE : View.VISIBLE);
+        browse.setVisibility(cover ? View.INVISIBLE : View.VISIBLE);
+        if (menuLast) menuLayer.setVisibility(noMenu ? View.INVISIBLE : View.VISIBLE);
+        // A page has its own background, and one stream in full screen covers the screen with its box: the screen's
+        // would be painted for nothing. Multi-view keeps it, for the gaps its grid leaves.
+        root.setBackground(page || fullscreen && !multiView() ? null : rootBackground);
+    }
+
+    /** The screen's background, under the browse screen and the Guide. */
+    private Drawable rootBackground;
+
     private void hideGlobe() {
         globeOverlay.setVisibility(View.GONE);
         if (globeFromStats) leaveExploredGlobe(true);
@@ -3856,16 +4439,75 @@ public class MainActivity extends Activity {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
     }
 
+    /** What had the highlight last, as the focus listener in buildUi saw it. */
+    private View lastFocus;
+
     /** Focusable rows whose long titles scroll while the row has focus (focus selects them). */
     private final Map<View, Boolean> marqueeRows = new java.util.WeakHashMap<>();
 
-    /** A title too long for its space scrolls instead of ending in "…". In a list, only the highlighted row's does. */
+    /**
+     * The cards, chips and buttons that grow a little while highlighted (rows inside a list don't: the list's
+     * highlight marks them). Forgotten with their screens.
+     */
+    private final java.util.Set<View> liftable = Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    /** How much a highlighted card, chip or button grows, and how fast. */
+    private static final float LIFT = 1.03f;
+    private static final int LIFT_MS = 120;
+    /** The room card rows and chips leave at their sides for that growth (cardGap, browseChip). */
+    private static final int LIFT_ROOM_DP = 4;
+
+    /**
+     * Grows a highlighted card, chip or button, or settles it back, by animating its scale alone: drawn larger, no
+     * new layout. It grows no further than the room around it in its parent, so its ring is never cut off. Starts
+     * nothing when the view is already where it should be, and replaces a running animation instead of adding one.
+     */
+    private void lift(View v, boolean up) {
+        if (up && v.getWidth() == 0) {
+            liftOnceLaidOut(v); // highlighted before its first layout (a pop-up's button): its room isn't known yet
+            return;
+        }
+        float to = up ? liftScale(v) : 1f;
+        ViewPropertyAnimator anim = v.animate();
+        anim.cancel(); // stops at the scale reached, to go on from there
+        if (v.getScaleX() == to && v.getScaleY() == to) return;
+        if (Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            v.setScaleX(to); // animations are off on this TV: straight there
+            v.setScaleY(to);
+            return;
+        }
+        anim.scaleX(to).scaleY(to).setDuration(LIFT_MS).start();
+    }
+
+    /** The views waiting for their first layout to lift (liftOnceLaidOut), each only once. */
+    private final java.util.Set<View> liftWhenLaidOut = Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    /** Lifts {@code v} after its next layout if it still has the highlight then; tried once, never again by itself. */
+    private void liftOnceLaidOut(View v) {
+        if (!liftWhenLaidOut.add(v)) return;
+        v.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View view, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                view.removeOnLayoutChangeListener(this);
+                liftWhenLaidOut.remove(view);
+                if (view.isFocused() && view.getWidth() > 0) lift(view, true);
+            }
+        });
+    }
+
+    /** LIFT, or less where the view's parent (inside its padding, when it clips there) leaves less room around it. */
+    private static float liftScale(View v) {
+        if (!(v.getParent() instanceof ViewGroup) || v.getWidth() == 0 || v.getHeight() == 0) return 1f;
+        ViewGroup p = (ViewGroup) v.getParent();
+        boolean pad = p.getClipToPadding();
+        int x = Math.min(v.getLeft() - (pad ? p.getPaddingLeft() : 0), p.getWidth() - (pad ? p.getPaddingRight() : 0) - v.getRight());
+        int y = Math.min(v.getTop() - (pad ? p.getPaddingTop() : 0), p.getHeight() - (pad ? p.getPaddingBottom() : 0) - v.getBottom());
+        float most = Math.min(1f + 2f * x / v.getWidth(), 1f + 2f * y / v.getHeight());
+        return Math.max(1f, Math.min(LIFT, most));
+    }
+
+    /** A title too long for its space scrolls instead of ending in "…" (ArrowText.scroll). @param t made by text() */
     private static TextView marquee(TextView t, boolean always) {
-        t.setSingleLine(true);
-        t.setEllipsize(TextUtils.TruncateAt.MARQUEE);
-        t.setMarqueeRepeatLimit(-1);
-        t.setHorizontalFadingEdgeEnabled(true);
-        if (always) t.setSelected(true);
+        ((ArrowText) t).scroll(always);
         return t;
     }
 
@@ -3875,25 +4517,159 @@ public class MainActivity extends Activity {
         return l;
     }
 
-    private TextView text(float sp, int color, boolean bold) {
+    /** @param strong a title's, heading's, row title's or menu entry's weight (medium); else body text (regular) */
+    private TextView text(float sp, int color, boolean strong) {
         TextView t = new ArrowText(this);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        if (strong) t.setTypeface(Palette.Type.MEDIUM);
         return t;
     }
 
+    /** A card's, row's, tile's or field's shape (Palette.RADIUS). */
     private GradientDrawable round(int fill, int stroke, int strokeWidth) {
+        return round(fill, stroke, strokeWidth, RADIUS);
+    }
+
+    /** @param radiusDp RADIUS, RADIUS_LG for a panel, or PILL for a fully round chip or button */
+    private GradientDrawable round(int fill, int stroke, int strokeWidth, int radiusDp) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(fill);
-        g.setCornerRadius(dp(10));
+        g.setCornerRadius(dp(radiusDp)); // a pill's is cut to half its height
         if (strokeWidth > 0) g.setStroke(strokeWidth, stroke);
         return g;
+    }
+
+    /** A full page's background (the browse screen, Settings, Stats…): plain, the cheapest there is to draw. */
+    private static Drawable pageBackground() {
+        return new ColorDrawable(BG);
+    }
+
+    /** The full opacity of a panel; the globe's cards let more of the globe through. */
+    private static final int PANEL_OPAQUE = POPUP >>> 24, PANEL_SEE_THROUGH = 0xD9;
+    /** The width of a pop-up's card in the middle of the screen. */
+    private static final int DIALOG_DP = 560;
+
+    /** The shade under the hints at the bottom of full screen, so they read over any picture. */
+    private static GradientDrawable bottomShade() {
+        return new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xE6000000, 0x00000000});
+    }
+
+    /** Every panel's look, its surface and the room inside it: pop-ups, side panels, the globe's cards. */
+    private <T extends View> T panel(T v, int alpha) {
+        v.setBackground(round(Palette.alpha(POPUP, alpha), 0, 0, RADIUS_LG));
+        panelRoom(v);
+        return v;
+    }
+
+    /** The room inside every panel. */
+    private void panelRoom(View v) {
+        v.setPadding(dp(22), dp(20), dp(22), dp(20));
+    }
+
+    /** A title, as on every page (or, with popup, every pop-up and side panel). */
+    private TextView titleText(boolean popup) {
+        return text(popup ? POPUP_TITLE_SP : TITLE_SP, TEXT, true);
+    }
+
+    /** The hint under a title, with the gap to what follows. */
+    private TextView hintText() {
+        TextView h = text(HINT_SP, MUTED, false);
+        h.setLineSpacing(dp(2), 1f);
+        h.setPadding(0, dp(4), 0, dp(14));
+        return h;
+    }
+
+    /** A screen's title with its hint under it, alike on every page and pop-up. @return {title, hint} */
+    private TextView[] titleBlock(LinearLayout parent, CharSequence title, CharSequence hint, boolean popup) {
+        TextView t = titleText(popup), h = hintText();
+        t.setText(title);
+        h.setText(hint);
+        parent.addView(t);
+        parent.addView(h);
+        return new TextView[]{t, h};
+    }
+
+    /** A small upper-case heading over rows: Settings' groups, Stats' sections, the globe's cards. */
+    private TextView overline(String label) {
+        TextView t = text(SUB_SP, MUTED, true);
+        t.setLetterSpacing(0.1f);
+        if (label != null) t.setText(I18n.upper(label));
+        return t;
+    }
+
+    /** A card row (Settings, the options, Stats, a list to choose from, a country found): one padding everywhere. */
+    private LinearLayout cardRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(10), dp(14), dp(10));
+        return row;
+    }
+
+    /**
+     * How a card row sits in its column: 4 dp between rows, and room at its sides and ends for the highlighted
+     * row to grow into ({@link #lift}).
+     */
+    private LinearLayout.LayoutParams cardGap() {
+        return liftRoom(new LinearLayout.LayoutParams(MATCH, WRAP));
+    }
+
+    /** Margins that leave a card, chip or button room to lift into: LIFT_ROOM_DP at its sides, 2 dp above and below. */
+    private LinearLayout.LayoutParams liftRoom(LinearLayout.LayoutParams lp) {
+        lp.setMargins(dp(LIFT_ROOM_DP), dp(2), dp(LIFT_ROOM_DP), dp(2));
+        return lp;
+    }
+
+    /** A card row's title. */
+    private TextView rowTitle() {
+        return text(ROW_SP, TEXT, true);
+    }
+
+    /** A card row's title and the line under it, filling the row up to its value. @return {title, line} */
+    private TextView[] rowTexts(LinearLayout row, int subColor) {
+        LinearLayout texts = vbox();
+        TextView title = rowTitle(), sub = text(SUB_SP, subColor, false);
+        texts.addView(title);
+        texts.addView(sub);
+        row.addView(texts, new LinearLayout.LayoutParams(0, WRAP, 1));
+        return new TextView[]{title, sub};
+    }
+
+    /** The value at a card row's right. */
+    private TextView rowValue(LinearLayout row, int color) {
+        TextView v = text(VALUE_SP, color, true);
+        v.setPadding(dp(12), 0, 0, 0);
+        row.addView(v);
+        return v;
+    }
+
+    /**
+     * A label over the picture: the full-screen info's stream and quality, a multi-view pane's channel. While
+     * activated (the pane you hear) it is ringed in ACCENT with white text; else it has a faint edge.
+     */
+    private TextView badge(int maxWidthDp) {
+        TextView b = text(14, Color.WHITE, true);
+        b.setSingleLine(true);
+        b.setMaxWidth(dp(maxWidthDp));
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
+        b.setBackground(badgeBackground());
+        b.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_activated}, {}}, new int[]{Color.WHITE, TEXT}));
+        return b;
+    }
+
+    /** A badge's background, its own (badges differ in size): the surface over the picture, ringed while activated. */
+    private Drawable badgeBackground() {
+        int fill = Palette.alpha(POPUP, 0xE0);
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_activated}, round(fill, ACCENT, dp(1)));
+        s.addState(new int[]{}, round(fill, EDGE, dp(1)));
+        return s;
     }
 
     private TextView modeButton(String label) {
         TextView b = text(16, TEXT, true);
         b.setText(label);
+        b.setContentDescription(label); // its whole name, also while the folded menu shows only its icon
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(4), dp(10), dp(4), dp(10));
         b.setSingleLine(true);
@@ -3904,27 +4680,40 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The look shared by the mode buttons and category chips: the active one is solid blue,
-     * focus is a white ring (on top of either), the rest are dim.
+     * The look shared by the mode buttons, dialog buttons, tabs and chips, fully round: the active one is solid
+     * blue, focus is a white ring (on top of either) and lifts it, the rest are dim.
      */
     private void stylePill(TextView b) {
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_selected, android.R.attr.state_focused}, round(ACCENT, Color.WHITE, dp(3)));
-        s.addState(new int[]{android.R.attr.state_selected}, round(ACCENT, 0, 0));
-        s.addState(new int[]{android.R.attr.state_focused}, round(PANEL2, Color.WHITE, dp(3)));
-        s.addState(new int[]{}, round(PANEL, 0, 0));
+        s.addState(new int[]{android.R.attr.state_selected, android.R.attr.state_focused}, round(PILL_ON, Color.WHITE, dp(2), PILL));
+        s.addState(new int[]{android.R.attr.state_selected}, round(PILL_ON, 0, 0, PILL));
+        s.addState(new int[]{android.R.attr.state_focused}, round(PANEL2, Color.WHITE, dp(2), PILL));
+        s.addState(new int[]{}, round(PANEL, 0, 0, PILL));
         b.setBackground(s);
-        b.setTextColor(new ColorStateList(new int[][]{
-                {android.R.attr.state_selected}, {android.R.attr.state_focused}, {}},
-                new int[]{Color.WHITE, TEXT, MUTED}));
+        liftable.add(b);
+        b.setTextColor(TEXT); // its icon too: white, easy to see on any of these (owner)
     }
 
     private ListView list() {
-        ListView lv = new ListView(this);
+        // An edge the highlighted row is at doesn't fade (fadeEdges): a list that opens further down has it at the very top.
+        ListView lv = new ListView(this) {
+            @Override protected float getTopFadingEdgeStrength() {
+                View row = getSelectedView();
+                return row != null && row.getTop() < getPaddingTop() + getVerticalFadingEdgeLength() ? 0 : super.getTopFadingEdgeStrength();
+            }
+
+            @Override protected float getBottomFadingEdgeStrength() {
+                View row = getSelectedView();
+                return row != null && row.getBottom() > getHeight() - getPaddingBottom() - getVerticalFadingEdgeLength() ? 0
+                        : super.getBottomFadingEdgeStrength();
+            }
+        };
         lv.setDivider(new ColorDrawable(Color.TRANSPARENT));
         lv.setDividerHeight(dp(3));
         lv.setSelector(focusRing());
-        lv.setDrawSelectorOnTop(true);
+        // Behind the rows: drawn over them, its see-through fill would tint the logos and text blue. A row with a
+        // surface of its own (a card, the row playing) shows the highlight itself: listCard(), itemBackground().
+        lv.setDrawSelectorOnTop(false);
         lv.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
         lv.setCacheColorHint(Color.TRANSPARENT);
         lv.setItemsCanFocus(false);
@@ -3943,9 +4732,35 @@ public class MainActivity extends Activity {
         return sel;
     }
 
-    private Drawable itemBackground() {
+    /**
+     * A Settings section entry's background, the left menu's look without its list: shaded while open and ringed
+     * while highlighted, both at once as the menu's open entry is (itemBackground), the ring alone otherwise (the
+     * menu's focusRing).
+     */
+    private Drawable menuItemBackground() {
+        return shadedRow(android.R.attr.state_focused, highlight(), MENU_ON);
+    }
+
+    /**
+     * A row of the menu or a channel list: shaded while it is the open entry or playing (activated). The list's
+     * highlight is drawn behind the rows (list()), so the shaded row, while highlighted, shows it itself: the
+     * highlight laid over its shade, as it was drawn over it.
+     *
+     * @param shade MENU_ON in the menu, PANEL2 in a list of channels
+     */
+    private Drawable itemBackground(int shade) {
+        return shadedRow(android.R.attr.state_selected, null, shade);
+    }
+
+    /**
+     * @param highlighted the state a highlighted row is in (a list's row is selected, a row by itself focused)
+     * @param ring what a highlighted row that isn't shaded shows, or null when its list draws that (focusRing)
+     */
+    private Drawable shadedRow(int highlighted, Drawable ring, int shade) {
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_activated}, round(PANEL2, 0, 0));
+        s.addState(new int[]{highlighted, android.R.attr.state_activated}, highlight(shade));
+        if (ring != null) s.addState(new int[]{highlighted}, ring);
+        s.addState(new int[]{android.R.attr.state_activated}, round(shade, 0, 0));
         s.addState(new int[]{}, new ColorDrawable(Color.TRANSPARENT));
         return s;
     }
@@ -3957,15 +4772,18 @@ public class MainActivity extends Activity {
             focusLeft();
             return;
         }
+        if (statsShowing()) closeStats();
         active().random.cancel();
         radioMode = toRadio;
         prefs.edit().putBoolean("radioMode", radioMode).apply();
         showMode();
+        focusLeft();
     }
 
     private void showMode() {
         modeTv.setSelected(!radioMode);
         modeRadio.setSelected(radioMode);
+        showModeButtons();
         currentGroup = null;
         searchBox.setText("");
         searchBox.setVisibility(View.GONE);
@@ -4007,11 +4825,14 @@ public class MainActivity extends Activity {
                 if (force && error != null) toast(I18n.t("Couldn't update the channel list"));
                 // After start-up has settled; the new lists are there the next time WorldTV opens.
                 if (due) ui.postDelayed(() -> runBg(this::refreshListsForNextStart), 20_000);
+                // Radio's countries take the names the TV list gives them, also when radio's came first.
+                List<Group> named = radioCountries.isEmpty() ? null : radio.cachedCountries();
+                if (named != null) radioCountries = named;
                 if (radioMode) return;
                 buildTvGroups();
                 if (error != null && tv.data() == null) {
                     loadToken++;
-                    setChannels(I18n.t("TV channels"), new ArrayList<>(), I18n.t("Couldn't load the channel list.") + "\n" + error
+                    setChannels(I18n.t("TV channels"), new ArrayList<>(), I18n.t("Couldn't load the channel list.")
                             + "\n\n" + I18n.t("Check the internet connection, then choose “Refresh channel list”."));
                 }
             });
@@ -4089,15 +4910,25 @@ public class MainActivity extends Activity {
         return c == null ? "" : c.toUpperCase(Locale.US);
     }
 
+    /**
+     * The menu's entries have come: the highlight goes to them, unless it is on the TV / Radio switch, about to be
+     * pressed. (While WorldTV starts, Android puts it on the switch by itself: there it does go to the menu.)
+     */
+    private void menuFilled() {
+        boolean onSwitch = resumedLast && (modeTv.hasFocus() || modeRadio.hasFocus());
+        if (!fullscreen && !onSwitch) focusLeft();
+    }
+
     /** Replaces the left menu and opens the preferred entry. */
     private void setGroups(List<Group> list, String preferredId, boolean open) {
-        browsePositions.clear();
+        if (list.isEmpty() && statsShowing() && leftList.hasFocus()) focusSwitch(); // the menu stays open over Stats
         groups = list;
+        refitMenu();
         groupAdapter.notifyDataSetChanged();
         leftList.clearChoices();
         if (list.isEmpty()) return;
         if (!open) {
-            if (!fullscreen) focusLeft();
+            menuFilled();
             return;
         }
         JSONObject left = resumedLast ? null : leftOff;
@@ -4113,7 +4944,7 @@ public class MainActivity extends Activity {
         if (idx < 0) idx = 0;
         leftList.setSelection(idx);
         openGroup(list.get(idx));
-        if (!fullscreen) focusLeft();
+        menuFilled();
         if (!resumedLast) {
             resumedLast = true;
             resumeLastChannel();
@@ -4136,9 +4967,7 @@ public class MainActivity extends Activity {
         }
         menuCursor = g;
         currentGroup = g;
-        int pos = groups.indexOf(g);
-        if (pos >= 0) leftList.setItemChecked(pos, true);
-        for (int i = 0; i < TAB_RANDOM; i++) browseTabs.getChildAt(i).setSelected(groupOfTab(i) == g.type);
+        markMenu();
         // Hiding a focused view lets Android pick any focusable (often the 🔍 button), so hand focus over first.
         boolean filters = g.type == Group.SEARCH || g.type == Group.GROUPS;
         if (g.type != Group.SEARCH && searchBox.hasFocus() || !filters && isInside(getCurrentFocus(), browseBar)) focusLeft();
@@ -4154,7 +4983,7 @@ public class MainActivity extends Activity {
                 break;
             }
             case Group.RECENT:
-                setChannels("🕘  " + I18n.t("Recent"), recents.list(radioMode, recentLimit()), nothingRecent(radioMode));
+                showRecent();
                 break;
             case Group.GROUPS:
                 showGroupPage();
@@ -4173,11 +5002,34 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Saved lists (groups, recent, your own) keep their own order, and Popular worldwide the directory's (most
-     * listened to first); Sort lists applies to the rest.
+     * Lists are always A to Z (owner, 2026-12-17), which holding ▲ or ▼ to jump by letter needs. Only groups and Recent
+     * keep their own order, and Popular worldwide the directory's (most listened to first); My channels comes sorted (Customs).
      */
     private boolean sortableGroup() {
         return !userList() && !popularList();
+    }
+
+    private boolean recentList() {
+        return currentGroup != null && currentGroup.type == Group.RECENT;
+    }
+
+    private void showRecent() {
+        setChannels("🕘  " + I18n.t("Recent"), recents.list(radioMode, recentLimit()), nothingRecent(radioMode));
+    }
+
+    /**
+     * What was played since Recent was opened goes to its top. Not while the highlight is in the list, so nothing moves
+     * under it: on the way back from full screen, and when the menu opens.
+     */
+    private void refreshRecent() {
+        if (!recentList()) return;
+        List<Channel> now = recents.list(radioMode, recentLimit());
+        boolean same = now.size() == shown.size();
+        for (int i = 0; same && i < now.size(); i++) same = now.get(i).key().equals(shown.get(i).key());
+        if (same) return;
+        ListCursor at = new ListCursor(shownCountries, shown, channelList.getSelectedItemPosition());
+        showRecent();
+        channelList.setSelection(at.resolve(shownCountries, shown));
     }
 
     /** Radio's Popular worldwide: the directory's ranking, whatever the filters. */
@@ -4185,31 +5037,22 @@ public class MainActivity extends Activity {
         return currentGroup != null && currentGroup.type == Group.POPULAR;
     }
 
-    /** Sort lists: A–Z, or what's been played most on this TV first (an older "most popular" reads as A–Z). */
-    private boolean mostPlayedFirst() {
-        return "mine".equals(setting("sortOrder", "az")) && !stats.isEmpty();
-    }
-
-    /** The order Sort lists gives: by name, or played most first and the rest by name. */
-    private java.util.Comparator<Channel> displayOrder() {
-        if (!mostPlayedFirst()) return I18n::compareNames;
-        java.util.Comparator<Channel> played = (a, b) -> Long.compare(stats.msFor(b.key()), stats.msFor(a.key()));
-        return played.thenComparing(I18n::compareNames);
-    }
-
-    /** Adds a page to an already-sorted list in one pass, ties after what's already there. */
     /** The list with another page of it, in the order shown; a new list, as a pane may be playing from the old one. */
     private List<Channel> withPage(List<Channel> list, List<Channel> page) {
-        java.util.Comparator<Channel> order = sortableGroup() ? displayOrder() : null;
-        if (order == null) {
+        if (!sortableGroup()) {
             List<Channel> out = new ArrayList<>(list.size() + page.size());
             out.addAll(list);
             out.addAll(page);
             return out;
         }
+        return withPageAToZ(list, page);
+    }
+
+    /** A to Z list with another page, in any order, merged in; a new list. */
+    private static List<Channel> withPageAToZ(List<Channel> list, List<Channel> page) {
         List<Channel> add = new ArrayList<>(page);
-        sortForDisplay(add);
-        return mergeSorted(list, add, order);
+        I18n.sortByName(add);
+        return mergeSorted(list, add, I18n::compareNames);
     }
 
     /** Both sorted lists in one new sorted list; neither is changed. */
@@ -4284,12 +5127,6 @@ public class MainActivity extends Activity {
         return indexOf(list, current());
     }
 
-    private void sortForDisplay(List<Channel> list) {
-        I18n.sortByName(list);
-        // What's been played most on this TV first; the stable sort keeps the rest A–Z.
-        if (mostPlayedFirst()) stats.mostPlayedFirst(list);
-    }
-
     private String nothingRecent(boolean radioList) {
         if (recentLimit() == 0) {
             return I18n.f("Recent is off.\nTurn it on in %s.", "⚙ " + I18n.t("Settings") + " → " + I18n.t("Browsing") + " → " + I18n.t("Recently played"));
@@ -4362,18 +5199,6 @@ public class MainActivity extends Activity {
     private String filterCategory(boolean pop) { return pop ? pickCategory : browseCategory; }
 
     private String filterLang(boolean pop) { return pop ? resolveBroadcastLang(pickLang) : broadcastLang(); }
-
-    /**
-     * A row's line in Search & browse or the pop-up's search: without the country or category a filter in use
-     * already names (owner). Other lists, such as groups and Recent, show it all.
-     */
-    private String resultMeta(Channel c, boolean pop) {
-        if (pop ? splitPickerTab != TAB_BROWSE : currentGroup == null || currentGroup.type != Group.SEARCH) return c.meta();
-        boolean radio = isRadioList(pop);
-        String country = radio ? radioBrowse.country() : filterCountry(pop);
-        String category = radio ? radioBrowse.genre() : filterCategory(pop);
-        return c.meta(country == null, category == null);
-    }
 
     private EditText filterBox(boolean pop) { return pop ? splitPickerSearch : searchBox; }
 
@@ -4474,22 +5299,12 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The search box of Search & browse, or of the Change channel pop-up: they work alike. Moving onto it doesn't
-     * open the keyboard; OK does. The pop-up's sits on a panel, so it has an outline of its own.
+     * The search box of Search & browse, or of the Change channel pop-up: they look and work alike. Moving onto it
+     * doesn't open the keyboard; OK does.
      */
     private EditText searchField(boolean pop) {
-        EditText box = new EditText(this);
-        box.setSingleLine(true);
-        box.setHint(I18n.t("Type a name…"));
-        box.setTextColor(TEXT);
-        box.setHintTextColor(MUTED);
-        box.setTextSize(TypedValue.COMPLEX_UNIT_SP, pop ? 15 : 16);
+        EditText box = formField(I18n.t("Type a name…"), false);
         box.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        box.setPadding(dp(pop ? 12 : 14), dp(pop ? 8 : 10), dp(pop ? 12 : 14), dp(pop ? 8 : 10));
-        StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_focused}, pop ? round(PANEL2, ACCENT, dp(3)) : round(PANEL, ACCENT, dp(2)));
-        bg.addState(new int[]{}, pop ? round(BG, 0x33FFFFFF, dp(1)) : round(PANEL, 0, 0));
-        box.setBackground(bg);
         box.setShowSoftInputOnFocus(false);
         box.setOnClickListener(v -> {
             // Typing again: results of the last search that arrive now mustn't take the highlight from the box.
@@ -4512,7 +5327,8 @@ public class MainActivity extends Activity {
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setClipToPadding(false);
-        hs.setPadding(dp(2), dp(3), dp(2), dp(3));
+        hs.setPadding(0, dp(1), 0, dp(1)); // the chips' own margins hold the rest of the room
+
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         hs.addView(row);
@@ -4543,6 +5359,27 @@ public class MainActivity extends Activity {
         return chip != null ? chip : searchBox;
     }
 
+    /** The chips that show their name only while they have the highlight (iconChip). */
+    private final java.util.Set<View> iconChips = Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    /** A chip showing only its icon (the label's part before its first space); with the highlight, its whole label. */
+    private TextView iconChip(LinearLayout row, String tag, String label, boolean selected, Runnable onClick) {
+        TextView b = browseChip(row, tag, iconOf(label), selected, onClick);
+        b.setContentDescription(label);
+        iconChips.add(b);
+        return b;
+    }
+
+    private static String iconOf(String label) {
+        return label.substring(0, label.indexOf(' '));
+    }
+
+    /** Shows a chip's or tab's whole name (its description), or only the icon in front of it. */
+    private static void showName(View chip, boolean whole) {
+        String name = chip.getContentDescription().toString();
+        UiWrites.setIfChanged((TextView) chip, whole ? name : iconOf(name));
+    }
+
     private TextView browseChip(LinearLayout row, String tag, String label, boolean selected, Runnable onClick) {
         TextView b = text(14, TEXT, true);
         b.setText(label);
@@ -4555,9 +5392,7 @@ public class MainActivity extends Activity {
         stylePill(b);
         b.setSelected(selected);
         b.setOnClickListener(v -> onClick.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        lp.rightMargin = dp(8);
-        row.addView(b, lp);
+        row.addView(b, liftRoom(new LinearLayout.LayoutParams(WRAP, WRAP))); // 8 dp apart
         return b;
     }
 
@@ -4566,6 +5401,7 @@ public class MainActivity extends Activity {
         View f = getCurrentFocus();
         Object focusedTag = f != null && f.getParent() == row ? f.getTag() : null;
         boolean hadFocus = f != null && f.getParent() == row;
+        row.setTag(null); // whatever filterChips() knew of the chips goes with them
         row.removeAllViews();
         fill.run();
         if (!hadFocus) {
@@ -4646,7 +5482,7 @@ public class MainActivity extends Activity {
     private void addRecentSearchesChip(LinearLayout row, boolean pop) {
         if (recentSearches(pop).isEmpty()) return;
         final TextView[] chip = {null};
-        chip[0] = browseChip(row, "recent", "🕘  " + I18n.t("Recent searches") + "  ▾", false,
+        chip[0] = iconChip(row, "recent", "🕘  " + I18n.t("Recent searches") + "  ▾", false,
                 () -> showRecentSearches(chip[0], pop));
     }
 
@@ -4677,8 +5513,7 @@ public class MainActivity extends Activity {
     private List<String[]> categoryItems(BrowseResult found, String now) {
         List<String> ids = new ArrayList<>(found.categoryCounts.keySet());
         if (now != null && !ids.contains(now)) ids.add(now);
-        Collections.sort(ids, (a, b) -> a.isEmpty() != b.isEmpty() ? (a.isEmpty() ? 1 : -1)
-                : I18n.compare(categoryLabel(a, false), categoryLabel(b, false)));
+        Collections.sort(ids, (a, b) -> I18n.compare(categoryLabel(a, false), categoryLabel(b, false))); // "Other" under O
         List<String[]> items = new ArrayList<>();
         items.add(new String[]{"*", "🏷  " + I18n.t("All categories") + Channel.KINDS + found.total, ""});
         for (String id : ids) {
@@ -4727,10 +5562,15 @@ public class MainActivity extends Activity {
 
     /** @param fromList chosen from the results (or the globe): the query is cleared and focus goes to the channels */
     private void chooseBrowseCountry(String code, boolean fromList) {
+        setBrowseCountry(code);
+        openBrowse(fromList);
+    }
+
+    /** Search & browse's country, keeping its category if the country has any of it. */
+    private void setBrowseCountry(String code) {
         browseCountry = code;
         browseCategory = categoryFor(code, browseCategory);
         saveBrowse();
-        openBrowse(fromList);
     }
 
     private void chooseBrowseCategory(String id, boolean fromList) {
@@ -5021,8 +5861,7 @@ public class MainActivity extends Activity {
 
     /** Groups, Recent and your own channels: they always show everything. */
     private boolean userList() {
-        return currentGroup != null && (currentGroup.type == Group.GROUPS
-                || currentGroup.type == Group.RECENT || currentGroup.type == Group.CUSTOM);
+        return onGroupPage() || recentList() || currentGroup != null && currentGroup.type == Group.CUSTOM;
     }
 
     private List<Channel> filterDisplayChannels(List<Channel> list) {
@@ -5050,7 +5889,7 @@ public class MainActivity extends Activity {
         list = filterDisplayChannels(list);
         if (list != null && sortableGroup()) {
             list = new ArrayList<>(list); // never reorder the repository's own list
-            sortForDisplay(list);
+            I18n.sortByName(list);
         }
         shownCountries = countries != null ? countries : new ArrayList<>();
         // Search & browse again (another search or filter): what plays from it changes channel through the new
@@ -5097,7 +5936,7 @@ public class MainActivity extends Activity {
     private void updateTitle() {
         String count = listCount(shownCountries, shown);
         if (loadingMore && !shown.isEmpty()) count += Channel.KINDS + I18n.t("loading more…");
-        middleTitle.setText(resultsTitle);
+        UiWrites.setIfChanged(middleTitle, resultsTitle);
         middleCount.setText(count);
     }
 
@@ -5121,6 +5960,7 @@ public class MainActivity extends Activity {
                             setResults(title, countries, page, emptyMessage);
                             loadingMore = true;
                             updateTitle();
+                            randomOnceLoaded(token);
                         } else if (!page.isEmpty()) {
                             List<Channel> filtered = filterDisplayChannels(page);
                             if (filtered == null || filtered.isEmpty()) return;
@@ -5150,6 +5990,7 @@ public class MainActivity extends Activity {
                 if (first[0]) {
                     first[0] = false;
                     setResults(title, countries, new ArrayList<>(), fe != null ? fe : emptyMessage);
+                    randomOnceLoaded(token); // says nothing was found
                 } else {
                     loadingMore = false;
                     updateTitle();
@@ -5407,16 +6248,29 @@ public class MainActivity extends Activity {
 
     /** Settings, Refresh lists now: fresh TV and radio lists, ignoring the refresh interval. */
     private void refreshAllNow() {
-        radio.clear();
         if (radioMode) tvRefreshPending = true;
+        else clearRadio(null); // in Radio, refresh() does
         refresh();
+    }
+
+    /**
+     * Forgets the radio lists, in memory and on disk, away from the UI thread (it lists and deletes files); then runs
+     * {@code then} on the UI thread, when not null.
+     */
+    private void clearRadio(Runnable then) {
+        runBg(() -> {
+            radio.clear();
+            if (then != null) postUi(then);
+        });
     }
 
     private void refresh() {
         if (radioMode) {
-            radio.clear();
             busy.start("radio", I18n.t("Updating the stations…"));
-            buildRadioGroups();
+            clearRadio(() -> {
+                if (radioMode) buildRadioGroups();
+                else busy.done("radio"); // TV again meanwhile: the stations load when Radio opens
+            });
         } else {
             startTvLoad(true);
         }
@@ -5680,9 +6534,16 @@ public class MainActivity extends Activity {
             }
             if (expired) fillGuide();
             else refreshGuide();
-            ui.postDelayed(this, 30_000);
+            ui.postDelayed(this, GUIDE_TICK_MS);
         }
     };
+    private static final long GUIDE_TICK_MS = 30_000;
+
+    /** The Guide was just filled: its time moves on from the next tick. */
+    private void scheduleGuideTick() {
+        ui.removeCallbacks(guideTick);
+        ui.postDelayed(guideTick, GUIDE_TICK_MS);
+    }
 
     private static final class GuideHolder {
         ImageView logo;
@@ -5703,9 +6564,9 @@ public class MainActivity extends Activity {
             Channel c = guideChannels.get(position), now = current();
             h.ref = guideRefs.get(c);
             // Each guide that arrives binds the rows again: the same text set again would start it scrolling over.
-            setIfChanged(h.name, now != null && c.key().equals(now.key()) ? "▶  " + c.name : c.name);
-            setIfChanged(h.meta, c.meta(guideCountry == null, guideCategory == null));
-            images.load(c.logo, h.logo, 160);
+            UiWrites.setIfChanged(h.name, now != null && c.key().equals(now.key()) ? "▶  " + c.name : c.name);
+            UiWrites.setIfChanged(h.meta, c.meta());
+            images.load(c.logo, h.logo, ImageLoader.TILE_PX, kindIcon(c.radio));
             bindGuide(h);
             return row;
         }
@@ -5721,22 +6582,25 @@ public class MainActivity extends Activity {
 
     private static final int GUIDE_NAMES = 230; // dp, the channel column
 
-    /** A Guide row, and from one row to the next (with the list's divider). */
-    static final int GUIDE_ROW = 48, GUIDE_ROW_STEP = GUIDE_ROW + 3;
-    /** The Guide's preview picture, top right, 16:9: one row taller than it was (108 dp), so the list shows one row fewer. */
-    static final int GUIDE_PREVIEW_H = 108 + GUIDE_ROW_STEP, GUIDE_PREVIEW_W = Math.round(GUIDE_PREVIEW_H * 16 / 9f);
+    /** A Guide row: five whole rows fit under the preview. */
+    static final int GUIDE_ROW = 42;
+
+    /** Dates and times written as in the menu language. @param parts which ones, such as "EEEdMMM" */
+    private static java.text.DateFormat menuFormat(String parts) {
+        return new java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(I18n.locale(), parts), I18n.locale());
+    }
 
     private void buildGuide() {
-        guideClock = android.text.format.DateFormat.getTimeFormat(this);
-        guideDate = new java.text.SimpleDateFormat(
-                android.text.format.DateFormat.getBestDateTimePattern(I18n.locale(), "EEEdMMM"), I18n.locale());
+        // 12 or 24 hours as the TV is set, but AM / PM in the menu language.
+        guideClock = menuFormat(android.text.format.DateFormat.is24HourFormat(this) ? "Hm" : "hm");
+        guideDate = menuFormat("EEEdMMM");
         guidePage = vbox();
-        guidePage.setPadding(dp(40), dp(22), dp(40), dp(14));
+        guidePage.setPadding(dp(40), dp(PREVIEW_TOP), dp(PREVIEW_RIGHT), dp(14));
         guidePage.setVisibility(View.GONE);
 
         LinearLayout top = new LinearLayout(this);
         LinearLayout info = vbox();
-        TextView title = text(22, TEXT, true);
+        TextView title = text(TITLE_SP, TEXT, true);
         title.setText("📅  " + I18n.t("Guide"));
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -5750,33 +6614,39 @@ public class MainActivity extends Activity {
         info.addView(head);
         guideCountry = statePrefs.getString("guideCountry", null);
         guideCategory = statePrefs.getString("guideCategory", null);
-        guideProgram = marquee(text(18, TEXT, true), true);
+        guideProgram = marquee(text(HEADING_SP, TEXT, true), true);
         guideProgram.setPadding(0, dp(5), 0, dp(2));
         info.addView(guideProgram);
-        guideWhen = marquee(text(13, MUTED, false), true);
+        guideWhen = marquee(text(HINT_SP, MUTED, false), true);
         info.addView(guideWhen);
-        guideDescription = marquee(text(13, TEXT, false), true);
+        // The description has the rest of the preview's height: whole, over as many lines as fit, not scrolling (owner).
+        guideDescription = text(HINT_SP, TEXT, false);
         guideDescription.setPadding(0, dp(3), 0, 0);
-        info.addView(guideDescription);
+        guideDescription.setEllipsize(TextUtils.TruncateAt.END);
+        guideDescription.setIncludeFontPadding(false);
+        guideDescription.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t != ob - ot) v.post(this::fitGuideDescription);
+        });
+        info.addView(guideDescription, new LinearLayout.LayoutParams(MATCH, 0, 1));
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, MATCH, 1);
         ilp.rightMargin = dp(24);
         top.addView(info, ilp);
         guideSlot = new View(this);
-        top.addView(guideSlot, new LinearLayout.LayoutParams(dp(GUIDE_PREVIEW_W), dp(GUIDE_PREVIEW_H)));
+        top.addView(guideSlot, new LinearLayout.LayoutParams(dp(PREVIEW_W), dp(PREVIEW_H))); // the browse screen's size
         guideSlot.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (guideShowing() && !fullscreen) v.post(this::layoutPlayer);
         });
-        guidePage.addView(top, new LinearLayout.LayoutParams(MATCH, dp(GUIDE_PREVIEW_H)));
+        guidePage.addView(top, new LinearLayout.LayoutParams(MATCH, dp(PREVIEW_H)));
 
         LinearLayout times = new LinearLayout(this);
         times.setGravity(Gravity.CENTER_VERTICAL);
-        guideDay = text(13, MUTED, true);
+        guideDay = text(HINT_SP, MUTED, true);
         times.addView(guideDay, new LinearLayout.LayoutParams(dp(GUIDE_NAMES + 6), WRAP));
         guideTimes = new GuideTimeline(this, true, guideClock);
         times.addView(guideTimes, new LinearLayout.LayoutParams(0, dp(22), 1));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        tlp.topMargin = dp(10);
-        tlp.bottomMargin = dp(4);
+        tlp.topMargin = dp(6);
+        tlp.bottomMargin = dp(2);
         guidePage.addView(times, tlp);
 
         FrameLayout rows = new FrameLayout(this);
@@ -5799,23 +6669,19 @@ public class MainActivity extends Activity {
                 v.post(guideList::requestLayout);
             }
         });
-        guideEmpty = text(16, MUTED, false);
+        guideEmpty = text(ROW_SP, MUTED, false);
         guideEmpty.setGravity(Gravity.CENTER);
         rows.addView(guideEmpty, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
         guideList.setEmptyView(guideEmpty);
         guidePage.addView(rows, new LinearLayout.LayoutParams(MATCH, 0, 1));
 
-        TextView hint = text(12, MUTED, false);
-        hint.setLineSpacing(dp(4), 1f);
-        hint.setText(TextUtils.concat(
-                KeyHints.row(I18n.t("▲ ▼  change channel"), I18n.t("Hold ▲ ▼  ·  jump by letter"), I18n.t("◀ ▶  ·  earlier or later programs"),
-                        I18n.t("OK  ·  play in the preview"), I18n.t("OK again  ·  watch full screen")), "\n",
-                KeyHints.row(I18n.t("Hold OK  ·  add to or remove from a group"), I18n.t("▲ at the top  ·  go to the filters"),
-                        I18n.t("BACK  ·  close the Guide"), I18n.t("Only streams with a published program guide are listed."))));
-        hint.setPadding(0, dp(8), 0, 0);
-        guidePage.addView(hint);
+        guideKeys = text(HINT_SP, MUTED, false);
+        guideKeys.setLineSpacing(dp(4), 1f);
+        showGuideKeys(null);
+        guideKeys.setPadding(0, dp(4), 0, 0);
+        guidePage.addView(guideKeys);
         // In the Guide the hints fill the bottom: the pop-up goes right above them.
-        hint.addOnLayoutChangeListener((v, l, t, rt, b, ol, ot, or, ob) -> {
+        guideKeys.addOnLayoutChangeListener((v, l, t, rt, b, ol, ot, or, ob) -> {
             guideHintTop = t;
             placeBusyNote();
         });
@@ -5856,7 +6722,7 @@ public class MainActivity extends Activity {
         channel.addView(h.logo, llp);
         LinearLayout names = vbox();
         h.name = marquee(text(14, TEXT, true), false);
-        h.meta = marquee(text(11, MUTED, false), false);
+        h.meta = marquee(text(SUB_SP, MUTED, false), false);
         names.addView(h.name);
         names.addView(h.meta);
         channel.addView(names, new LinearLayout.LayoutParams(0, WRAP, 1));
@@ -5870,19 +6736,8 @@ public class MainActivity extends Activity {
     }
 
     private int guideHintTop;
-    private boolean guideUpdating;
 
-    private void guideUpdating(boolean on) {
-        guideUpdating = on;
-        noteGuideUpdating();
-    }
-
-    /** Says guides are being downloaded, except in the Guide: its own rows say so, and the pop-up would cover them. */
-    private void noteGuideUpdating() {
-        if (guideUpdating && !guideShowing()) busy.start("guide", I18n.t("Updating the guide…"));
-        else busy.done("guide");
-    }
-
+    /** Above the Guide's keys while it is open. Guides being downloaded aren't announced: the Guide's own rows say so. */
     private void placeBusyNote() {
         float up = guideShowing() && guideHintTop > 0 ? root.getHeight() - guideHintTop - dp(8) : 0;
         busy.setTranslationY(-up);
@@ -5898,14 +6753,13 @@ public class MainActivity extends Activity {
         guideReturn = false;
         guideToList = true;
         guidePage.setVisibility(View.VISIBLE);
-        noteGuideUpdating();
         placeBusyNote();
-        browse.setVisibility(View.INVISIBLE); // this page is see-through, for the picture in its corner
+        coverBrowse(); // this page is see-through, for the picture in its corner: not over the browse screen
         if (guide.hasIndex()) guide.loadIndex(guideLoaded, e -> { });
         if (!same) guideChannels = new ArrayList<>(); // the highlight starts on what's playing
         fillGuide();
         layoutPlayer();
-        guideTick.run();
+        scheduleGuideTick();
     }
 
     private void hideGuide() {
@@ -5913,7 +6767,6 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(guideFill);
         guideFills.cancel();
         guidePage.setVisibility(View.GONE);
-        noteGuideUpdating();
         // Showing it again builds these anew: thousands of channels need not stay meanwhile.
         guideRefs.clear();
         guide.forgetChannels();
@@ -5921,7 +6774,7 @@ public class MainActivity extends Activity {
         guideChannels = new ArrayList<>(); // not emptied: a pane may be playing from it
         guideAdapter.notifyDataSetChanged();
         placeBusyNote();
-        browse.setVisibility(View.VISIBLE);
+        coverBrowse();
         layoutPlayer();
         channelAdapter.notifyDataSetChanged();
         focusLeft();
@@ -5930,14 +6783,14 @@ public class MainActivity extends Activity {
     /** Verify one file at a time. Rows and all three filters share the confirmed set. */
     private void fillGuide() {
         TvRepository.Data d = tv.data();
-        guideEmpty.setText(I18n.t("Loading the guide…"));
+        if (d == null || !guide.hasIndex()) UiWrites.setIfChanged(guideEmpty, I18n.t("Loading the guide…")); // else listGuide() says
         if (d == null) return; // filled when the channel list is ready
         if (!guide.hasIndex()) {
             guide.loadIndex(() -> postUi(() -> {
                 if (guideShowing()) fillGuide();
             }), e -> postUi(() -> {
                 Diagnostics.log("The guide index couldn't be loaded: " + e);
-                guideEmpty.setText(I18n.t("Couldn't load this list.\nCheck the internet connection and try again."));
+                UiWrites.setIfChanged(guideEmpty, I18n.t("Couldn't load this list.\nCheck the internet connection and try again."));
             }));
             return;
         }
@@ -5947,6 +6800,9 @@ public class MainActivity extends Activity {
         guideAll = new ArrayList<>();
         boolean hideFailed = on("hideFailed", false);
         Channel playing = current();
+        guideFillCount++;
+        guideFilledChanges = stats.hiddenChanges();
+        guideFilledPlaying = playing;
         for (Channel c : guide.withGuides(d.all)) {
             List<Guide.Ref> refs = guide.refs(c.id);
             // One row a channel: its first stream with a guide that didn't fail the last time. With Hide streams
@@ -5954,7 +6810,7 @@ public class MainActivity extends Activity {
             int stream = -1;
             Guide.Ref streamRef = null;
             for (int i = 0; i < c.sources.size(); i++) {
-                boolean failing = c.sources.size() > 1 && stats.streamFailing(c, i);
+                boolean failing = stats.oneOfSeveralFailing(c, i);
                 if (failing && (streamRef != null || hideFailed && !(playing != null && c.key().equals(playing.key())))) continue;
                 String feed = c.sources.get(i).feed;
                 Guide.Ref ref = null;
@@ -5998,7 +6854,7 @@ public class MainActivity extends Activity {
     /** Lists what the filters leave. The highlight stays on its channel, or the next one that is still listed. */
     private void listGuide() {
         List<Channel> list = guideMatching(guideCountry, guideCategory, broadcastLang()), before = guideChannels;
-        sortForDisplay(list);
+        I18n.sortByName(list);
         int row = guideList.getSelectedItemPosition(), at = -1;
         View line = guideList.getSelectedView();
         int top = line != null ? line.getTop() : 0;
@@ -6007,7 +6863,7 @@ public class MainActivity extends Activity {
         if (at <= 0) top = 0;
         else if (before.isEmpty() || top < guideRowStep()) top = guideRowStep(); // with the one before in view
         guideChannels = list;
-        guideEmpty.setText(I18n.t(checkingGuides ? "Loading the guide…" : guideFiltered() ? "No channels match these filters" : "No channels with a guide right now."));
+        UiWrites.setIfChanged(guideEmpty, I18n.t(checkingGuides ? "Loading the guide…" : guideFiltered() ? "No channels match these filters" : "No channels with a guide right now."));
         guideAdapter.notifyDataSetChanged();
         guideList.setSelectionFromTop(Math.max(0, at), top);
         fillGuideFilters();
@@ -6016,6 +6872,8 @@ public class MainActivity extends Activity {
             else guideList.requestFocus();
         }
         if (!list.isEmpty()) guideToList = false;
+        View f = getCurrentFocus();
+        if (isInside(f, guidePage)) showGuideKeys(f); // with rows to go to, or none
         refreshGuide();
     }
 
@@ -6027,17 +6885,12 @@ public class MainActivity extends Activity {
         if (guideShowing()) fillGuide();
     }
 
-    /** What the Guide's filter chips say: they're built again only when it changes, not each time a file arrives. */
-    private String guideChipsShow;
-
     private void fillGuideFilters() {
         TvRepository.Data d = tv.data();
         String lang = broadcastLang();
         String country = guideCountry == null || d == null ? null : browseCountryLabel(d, guideCountry);
         String category = guideCategory == null ? null : categoryLabel(guideCategory);
-        String show = country + "\n" + (guideCountry != null) + "\n" + category + "\n" + lang + "\n" + I18n.locale();
-        if (show.equals(guideChipsShow) && guideFilters.getChildCount() > 0) return;
-        guideChipsShow = show;
+        // Built again only when what they show changes (filterChips), not each time a file arrives.
         filterChips(guideFilters, country, guideCountry != null,
                 this::showGuideCountries, category, this::showGuideCategories,
                 lang, this::showGuideLanguages, !guideFiltered() ? null : () -> {
@@ -6061,10 +6914,8 @@ public class MainActivity extends Activity {
         List<String[]> items = guidePicker.get();
         listPickerItems.clear();
         listPickerItems.addAll(items);
-        int fixed = guidePickerFixed;
-        listPickerFixed = items.size() - fixed > 12 ? fixed : -1;
-        listPickerHint.setText(KeyHints.row(listPickerFixed < 0 ? null : I18n.t("◀ ▶ / hold ▲ ▼  jump by letter"),
-                I18n.t("OK  select  ·  BACK  cancel"), null));
+        listPickerFixed = lettersFrom(items, guidePickerFixed);
+        showListPickerKeys(listPickerFixed >= 0, null);
         listPickerAdapter.notifyDataSetChanged();
         for (int i = 0; i < items.size(); i++) if (items.get(i)[0].equals(key)) {
             listPickerList.setSelectionFromTop(i, top);
@@ -6145,6 +6996,23 @@ public class MainActivity extends Activity {
     }
 
     /** ▲ from the first channel: to the filter that is set, else the country. */
+    private TextView guideKeys;
+
+    /** The Guide's keys: of its list, or of the filters over it while one has the highlight. */
+    private void showGuideKeys(View f) {
+        boolean filter = f != null && isInside(f, guideFilters);
+        if (filter) {
+            showKeys(guideKeys, TextUtils.concat(KeyHints.row(I18n.t("OK  ·  choose"), I18n.t("◀ ▶  ·  other filters"),
+                    guideChannels.isEmpty() ? null : I18n.t("▼  ·  results")), "\n", guideNote()));
+            return;
+        }
+        // One row, wrapped where it has to: three lines at most in every language, which leaves room for five channels.
+        showKeys(guideKeys, KeyHints.row(I18n.t("Hold ▲ ▼  ·  jump by letter"), I18n.t("◀ ▶  ·  earlier or later programs"),
+                I18n.t("OK  ·  play in the preview"), I18n.t("OK again  ·  watch full screen"),
+                I18n.t("Hold OK  ·  add to or remove from a group"), I18n.t("▲ at the top  ·  go to the filters"),
+                I18n.t("BACK  ·  close the Guide"), guideNote()));
+    }
+
     private void focusGuideFilters() {
         View chip = selectedChip(guideFilters);
         if (chip == null) chip = guideFilters.getChildAt(0);
@@ -6159,7 +7027,7 @@ public class MainActivity extends Activity {
         if (live) guideCursor = now;
         guideFrom = Guide.window(guideFrom, live ? now : guideCursor, now, GuideTimeline.SPAN, java.util.TimeZone.getDefault().getOffset(now));
         guideTimes.times(guideFrom, now, guideCursor);
-        setIfChanged(guideDay, guideDate.format(new java.util.Date(guideFrom)));
+        UiWrites.setIfChanged(guideDay, guideDate.format(new java.util.Date(guideFrom)));
         for (int i = 0; i < guideList.getChildCount(); i++) bindGuide((GuideHolder) guideList.getChildAt(i).getTag());
         showGuideDetails();
     }
@@ -6183,19 +7051,25 @@ public class MainActivity extends Activity {
         Guide.Program p = Guide.now(all, guideCursor);
         long now = System.currentTimeMillis();
         boolean on = p != null && p.start <= now && p.stop > now;
-        setIfChanged(guideProgram, c == null ? "" : p != null ? p.title : all == null ? I18n.t("Loading the guide…") : guideGap(all, guideCursor));
+        UiWrites.setIfChanged(guideProgram, c == null ? "" : p != null ? p.title : all == null ? I18n.t("Loading the guide…") : guideGap(all, guideCursor));
         StringBuilder when = new StringBuilder();
         if (p != null) when.append(clock(p.start)).append("–").append(clock(p.stop)).append(Channel.KINDS);
         if (on) when.append(I18n.f("%d min left", (int) ((p.stop - now + 59_999) / 60_000))).append(Channel.KINDS);
         if (c != null) when.append(c.name);
-        setIfChanged(guideWhen, when.toString());
-        setIfChanged(guideDescription, p == null ? "" : p.description);
+        UiWrites.setIfChanged(guideWhen, when.toString());
+        if (UiWrites.setIfChanged(guideDescription, p == null ? "" : p.description)) fitGuideDescription();
     }
 
-    /** Setting the same text again would start a scrolling title over. */
-    private static void setIfChanged(TextView t, String s) {
-        if (!s.contentEquals(t.getText())) t.setText(s);
+    /** As many lines of the description as fit whole: by its tallest line, as some scripts' are taller than others'. */
+    private void fitGuideDescription() {
+        android.text.Layout text = guideDescription.getLayout();
+        int room = guideDescription.getHeight() - guideDescription.getPaddingTop(), tallest = 0;
+        if (text == null || room <= 0) return;
+        for (int i = 0; i < text.getLineCount(); i++) tallest = Math.max(tallest, text.getLineBottom(i) - text.getLineTop(i));
+        int lines = Math.max(1, room / Math.max(1, tallest));
+        if (guideDescription.getMaxLines() != lines) guideDescription.setMaxLines(lines);
     }
+
 
     private String guideGap(Guide.Program[] programs, long time) {
         if (Guide.now(programs, time) != null) return "";
@@ -6230,6 +7104,7 @@ public class MainActivity extends Activity {
      */
     private void playFromGuide(int at) {
         if (at < 0 || at >= guideChannels.size()) return;
+        if (endPause(guideChannels.get(at))) return;
         if (!resumePreview(guideChannels, at)) {
             play(guideChannels, at, false);
             return;
@@ -6237,7 +7112,6 @@ public class MainActivity extends Activity {
         guideReturn = true;
         ui.removeCallbacks(guideTick);
         guidePage.setVisibility(View.GONE);
-        noteGuideUpdating(); // full screen keeps it away by itself; this is for what comes after
         enterFullscreen();
     }
 
@@ -6263,7 +7137,7 @@ public class MainActivity extends Activity {
             chips[0] = browseChip(row, "group", "📁  " + name + "  ▾", true, () -> showGroups(chips[0], name, pop));
             List<Channel> channels = channelGroups.list(name, false);
             if (!radioList && channelCount(channels) > 1) { // several streams of one channel share a pane
-                browseChip(row, "multi", "▦  " + I18n.t("Open in multi-view"), false, () -> openInMultiView(channels));
+                browseChip(row, "multi", icon(OPTION_ICONS, "Layout") + "  " + I18n.t("Open in multi-view"), false, () -> openInMultiView(channels));
             }
             chips[1] = browseChip(row, "edit", "✏️  " + I18n.t("Edit") + "  ▾", false, () -> editGroup(chips[1], name, pop));
         });
@@ -6360,7 +7234,7 @@ public class MainActivity extends Activity {
             String name = val.equals("first") ? I18n.t("Favorites") : val.equals("new") ? null : names.get(Integer.parseInt(val));
             if (name != null && in.contains(name)) {
                 channelGroups.toggle(name, c, s);
-                toast("📁  " + I18n.f("Removed from %s", name));
+                toast(I18n.f("Removed from %s", name));
                 groupsChanged();
                 done.run();
                 return;
@@ -6380,7 +7254,7 @@ public class MainActivity extends Activity {
 
     private void addToGroup(String name, Channel c, int stream) {
         channelGroups.toggle(name, c, stream);
-        toast("📁  " + I18n.f("Added to %s", name));
+        toast(I18n.f("Added to %s", name));
         groupsChanged();
     }
 
@@ -6490,6 +7364,7 @@ public class MainActivity extends Activity {
         if (position < 0 || position >= shown.size()) return;
         if (currentGroup != null && currentGroup.type == Group.SEARCH) rememberSearch(searchBox.getText().toString());
         List<Channel> list = shown;
+        if (endPause(list.get(position))) return;
         if (resumePreview(list, position)) {
             previewFullscreen();
             return;
@@ -6520,14 +7395,53 @@ public class MainActivity extends Activity {
         if (p == panes[0]) saveLast();
         if (multiView() && (p == active() || splitBar.getVisibility() == View.VISIBLE)) showSplitBar();
         if (p != active()) return;
-        updateNowPlaying();
+        boolean info = fullscreen && !multiView(); // showInfo() at the end brings the info bar up to date, once
+        if (info) showNowPlaying();
+        else updateNowPlaying();
         updateRadioStage();
-        updateHints(getCurrentFocus());
-        checkPlayingRow();
-        channelAdapter.notifyDataSetChanged();
-        if (guideShowing()) fillGuide(); // the ▶ moves, and what failed leaves the list
-        if (fullscreen && !multiView()) showInfo();
+        if (!fullscreen) { // hidden in full screen: exitFullscreen() brings them up to date
+            updateHints(getCurrentFocus());
+            checkPlayingRow();
+            channelAdapter.notifyDataSetChanged();
+        }
+        if (guideShowing()) { // the ▶ moves, and what failed leaves the list
+            if (guideNeedsFill()) fillGuide();
+            else guideAdapter.notifyDataSetChanged();
+        }
+        if (info) showInfo();
     }
+
+    /** What the Guide's rows were last worked out from: {@link Stats#hiddenChanges} and what was playing. */
+    private int guideFilledChanges = -1;
+    private Channel guideFilledPlaying;
+    /** How many times the Guide's rows were worked out, for tests. */
+    int guideFillCount;
+
+    /**
+     * Whether another channel playing changes the Guide's rows: only when something was noted as failing or
+     * working since, or, with Hide streams that failed on, when what played or plays now has a stream that
+     * failed (it stays listed only while it plays).
+     */
+    private boolean guideNeedsFill() {
+        if (stats.hiddenChanges() != guideFilledChanges) return true;
+        Channel now = current();
+        if (!on("hideFailed", false) || now == guideFilledPlaying
+                || now != null && guideFilledPlaying != null && now.key().equals(guideFilledPlaying.key())) return false;
+        return anyStreamFailing(now) || anyStreamFailing(guideFilledPlaying);
+    }
+
+    /** Whether a stream of the channel counts as failing as fillGuide() counts it. */
+    private boolean anyStreamFailing(Channel c) {
+        if (c == null) return false;
+        for (int i = 0; i < c.sources.size(); i++) if (stats.oneOfSeveralFailing(c, i)) return true;
+        return false;
+    }
+
+    /** What dropFailedRows() last looked at; nothing more can leave the list while it stays the same. */
+    private List<Channel> failedScanList;
+    private int failedScanSize, failedScanChanges;
+    /** Whether a row that failed stayed only because it was in focus or on screen. */
+    private boolean failedScanKept;
 
     /**
      * With Hide streams that failed on, what failed leaves the open list as soon as something else plays. The
@@ -6535,15 +7449,32 @@ public class MainActivity extends Activity {
      */
     private void dropFailedRows() {
         if (!on("hideFailed", false) || shown.isEmpty() || userList()) return;
+        int changes = stats.hiddenChanges();
+        if (shown == failedScanList && shown.size() == failedScanSize && changes == failedScanChanges && !failedScanKept) return;
         int countries = shownCountries.size(), selected = channelList.getSelectedItemPosition() - countries;
         Channel focused = selected >= 0 && selected < shown.size() ? shown.get(selected) : null;
         java.util.Set<String> onScreen = channelsOnScreen();
         List<Channel> left = new ArrayList<>(shown.size());
+        boolean kept = false;
         for (Channel c : shown) {
-            if (c == focused || !stats.recentlyFailed(c) || onScreen.contains(c.key())) left.add(c);
-            else if (c.radio) radioCounts.computeIfPresent(radioCountKey(c.country), (k, n) -> n - 1);
+            if (!stats.recentlyFailed(c)) {
+                left.add(c);
+            } else if (c == focused || onScreen.contains(c.key())) {
+                left.add(c);
+                kept = true;
+            } else if (c.radio) {
+                radioCounts.computeIfPresent(radioCountKey(c.country), (k, n) -> n - 1);
+            }
         }
-        if (left.size() == shown.size()) return;
+        failedScanChanges = changes;
+        failedScanKept = kept;
+        if (left.size() == shown.size()) {
+            failedScanList = shown;
+            failedScanSize = shown.size();
+            return;
+        }
+        failedScanList = left;
+        failedScanSize = left.size();
         View row = channelList.getSelectedView();
         int top = row != null ? row.getTop() - channelList.getPaddingTop() : 0;
         replaceShown(left);
@@ -6639,11 +7570,19 @@ public class MainActivity extends Activity {
         if (keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE || (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && playing)) {
             if (!playing) return;
             paused = true;
-            for (int i = 0; i < splitCount; i++) panes[i].halt(I18n.t("Paused  ·  press ▶ to resume"));
+            for (int i = 0; i < splitCount; i++) panes[i].halt(I18n.t(multiView() ? "Paused  ·  press Play to resume" : "Paused  ·  press OK or Play to resume"));
         } else if (!playing) {
             paused = false;
             for (Pane p : panes) p.unpause();
         }
+        if (fullscreen && infoBar.isShown()) updateInfo(); // what OK does
+    }
+
+    /** OK on the channel that is paused plays on, as the message over the picture says. */
+    private boolean endPause(Channel row) {
+        if (!paused || !playingRow(row)) return false;
+        togglePause(KeyEvent.KEYCODE_MEDIA_PLAY);
+        return true;
     }
 
     /**
@@ -6656,13 +7595,41 @@ public class MainActivity extends Activity {
     }
 
     private void updateNowPlaying() {
-        Pane p = active();
-        if (p.channel == null) return;
-        nowName.setText(p.channel.name);
-        String meta = p.channel.meta(p.sourceIndex);
-        if (p.track != null && !p.track.isEmpty()) meta = "♪  " + p.track + (meta.isEmpty() ? "" : "\n" + meta);
-        nowMeta.setText(meta);
+        if (!showNowPlaying()) return;
         if (fullscreen && infoBar.isShown()) updateInfo();
+    }
+
+    /** What plays, under the preview. @return false when nothing does */
+    private boolean showNowPlaying() {
+        Pane p = active();
+        if (p.channel == null) return false;
+        UiWrites.setIfChanged(nowName, p.channel.name);
+        UiWrites.setIfChanged(nowMeta, p.channel.meta(p.sourceIndex));
+        showSong(nowTrack, p);
+        return true;
+    }
+
+    /**
+     * A line for the song a station plays: one line, scrolling when long (showSong). As high for every song: a line
+     * of Japanese or Arabic, say, would be taller than one of Latin letters.
+     */
+    private TextView songLine(float sp, int padDp) {
+        TextView t = marquee(text(sp, Color.WHITE, false), true);
+        t.setPadding(dp(2 * padDp), dp(padDp), dp(2 * padDp), dp(padDp));
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setHeight(Math.round(t.getTextSize() * 1.5f) + 2 * dp(padDp));
+        t.setVisibility(View.GONE);
+        return t;
+    }
+
+    /**
+     * The song a pane plays, or none. A station keeps the line's place while it names no song, so nothing around it
+     * moves when songs change, start or end (owner, 2026-12-17). A TV channel has no such line.
+     */
+    private static void showSong(TextView line, Pane p) {
+        boolean song = p.channel.radio && !TextUtils.isEmpty(p.track);
+        if (song) UiWrites.setIfChanged(line, "♪  " + p.track);
+        line.setVisibility(song ? View.VISIBLE : p.channel.radio ? View.INVISIBLE : View.GONE);
     }
 
     // ------------------------------------------------------------------ radio stage & sleep timer
@@ -6681,8 +7648,7 @@ public class MainActivity extends Activity {
 
     private void buildRadioStage() {
         radioStage = new FrameLayout(this);
-        radioStage.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF101929, 0xFF0A0F18, 0xFF070A10}));
+        radioStage.setBackground(pageBackground());
         radioStage.setVisibility(View.GONE);
 
         radioStageCard = vbox();
@@ -6690,15 +7656,11 @@ public class MainActivity extends Activity {
         radioStageCard.setPadding(dp(48), dp(24), dp(48), dp(24));
 
         FrameLayout artBox = new FrameLayout(this);
-        artBox.setBackground(round(0xFF1A2436, 0x333B82F6, dp(1)));
+        artBox.setBackground(round(PANEL, 0, 0));
         radioStageLogo = new ImageView(this);
         radioStageLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         radioStageLogo.setPadding(dp(16), dp(16), dp(16), dp(16));
         artBox.addView(radioStageLogo, new FrameLayout.LayoutParams(MATCH, MATCH));
-        radioStageIcon = text(54, ACCENT, false);
-        radioStageIcon.setGravity(Gravity.CENTER);
-        radioStageIcon.setText("📻");
-        artBox.addView(radioStageIcon, new FrameLayout.LayoutParams(MATCH, MATCH));
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(140), dp(140));
         alp.bottomMargin = dp(22);
         radioStageCard.addView(artBox, alp);
@@ -6712,12 +7674,11 @@ public class MainActivity extends Activity {
         radioStageMeta.setPadding(0, dp(6), 0, dp(18));
         radioStageCard.addView(radioStageMeta);
 
-        radioStageTrack = marquee(text(18, Color.WHITE, true), true);
+        radioStageTrack = songLine(18, 10);
+        radioStageTrack.setTypeface(Palette.Type.MEDIUM);
         radioStageTrack.setGravity(Gravity.CENTER);
-        radioStageTrack.setPadding(dp(20), dp(10), dp(20), dp(10));
-        radioStageTrack.setBackground(round(0x283B82F6, 0x553B82F6, dp(1)));
-        radioStageTrack.setVisibility(View.GONE);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        radioStageTrack.setBackground(round(Palette.alpha(ACCENT, 0x28), EDGE, dp(1)));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(MATCH, WRAP); // as wide for every song
         tlp.bottomMargin = dp(16);
         radioStageCard.addView(radioStageTrack, tlp);
 
@@ -6725,12 +7686,23 @@ public class MainActivity extends Activity {
         radioStageClock.setGravity(Gravity.CENTER);
         radioStageCard.addView(radioStageClock);
 
-        radioStage.addView(radioStageCard, new FrameLayout.LayoutParams(dp(720), WRAP, Gravity.CENTER));
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(720), WRAP, Gravity.CENTER);
+        clp.bottomMargin = dp(32); // a little above the middle: clear of the info bar, also when shifted against burn-in
+        radioStage.addView(radioStageCard, clp);
+    }
+
+    /** Whether radioStageTick is waiting to run: a stage updated more often than each minute must not put it off. */
+    private boolean radioStageTickPending;
+
+    private void stopRadioStageTick() {
+        ui.removeCallbacks(radioStageTick);
+        radioStageTickPending = false;
     }
 
     private final Runnable radioStageTick = new Runnable() {
         @Override
         public void run() {
+            radioStageTickPending = false;
             if (radioStage == null || radioStage.getVisibility() != View.VISIBLE) return;
             updateRadioStageClock();
             // Gentle pixel shift every minute to prevent OLED burn-in during long listening sessions.
@@ -6738,14 +7710,15 @@ public class MainActivity extends Activity {
             int[] o = offsets[(++radioDriftStep) % offsets.length];
             radioStageCard.animate().translationX(dp(o[0])).translationY(dp(o[1])).setDuration(1200).start();
             ui.postDelayed(this, untilNextMinute(System.currentTimeMillis())); // the clock turns with the minute
+            radioStageTickPending = true;
         }
     };
 
     private void updateRadioStageClock() {
-        if (radioStageClock == null) return;
+        if (radioStageClock == null || radioStage.getVisibility() != View.VISIBLE) return; // updateRadioStage() catches up
         String clock = clock(System.currentTimeMillis()); // as the Guide shows it: 12 or 24 hours, as the TV is set
         String sleep = sleepBadge();
-        radioStageClock.setText(sleep != null ? clock + "   ·   " + sleep : clock);
+        UiWrites.setIfChanged(radioStageClock, sleep != null ? clock + "   ·   " + sleep : clock);
     }
 
     private void updateRadioStage() {
@@ -6754,9 +7727,17 @@ public class MainActivity extends Activity {
         Channel current = p.channel;
         boolean show = fullscreen && !multiView() && current != null && current.radio && !p.failed;
         radioStage.setVisibility(show ? View.VISIBLE : View.GONE);
-        for (Pane each : panes) each.status.setTranslationY(show && each == p ? root.getHeight() * 0.4f : 0); // below the details
+        for (Pane each : panes) {
+            boolean staged = show && each == p;
+            each.status.setTranslationY(staged ? root.getHeight() * 0.4f : 0); // below the details
+            // The stage is opaque: nothing of the pane under it is drawn (its black, its cover, its logo). Fully see-through
+            // views are skipped when drawing; their own showing and hiding stays as it is.
+            each.box.setBackground(staged ? null : each.black);
+            each.cover.setAlpha(staged ? 0f : 1f);
+            each.logo.setAlpha(staged ? 0f : 1f);
+        }
         if (!show) {
-            ui.removeCallbacks(radioStageTick);
+            stopRadioStageTick();
             radioStageCard.setTranslationX(0);
             radioStageCard.setTranslationY(0);
             return;
@@ -6765,25 +7746,15 @@ public class MainActivity extends Activity {
             if (radioStage.getParent() != null) ((ViewGroup) radioStage.getParent()).removeView(radioStage);
             p.box.addView(radioStage, p.box.indexOfChild(p.spinner), new FrameLayout.LayoutParams(MATCH, MATCH));
         }
-        radioStageName.setText(current.name + (channelGroups.contains(current.key()) ? "  📁" : ""));
-        radioStageMeta.setText(current.meta(p.sourceIndex));
-        if (current.logo != null && !current.logo.isEmpty()) {
-            radioStageIcon.setVisibility(View.GONE);
-            radioStageLogo.setVisibility(View.VISIBLE);
-            images.load(current.logo, radioStageLogo, 400);
-        } else {
-            radioStageLogo.setVisibility(View.GONE);
-            radioStageIcon.setVisibility(View.VISIBLE);
-        }
-        if (p.track != null && !p.track.isEmpty()) {
-            radioStageTrack.setText("♪  " + p.track);
-            radioStageTrack.setVisibility(View.VISIBLE);
-        } else {
-            radioStageTrack.setVisibility(View.GONE);
-        }
+        UiWrites.setIfChanged(radioStageName, current.name + (channelGroups.contains(current.key()) ? "  📁" : ""));
+        UiWrites.setIfChanged(radioStageMeta, current.meta(p.sourceIndex));
+        images.load(current.logo, radioStageLogo, 400, kindIcon(current.radio));
+        showSong(radioStageTrack, p);
         updateRadioStageClock();
-        ui.removeCallbacks(radioStageTick);
-        ui.postDelayed(radioStageTick, 60_000);
+        if (!radioStageTickPending) { // already on its way: a new track doesn't put off the minute's shift
+            ui.postDelayed(radioStageTick, untilNextMinute(System.currentTimeMillis())); // the clock turns with the minute
+            radioStageTickPending = true;
+        }
     }
 
     private static final int[] SLEEP_PRESETS = {0, 15, 30, 45, 60, 90};
@@ -6815,13 +7786,32 @@ public class MainActivity extends Activity {
             ui.postDelayed(sleepTick, 15_000);
             toast(I18n.f("Sleep timer: %d min", minutes));
         }
-        refreshSettingsRows();
+        sleepShown = SLEEP_NOT_SHOWN;
+        showSleepLeft();
+    }
+
+    /** The minutes left that the screens and the website last showed (SLEEP_NOT_SHOWN: none yet). */
+    private int sleepShown = SLEEP_NOT_SHOWN;
+    private static final int SLEEP_NOT_SHOWN = -1;
+    /** Brings the Sleep timer row in Settings up to date. */
+    private Runnable sleepRowRefresh;
+
+    /**
+     * Shows the minutes the sleep timer has left, in its Settings row, on the website and under the radio clock.
+     * Does nothing while they still show it: the timer ticks more often than the minute turns.
+     */
+    private void showSleepLeft() {
+        int left = sleepMinutesLeft();
+        if (left == sleepShown) return;
+        sleepShown = left;
+        if (sleepRowRefresh != null) sleepRowRefresh.run();
+        site.revisions.settingsChanged();
         updateRadioStageClock();
     }
 
     /** Settings → Sleep timer: the presets as a list, the one running ticked. */
     private void showSleepTimerList(View row) {
-        showListPicker(I18n.t("Sleep timer"), sleepChoices(), 0, sleepChoice(), val -> setSleepTimer(Integer.parseInt(val)), row);
+        showListPicker(option("Sleep timer"), sleepChoices(), 0, sleepChoice(), val -> setSleepTimer(Integer.parseInt(val)), row);
     }
 
     private List<String[]> sleepChoices() {
@@ -6850,7 +7840,7 @@ public class MainActivity extends Activity {
                 sleepWarned = false;
                 paused = true;
                 if (multiView()) exitSplitScreen(true);
-                active().halt(I18n.t("Sleep timer ended  ·  press ▶ to resume"));
+                active().halt(I18n.t("Sleep timer ended  ·  press OK or Play to resume"));
                 updateKeepScreenOn();
                 refreshSettingsRows();
                 updateRadioStage();
@@ -6860,8 +7850,7 @@ public class MainActivity extends Activity {
                 sleepWarned = true;
                 toast(I18n.t("Sleep timer: stopping in 1 minute"));
             }
-            refreshSettingsRows();
-            updateRadioStageClock();
+            showSleepLeft();
             ui.postDelayed(this, Math.min(15_000, Math.max(1000, rem)));
         }
     };
@@ -6892,7 +7881,7 @@ public class MainActivity extends Activity {
                 View slot = guideShowing() ? guideSlot : previewSlot;
                 slot.getLocationInWindow(a);
                 root.getLocationInWindow(b);
-                p.place(a[0] - b[0], a[1] - b[1], Math.max(1, slot.getWidth()), Math.max(1, slot.getHeight()), guideShowing() ? 10 : 15);
+                p.place(a[0] - b[0], a[1] - b[1], Math.max(1, slot.getWidth()), Math.max(1, slot.getHeight()), 15);
             }
         }
         syncHealth();
@@ -6926,7 +7915,7 @@ public class MainActivity extends Activity {
 
     private void buildHealthTile() {
         healthTile = text(12, TEXT, false);
-        healthTile.setBackground(round(0xB30D1117, 0x33FFFFFF, dp(1)));
+        healthTile.setBackground(round(Palette.alpha(BG, 0xB3), 0x33FFFFFF, dp(1)));
         healthTile.setPadding(dp(10), dp(6), dp(10), dp(6));
         healthTile.setVisibility(View.GONE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.END);
@@ -6946,15 +7935,21 @@ public class MainActivity extends Activity {
             healthTile.setVisibility(View.GONE);
             return;
         }
-        int gravity = StreamHealth.gravity(healthCorner());
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) healthTile.getLayoutParams();
-        if (lp.gravity != gravity) {
-            lp.gravity = gravity;
-            healthTile.setLayoutParams(lp);
-        }
+        placeHealth();
         healthTile.setVisibility(View.VISIBLE);
         healthTick.run();
         liftHealth();
+    }
+
+    /** The readings' corner, or the one across from it while the options or the channel pop-up cover the right side. */
+    private void placeHealth() {
+        if (healthPane == null) return; // not showing
+        boolean covered = quickMenuShowing() || splitPickerShowing();
+        int gravity = StreamHealth.gravity(covered ? healthCorner().replace("right", "left") : healthCorner());
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) healthTile.getLayoutParams();
+        if (lp.gravity == gravity) return;
+        lp.gravity = gravity;
+        healthTile.setLayoutParams(lp);
     }
 
     /** Captions and readings move out of the way of the bars that come and go. */
@@ -6991,12 +7986,12 @@ public class MainActivity extends Activity {
     }
 
     private void addHealthRows() {
-        quickRow("📊  " + I18n.t("Stream health"), I18n.t(healthShown() ? "Shown" : "Hidden"), () -> showHealthMenu(0));
+        quickRow(option("Stream health"), I18n.t(healthShown() ? "Shown" : "Hidden"), () -> showHealthMenu(0));
     }
 
-    /** Stream health's own submenu, like Closed Captions: the same rows as in Settings. */
+    /** Stream health's own submenu, like Closed captions: the same rows as in Settings. */
     private void showHealthMenu(int focus) {
-        openSubMenu(I18n.t("Stream health"), this::showHealthMenu);
+        openSubMenu(option("Stream health"), this::showHealthMenu);
         boolean shown = healthShown();
         quickRow(I18n.t("Stream health"), I18n.t(shown ? "Shown" : "Hidden"), () -> {
             prefs.edit().putString("set_health", shown ? "off" : "on").apply();
@@ -7013,7 +8008,7 @@ public class MainActivity extends Activity {
         if (subMenuReturnRow < 0) subMenuReturnRow = Math.max(0, quickMenuRows.indexOfChild(getCurrentFocus()));
         choiceReturnRow = -1;
         subMenu = reopen;
-        quickMenuTitle.setText(title);
+        UiWrites.setIfChanged(quickMenuTitle, title);
         quickMenuRows.removeAllViews();
     }
 
@@ -7029,7 +8024,7 @@ public class MainActivity extends Activity {
         fullscreen = true;
         busy.allow(false);
         applyVolume();
-        browse.setVisibility(View.INVISIBLE);
+        coverBrowse();
         layoutPlayer();
         updateRadioStage();
         playerFocus.setVisibility(View.VISIBLE);
@@ -7049,21 +8044,30 @@ public class MainActivity extends Activity {
         updateRadioStage();
         Pane p = active();
         p.screenChanged();
-        browse.setVisibility(View.VISIBLE);
+        coverBrowse();
         if (pickerFiltersChanged) {
             pickerFiltersChanged = false;
             if (currentGroup != null && currentGroup.type == Group.SEARCH) reopenCurrentGroup();
         }
         layoutPlayer();
+        refreshRecent();
+        channelAdapter.notifyDataSetChanged(); // the ▶ and the rows' marks, left alone in full screen (paneChanged)
         int playingRow = checkPlayingRow();
         if (playingRow >= 0) channelList.setSelection(playingRow + shownCountries.size());
         boolean restored = previewKey != null && current() != null && previewKey.equals(current().key()) && restoreGuideFocus();
         previewKey = null;
         if (!restored) {
-            if (channelAdapter.getCount() > 0) channelList.requestFocus();
-            else focusLeft();
+            if (channelAdapter.getCount() > 0) {
+                channelList.requestFocus();
+            } else if (loadingMore) { // a filter changed in full screen: the stations arrive a moment later
+                browseRandom.requestFocus();
+                focusChannelsWhenLoaded = true;
+            } else {
+                focusLeft();
+            }
         }
         playerFocus.setVisibility(View.GONE);
+        updateHints(getCurrentFocus()); // also when the focus came back to where it was
         if (guideReturn) showGuide();
         if (updateState == UPDATE_AVAILABLE && !updateOffered) {
             ui.postDelayed(() -> {
@@ -7080,18 +8084,24 @@ public class MainActivity extends Activity {
         liftOverlays();
     }
 
+    /** How many of infoBadges' badges updateInfo() has used so far; the rest are hidden, kept for the next time. */
+    private int infoBadgesUsed;
+
     private void infoBadge(String label) {
         if (TextUtils.isEmpty(label)) return;
-        TextView badge = text(14, Color.WHITE, true);
-        badge.setText(label);
-        badge.setSingleLine();
-        badge.setEllipsize(TextUtils.TruncateAt.END);
-        badge.setMaxWidth(dp(220));
-        badge.setPadding(dp(12), dp(6), dp(12), dp(6));
-        badge.setBackground(round(0xE0111824, 0x6658A6FF, dp(1)));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        lp.setMarginEnd(dp(8));
-        infoBadges.addView(badge, lp);
+        TextView badge;
+        if (infoBadgesUsed < infoBadges.getChildCount()) {
+            badge = (TextView) infoBadges.getChildAt(infoBadgesUsed);
+        } else {
+            badge = badge(220);
+            badge.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            lp.setMarginEnd(dp(8));
+            infoBadges.addView(badge, lp);
+        }
+        infoBadgesUsed++;
+        UiWrites.setIfChanged(badge, label);
+        badge.setVisibility(View.VISIBLE);
     }
 
     private void showInfo() {
@@ -7130,8 +8140,8 @@ public class MainActivity extends Activity {
         Channel current = p.channel;
         if (current == null) return;
         String number = p.playlist.size() > 1 && p.playIndex >= 0 ? (p.playIndex + 1) + "    " : "";
-        infoName.setText(number + current.name + (channelGroups.contains(current.key()) ? "   📁" : ""));
-        infoBadges.removeAllViews();
+        UiWrites.setIfChanged(infoName, number + current.name + (channelGroups.contains(current.key()) ? "   📁" : ""));
+        infoBadgesUsed = 0;
         infoBadges.setGravity(healthShown() && healthCorner().equals("top-left") ? Gravity.END : Gravity.START);
         if (p.sourceIndex >= 0 && p.sourceIndex < current.sources.size()) {
             Channel.Source source = current.sources.get(p.sourceIndex);
@@ -7142,15 +8152,15 @@ public class MainActivity extends Activity {
             if (source.geoBlocked) infoBadge(Channel.lockedText());
         }
         infoBadge(sleepBadge());
+        for (int i = infoBadgesUsed; i < infoBadges.getChildCount(); i++) infoBadges.getChildAt(i).setVisibility(View.GONE);
         String meta = current.playbackDescription(p.sourceIndex);
-        if (p.track != null && !p.track.isEmpty()) {
-            meta = "♪  " + p.track + (meta.isEmpty() ? "" : "   ·   " + meta);
-        }
-        infoMeta.setText(meta);
+        // A station's song is on the radio page the bar lies over; a TV stream's goes last, so nothing before it moves.
+        if (!current.radio && !TextUtils.isEmpty(p.track)) meta += (meta.isEmpty() ? "" : "   ·   ") + "♪  " + p.track;
+        UiWrites.setIfChanged(infoMeta, meta);
         infoMeta.setVisibility(meta.isEmpty() ? View.GONE : View.VISIBLE);
         updateInfoProgram();
-        infoHint.setText(KeyHints.row(I18n.t(current.radio ? "▲ ▼  change station" : "▲ ▼  change channel"),
-                I18n.t("OK or BACK  close"), I18n.t("Hold OK  options"), I18n.t("◀  list")));
+        UiWrites.setIfChanged(infoHint, KeyHints.row(I18n.t(current.radio ? "▲ ▼  change station" : "▲ ▼  change channel"),
+                I18n.t(paused ? "BACK  ·  close" : "OK or BACK  close"), I18n.t("Hold OK  options"), I18n.t("◀  list")));
     }
 
     private boolean infoIndexLoading;
@@ -7192,8 +8202,8 @@ public class MainActivity extends Activity {
             }
         }
         String[] lines = programLines(shown);
-        setIfChanged(infoProgram, lines[0]);
-        setIfChanged(infoDescription, lines[1]);
+        UiWrites.setIfChanged(infoProgram, lines[0]);
+        UiWrites.setIfChanged(infoDescription, lines[1]);
         infoProgram.setVisibility(lines[0].isEmpty() ? View.GONE : View.VISIBLE);
         infoDescription.setVisibility(lines[1].isEmpty() ? View.GONE : View.VISIBLE);
         keepInfoForReading((lines[0] + " " + lines[1]).trim());
@@ -7211,17 +8221,12 @@ public class MainActivity extends Activity {
         quickMenuOverlay = new FrameLayout(this);
         LinearLayout panel = sidePanel(quickMenuOverlay, 370);
 
-        quickMenuTitle = text(20, TEXT, true);
-        marquee(quickMenuTitle, true);
-        panel.addView(quickMenuTitle);
-        TextView sub = text(12, MUTED, false);
-        sub.setText(KeyHints.row(I18n.t("OK  choose  ·  ◀ or BACK  go back")));
-        sub.setPadding(0, dp(3), 0, dp(14));
-        panel.addView(sub);
+        quickMenuTitle = marquee(titleBlock(panel, "", KeyHints.row(I18n.t("OK  choose  ·  ◀ or BACK  go back")), true)[0], true);
 
         quickMenuRows = vbox();
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
+        fadeEdges(sv, 40);
         sv.addView(quickMenuRows);
         panel.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1));
     }
@@ -7234,16 +8239,29 @@ public class MainActivity extends Activity {
         GradientDrawable bg = round(LOGO_BG, 0, 0);
         bg.setCornerRadius(dp(6));
         logo.setBackground(bg);
+        logoTiles.put(logo, false);
         return logo;
+    }
+
+    /** The logo tiles in rows, and whether each is dark now (for a pale logo); forgotten with their rows. */
+    private final Map<ImageView, Boolean> logoTiles = new java.util.WeakHashMap<>();
+
+    /**
+     * A logo too pale for the light tile, and the light icon in place of a missing logo, get a dark tile; any
+     * other logo the light one (ImageLoader.onShown).
+     */
+    private void shadeLogoTile(ImageView logo, boolean dark) {
+        Boolean now = logoTiles.get(logo);
+        if (now == null || now == dark) return;
+        logoTiles.put(logo, dark);
+        ((GradientDrawable) logo.getBackground()).setColor(dark ? Palette.LOGO_DARK_BG : LOGO_BG);
     }
 
     /** A panel on the right over full screen (the options, Change channel), with the picture still in view beside it. */
     private LinearLayout sidePanel(FrameLayout overlay, int widthDp) {
         overlay.setBackgroundColor(0x55000000);
         overlay.setVisibility(View.GONE);
-        LinearLayout panel = vbox();
-        panel.setBackground(round(0xF2111824, 0x443B82F6, dp(1)));
-        panel.setPadding(dp(20), dp(20), dp(20), dp(18));
+        LinearLayout panel = panel(vbox(), PANEL_OPAQUE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(widthDp), MATCH, Gravity.END);
         lp.setMargins(dp(24), dp(22), dp(24), dp(22));
         overlay.addView(panel, lp);
@@ -7255,24 +8273,37 @@ public class MainActivity extends Activity {
         return quickMenuOverlay != null && quickMenuOverlay.getVisibility() == View.VISIBLE;
     }
 
+    /** The ✓ at the right of a list's chosen row: the same in Settings' choices and the options pop-up's. */
+    private TextView checkMark() {
+        TextView check = text(ROW_SP, ACCENT, true);
+        check.setPadding(dp(12), 0, 0, 0);
+        return check;
+    }
+
     private View quickRow(String title, String value, Runnable onClick) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(11), dp(14), dp(11));
-        row.setBackground(settingBackground());
+        return quickRow(title, value, false, onClick);
+    }
+
+    /** @param checked a ✓ at the right, for the chosen row of a list of choices */
+    private View quickRow(String title, String value, boolean checked, Runnable onClick) {
+        LinearLayout row = cardRow();
+        cardHighlight(row);
         row.setFocusable(true);
         // The highlighted row's long title and value scroll.
         row.setOnFocusChangeListener((view, has) -> view.setSelected(has));
-        LinearLayout texts = vbox();
-        TextView t = marquee(text(15, TEXT, true), false);
-        t.setText(title);
-        texts.addView(t);
+        TextView[] texts = rowTexts(row, ACCENT); // the value under the title, where a long one has room
+        marquee(texts[0], false).setText(title);
         if (value != null && !value.isEmpty()) {
-            TextView v = marquee(text(12, ACCENT, true), false);
-            v.setText(value);
-            texts.addView(v);
+            marquee(texts[1], false).setText(value);
+            texts[1].setTypeface(Palette.Type.MEDIUM);
+        } else {
+            texts[1].setVisibility(View.GONE);
         }
-        row.addView(texts, new LinearLayout.LayoutParams(0, WRAP, 1));
+        if (checked) {
+            TextView check = checkMark();
+            check.setText("✓");
+            row.addView(check);
+        }
         row.setOnClickListener(v -> onClick.run());
         final boolean[] okDown = {false};
         row.setOnKeyListener((v, code, ev) -> {
@@ -7287,9 +8318,7 @@ public class MainActivity extends Activity {
             }
             return false;
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        lp.bottomMargin = dp(6);
-        quickMenuRows.addView(row, lp);
+        quickMenuRows.addView(row, cardGap());
         return row;
     }
 
@@ -7373,19 +8402,22 @@ public class MainActivity extends Activity {
 
     /** BACK, left or a choice returns to the same row in the options. */
     private void showQuickChoices(String title, List<String> labels, int selected, java.util.function.IntConsumer pick) {
-        showQuickChoices(title, labels, selected, true, pick);
+        showQuickChoices(title, labels, selected, true, false, pick);
     }
 
-    /** @param mark ✓ on the selected row; without it the list only starts there (Switch stream). */
-    private void showQuickChoices(String title, List<String> labels, int selected, boolean mark,
+    /**
+     * @param mark ✓ on the selected row; without it the list only starts there (Switch stream)
+     * @param again the ticked row is acted on too, as it starts something over (Sleep timer: the time left again)
+     */
+    private void showQuickChoices(String title, List<String> labels, int selected, boolean mark, boolean again,
                                   java.util.function.IntConsumer pick) {
         choiceReturnRow = Math.max(0, quickMenuRows.indexOfChild(getCurrentFocus()));
-        quickMenuTitle.setText(title);
+        UiWrites.setIfChanged(quickMenuTitle, title);
         quickMenuRows.removeAllViews();
         for (int i = 0; i < labels.size(); i++) {
             final int index = i;
-            quickRow((!mark ? "" : i == selected ? "✓  " : "      ") + labels.get(i), null, () -> {
-                pick.accept(index);
+            quickRow(labels.get(i), null, mark && i == selected, () -> {
+                if (again || !(mark && index == selected)) pick.accept(index); // else the ticked one again: nothing changes
                 backFromQuickMenu();
             });
         }
@@ -7400,7 +8432,7 @@ public class MainActivity extends Activity {
         values.add(0, 0);
         List<String> labels = new ArrayList<>();
         for (int value : values) labels.add(levels.label(value));
-        showQuickChoices(I18n.t("Quality"), labels, values.indexOf(levels.selected(pane.options)), i -> {
+        showQuickChoices(option("Quality"), labels, values.indexOf(levels.selected(pane.options)), i -> {
             int value = values.get(i);
             VideoLevels current = videoTracks(pane.player);
             if (value != 0 && current.byRate() != levels.byRate()) return;
@@ -7424,7 +8456,7 @@ public class MainActivity extends Activity {
             labels.add(opts.get(i).label);
             if (opts.get(i).selected) cur = i;
         }
-        showQuickChoices(I18n.t("Audio track"), labels, cur, i -> selectAudioTrack(opts.get(i)));
+        showQuickChoices(option("Audio track"), labels, cur, i -> selectAudioTrack(opts.get(i)));
     }
 
     private void selectAudioTrack(AudioOption option) {
@@ -7447,7 +8479,7 @@ public class MainActivity extends Activity {
         List<String> labels = new ArrayList<>();
         List<Integer> streams = ch.streams(active().sourceIndex);
         for (int i : streams) labels.add(streamRow(ch, i, labels.size() + 1));
-        showQuickChoices(I18n.t("Switch stream"), labels, Math.max(0, streams.indexOf(active().sourceIndex)), false,
+        showQuickChoices(option("Switch stream"), labels, Math.max(0, streams.indexOf(active().sourceIndex)), false, false,
                 at -> selectStreamSource(streams.get(at)));
     }
 
@@ -7459,13 +8491,13 @@ public class MainActivity extends Activity {
             labels.add(m == 0 ? I18n.t("Off") : I18n.f("%d min", m));
             if (m > 0 && left > 0 && left <= m && cur == 0) cur = i;
         }
-        showQuickChoices(I18n.t("Sleep timer"), labels, cur, i -> setSleepTimer(SLEEP_PRESETS[i]));
+        showQuickChoices(option("Sleep timer"), labels, cur, true, true, i -> setSleepTimer(SLEEP_PRESETS[i]));
     }
 
     private void chooseHealthCorner() {
         List<String> labels = new ArrayList<>();
         for (String name : StreamHealth.CORNER_NAMES) labels.add(I18n.t(name));
-        showQuickChoices(I18n.t("Stream health position"), labels,
+        showQuickChoices(option("Stream health position"), labels,
                 Arrays.asList(StreamHealth.CORNERS).indexOf(healthCorner()), i -> {
                     prefs.edit().putString("set_healthCorner", StreamHealth.CORNERS[i]).apply();
                     syncHealth();
@@ -7492,7 +8524,7 @@ public class MainActivity extends Activity {
     private void selectStreamSource(int index) {
         Channel ch = current();
         if (ch == null || index < 0 || index >= ch.sources.size()) return;
-        rememberStream(ch, index);
+        rememberStream(ch, index, true);
         active().switchTo(index);
         toast(streamSourceLabel());
     }
@@ -7513,7 +8545,7 @@ public class MainActivity extends Activity {
             return;
         }
         pickStream(ch, returnTo, stream -> {
-            rememberStream(ch, stream);
+            rememberStream(ch, stream, true);
             play.run();
         });
     }
@@ -7534,7 +8566,7 @@ public class MainActivity extends Activity {
     private int chosenStream(Channel ch) {
         if (ch.sources.size() < 2) return 0;
         if (ch.groupStream() >= 0) return ch.groupStream();
-        String url = streamChoices().optString(ch.key());
+        String url = streamChoices().getOrDefault(ch.key(), "");
         List<Integer> streams = ch.streams(-1);
         for (int i : streams) if (url.equals(ch.sources.get(i).url)) return i;
         // Nobody chose one (or it's hidden, as it failed): start with one that didn't fail the last time.
@@ -7542,13 +8574,23 @@ public class MainActivity extends Activity {
         return 0;
     }
 
-    /** Channel key → address of the stream chosen last. */
-    private JSONObject streamChoices() {
-        try {
-            return new JSONObject(statePrefs.getString("streamChoices", "{}"));
-        } catch (JSONException e) {
-            return new JSONObject();
+    /** Read once; {@link #rememberStream} keeps it and what is stored the same. */
+    private java.util.LinkedHashMap<String, String> streamChoiceCache;
+
+    /** Channel key → address of the stream chosen last, oldest first. */
+    private java.util.LinkedHashMap<String, String> streamChoices() {
+        if (streamChoiceCache == null) {
+            streamChoiceCache = new java.util.LinkedHashMap<>();
+            try {
+                JSONObject stored = new JSONObject(statePrefs.getString("streamChoices", "{}"));
+                for (java.util.Iterator<String> keys = stored.keys(); keys.hasNext(); ) {
+                    String key = keys.next();
+                    streamChoiceCache.put(key, stored.optString(key));
+                }
+            } catch (JSONException ignored) {
+            }
         }
+        return streamChoiceCache;
     }
 
     /** A channel that was in the open group without a stream gets the one just chosen; its row then shows that. */
@@ -7562,25 +8604,40 @@ public class MainActivity extends Activity {
         channelAdapter.notifyDataSetChanged();
     }
 
-    private void rememberStream(Channel ch, int index) {
-        JSONObject all = streamChoices();
-        try {
-            all.remove(ch.key());
-            while (all.length() >= MAX_STREAM_CHOICES) all.remove(all.keys().next()); // the oldest
-            all.put(ch.key(), ch.sources.get(index).url);
-        } catch (JSONException ignored) {
+    /** @param touch also when it is the same stream as before: chosen again, it is kept the longest */
+    private void rememberStream(Channel ch, int index, boolean touch) {
+        java.util.LinkedHashMap<String, String> all = streamChoices();
+        if (noteStreamChoice(all, ch.key(), ch.sources.get(index).url, touch)) {
+            statePrefs.edit().putString("streamChoices", new JSONObject(all).toString()).apply(); // in this order
         }
-        statePrefs.edit().putString("streamChoices", all.toString()).apply();
+    }
+
+    /**
+     * Notes the stream for a channel in the choices (key → address, oldest first, at most
+     * {@link #MAX_STREAM_CHOICES}). Returns whether they changed: not when the address is the one noted already
+     * and, with touch, it is the newest already.
+     */
+    static boolean noteStreamChoice(java.util.LinkedHashMap<String, String> all, String key, String url, boolean touch) {
+        if (url.equals(all.get(key))) {
+            if (!touch) return false;
+            String newest = null;
+            for (String k : all.keySet()) newest = k;
+            if (key.equals(newest)) return false;
+        }
+        all.remove(key);
+        while (all.size() >= MAX_STREAM_CHOICES) all.remove(all.keySet().iterator().next()); // the oldest
+        all.put(key, url);
+        return true;
     }
 
     private void showCaptionMenu(int focus) {
-        openSubMenu(I18n.t("Closed Captions"), this::showCaptionMenu);
+        openSubMenu(option("Closed captions"), this::showCaptionMenu);
         quickRow(I18n.t("Show captions"), I18n.t(active().options.captions(captionsOn()) ? "On" : "Off"), this::toggleCaptionsQuick);
         for (CaptionChoice c : CaptionChoice.values()) {
             quickRow(I18n.t(c.title), I18n.t(c.labels[captionChoice(c)]), () -> {
                 List<String> labels = new ArrayList<>();
                 for (String label : c.labels) labels.add(I18n.t(label));
-                showQuickChoices(I18n.t(c.title), labels, captionChoice(c), i -> {
+                showQuickChoices(popupTitle(c.title, icon(OPTION_ICONS, "Closed captions")), labels, captionChoice(c), i -> {
                     prefs.edit().putString("set_" + c.key, c.values[i]).apply();
                     applyCaptionStyle();
                     refreshSettingsRows();
@@ -7610,6 +8667,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(hideInfo);
         setInfoVisible(false);
         quickMenuOverlay.setVisibility(View.VISIBLE);
+        placeHealth();
         populateQuickMenu(0);
     }
 
@@ -7625,52 +8683,52 @@ public class MainActivity extends Activity {
         subMenu = null;
         Channel ch = current();
         if (ch == null) { hideQuickMenu(); return; }
-        quickMenuTitle.setText(ch.name);
+        UiWrites.setIfChanged(quickMenuTitle, ch.name);
         if (!ch.radio) {
             if (splitCount < MAX_SPLIT) {
-                quickRow("➕️  " + I18n.t("Add stream"), multiView()
+                quickRow(option("Add stream"), multiView()
                         ? I18n.f("%d of %d streams", splitCount, MAX_SPLIT)
                         : I18n.t("Watch up to 4 channels at once"), () -> openPickerFromMenu(true));
             }
-            quickRow("📺  " + I18n.t("Change channel"),
+            quickRow(option("Change channel"),
                     I18n.t("Search, groups, recent, or by country"), () -> openPickerFromMenu(false));
             VideoLevels levels = videoTracks(active().player);
             if (levels.choices().size() > 1) {
-                quickRow("▤  " + I18n.t("Quality"), levels.label(levels.selected(active().options)), this::showQualityMenu);
+                quickRow(option("Quality"), levels.label(levels.selected(active().options)), this::showQualityMenu);
             }
             // Only for streams that have captions (declared, or seen arriving).
             if (active().captionsAvailable()) {
-                quickRow("💬  " + I18n.t("Closed Captions"),
+                quickRow(option("Closed captions"),
                         I18n.t(active().options.captions(captionsOn()) ? "On" : "Off"), () -> showCaptionMenu(0));
             }
         } else {
             // Radio gets the same picker, for stations, without multi-view.
-            quickRow("📻  " + I18n.t("Change station"),
+            quickRow(option("Change station"),
                     I18n.t("Search, groups, recent, or by country"), () -> openPickerFromMenu(false));
         }
         // The channel's other streams (many channels have several): near the top, so it's easy to find.
         if (ch.streams(active().sourceIndex).size() > 1) {
-            quickRow("📡  " + I18n.t("Switch stream"), streamSourceLabel(), this::chooseStreamSource);
+            quickRow(option("Switch stream"), streamSourceLabel(), this::chooseStreamSource);
         }
         final View[] groupsRow = {null};
         List<String> in = channelGroups.namesWith(ch, active().sourceIndex);
-        groupsRow[0] = quickRow("📁  " + I18n.t("Groups"), in.isEmpty() ? I18n.t("Not in a group") : String.join(Channel.BETWEEN, in),
+        groupsRow[0] = quickRow(option("Groups"), in.isEmpty() ? I18n.t("Not in a group") : String.join(Channel.BETWEEN, in),
                 () -> {
                     int at = quickMenuRows.indexOfChild(groupsRow[0]);
                     showGroupsOf(ch, active().sourceIndex, groupsRow[0], () -> populateQuickMenu(at));
                 });
         if (multiView()) {
-            quickRow("⛶  " + I18n.t("Watch this one full screen"), ch.name, () -> {
+            quickRow(option("Watch this one full screen"), ch.name, () -> {
                 hideQuickMenu();
                 exitSplitScreen(true);
             });
-            quickRow("➖  " + I18n.t("Remove this stream"), null, () -> {
+            quickRow(option("Remove this stream"), null, () -> {
                 hideQuickMenu();
                 removeActiveMultiViewStream();
             });
             String grid = I18n.t("Grid"), focus = I18n.t("Focus");
             String layouts = multiLayout.focus() ? grid + "    ✓ " + focus : "✓ " + grid + "    " + focus;
-            quickRow("▦  " + I18n.t("Layout"), layouts, () -> {
+            quickRow(option("Layout"), layouts, () -> {
                 hideQuickMenu();
                 multiLayout.select(multiLayout.focus() ? -1 : splitActive);
                 prefs.edit().putString("set_multiFocus", multiLayout.focus() ? "on" : "off").apply();
@@ -7678,7 +8736,7 @@ public class MainActivity extends Activity {
                 showSplitBar();
             });
             if (multiLayout.isSide(splitActive)) {
-                quickRow("★  " + I18n.t("Put in main view"), null, () -> {
+                quickRow(option("Put in main view"), null, () -> {
                     hideQuickMenu();
                     multiLayout.select(splitActive);
                     layoutPlayer();
@@ -7690,7 +8748,7 @@ public class MainActivity extends Activity {
         if (active().hasPrevious()) {
             Channel prev = active().prevChannel;
             String flag = prev.country != null && prev.country.length() == 2 ? Util.flag(prev.country) + " " : "";
-            quickRow("↩  " + I18n.t(prev.radio ? "Previous station" : "Previous channel"), flag + prev.name, () -> {
+            quickRow(option(prev.radio ? "Previous station" : "Previous channel"), flag + prev.name, () -> {
                 hideQuickMenu();
                 active().previous();
             });
@@ -7699,10 +8757,10 @@ public class MainActivity extends Activity {
         if (audios.size() > 1) {
             String activeAudio = audios.get(0).label;
             for (AudioOption a : audios) if (a.selected) { activeAudio = a.label; break; }
-            quickRow("🔊  " + I18n.t("Audio track"), activeAudio, this::chooseAudioTrack);
+            quickRow(option("Audio track"), activeAudio, this::chooseAudioTrack);
         }
         int left = sleepMinutesLeft();
-        quickRow("🌙  " + I18n.t("Sleep timer"),
+        quickRow(option("Sleep timer"),
                 left > 0 ? I18n.f("%d min left", left) : I18n.t("Off"), this::chooseSleepTimer);
         int n = quickMenuRows.getChildCount();
         if (n > 0) {
@@ -7733,6 +8791,7 @@ public class MainActivity extends Activity {
         choiceReturnRow = subMenuReturnRow = -1;
         subMenu = null;
         quickMenuOverlay.setVisibility(View.GONE);
+        placeHealth();
         if (fullscreen) playerFocus.requestFocus();
     }
 
@@ -7747,6 +8806,8 @@ public class MainActivity extends Activity {
      */
     private final class Pane implements Player.Listener {
         final FrameLayout box;
+        /** The box's own black, under the picture: left out while the radio stage covers the box (updateRadioStage). */
+        final Drawable black = new ColorDrawable(Color.BLACK);
         final SurfaceView surface;
         final View cover;
         final ImageView logo;
@@ -7798,7 +8859,7 @@ public class MainActivity extends Activity {
 
         Pane() {
             box = new FrameLayout(MainActivity.this);
-            box.setBackgroundColor(Color.BLACK);
+            box.setBackground(black);
             surface = new SurfaceView(MainActivity.this);
             box.addView(surface, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
             cover = new View(MainActivity.this);
@@ -7828,7 +8889,8 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams cap = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             cap.bottomMargin = dp(10);
             box.addView(captions, cap);
-            badge = makePaneBadge();
+            badge = marquee(badge(340), true); // its look follows the pane: stylePaneBadge()
+            badge.setVisibility(View.GONE);
             FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.START);
             blp.setMargins(dp(10), dp(10), dp(10), dp(10));
             box.addView(badge, blp);
@@ -7863,7 +8925,8 @@ public class MainActivity extends Activity {
             recorded = false;
             stats.tried(channel);
             int stream = chosenStream(channel);
-            if (channel.groupStream() >= 0) rememberStream(channel, stream); // also for resuming it later
+            // Also for playing it later from a list without a stream: noted only if it is another than before.
+            if (channel.groupStream() >= 0) rememberStream(channel, stream, false);
             start(stream);
             paneChanged(this);
         }
@@ -7925,13 +8988,9 @@ public class MainActivity extends Activity {
             videoW = videoH = 0;
             fit();
             cover.setVisibility(View.VISIBLE);
-            if (channel.logo != null) {
-                logo.setVisibility(View.VISIBLE);
-                images.load(channel.logo, logo, 400);
-            } else {
-                logo.setImageDrawable(null);
-                logo.setVisibility(View.GONE);
-            }
+            // Without a logo (or one that can't be loaded), 📺 or 📻 as in the lists: a station has no picture to come.
+            logo.setVisibility(View.VISIBLE);
+            images.load(channel.logo, logo, 400, kindIcon(channel.radio));
             spinner.setVisibility(View.VISIBLE);
             player.setMediaSource(source);
             soundAskedAt = 0; // a stream starting isn't a pane being chosen
@@ -8546,7 +9605,7 @@ public class MainActivity extends Activity {
                 }
             }
             healthRow(b, "Time buffering", StreamHealth.seconds(buffering / 1000.0));
-            healthTile.setText(b);
+            UiWrites.setIfChanged(healthTile, b);
         }
 
         private void healthRow(android.text.SpannableStringBuilder b, String label, String value) {
@@ -8675,7 +9734,7 @@ public class MainActivity extends Activity {
                 for (Cue cue : cues.cues) if (cue.text != null && cue.text.length() > 0) cuesSeen = true;
             }
             if (!captionsOn) return;
-            captions.setText(joinCues(cues.cues));
+            UiWrites.setIfChanged(captions, joinCues(cues.cues));
             captions.setVisibility(captions.length() == 0 ? View.GONE : View.VISIBLE);
         }
 
@@ -8735,25 +9794,13 @@ public class MainActivity extends Activity {
         return lines;
     }
 
-    private TextView makePaneBadge() {
-        TextView b = marquee(text(14, Color.WHITE, true), true);
-        b.setMaxWidth(dp(340));
-        b.setPadding(dp(12), dp(6), dp(12), dp(6));
-        b.setBackground(round(0xCC0D1117, 0x44FFFFFF, dp(1)));
-        b.setVisibility(View.GONE);
-        return b;
-    }
-
     private void buildSplitScreen() {
         splitOutline = new SplitOutline(ui, dp(3), ACCENT);
-        badgeBgActive = round(0xD91E3A5F, ACCENT, dp(1));
-        badgeBgIdle = round(0xCC0D1117, 0x33FFFFFF, dp(1));
 
         splitBar = vbox();
         splitBar.setPadding(dp(24), dp(16), dp(24), dp(16));
-        splitBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{0xE6000000, 0x00000000}));
-        splitHint = text(13, 0xFFD0D7DE, false);
+        splitBar.setBackground(bottomShade());
+        splitHint = text(HINT_SP, TEXT, false); // over the picture
         splitHint.setGravity(Gravity.CENTER);
         splitHint.setText(KeyHints.row(I18n.t("◀ ▲ ▼ ▶  pick stream"), I18n.t("OK  change stream"),
                 I18n.t("Hold OK  options"), I18n.t("BACK  exit multi-view")));
@@ -8798,6 +9845,7 @@ public class MainActivity extends Activity {
 
     /** After a pane was added, removed or moved. */
     private void panesChanged() {
+        coverBrowse(); // the screen's background shows between panes (into multi-view or out of it)
         layoutPlayer();
         applyVolume();
         updateRadioStage();
@@ -8858,6 +9906,7 @@ public class MainActivity extends Activity {
         hideSplitHud();
         for (int i = 1; i < panes.length; i++) panes[i].release();
         saveLast();
+        coverBrowse(); // one stream in full screen covers the screen's background again
         layoutPlayer();
         applyVolume();
         recordPlayTime();
@@ -8872,9 +9921,8 @@ public class MainActivity extends Activity {
             badge.setVisibility(View.GONE);
             return;
         }
-        badge.setText((active ? "🔊  " : "🔇  ") + c.name);
-        badge.setTextColor(active ? Color.WHITE : MUTED);
-        badge.setBackground(active ? badgeBgActive : badgeBgIdle);
+        UiWrites.setIfChanged(badge, (active ? "🔊  " : "🔇  ") + c.name);
+        badge.setActivated(active); // its ring and text: badge()
         badge.setVisibility(View.VISIBLE);
     }
 
@@ -8915,82 +9963,88 @@ public class MainActivity extends Activity {
         playRandom(pool);
     }
 
-    // The tabs above Search & browse and in the channel pop-up.
+    // The channel pop-up's tabs (over the main page's list only Random shows).
     private static final int TAB_BROWSE = 0, TAB_GROUPS = 1, TAB_RECENT = 2, TAB_RANDOM = 3;
 
-    private LinearLayout tabRow(LinearLayout parent, java.util.function.IntConsumer onTab) {
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout row = new LinearLayout(this);
-        String[] labels = {
+    /** The channel pop-up's tabs, by TAB_ number. */
+    private static String[] tabLabels() {
+        return new String[]{
                 "🔍 " + I18n.t("Search & browse"),
                 "📁 " + I18n.t("Groups"),
                 "🕘 " + I18n.t("Recent"),
                 "🎲 " + I18n.t("Random"),
         };
+    }
+
+    /** The channel pop-up's tabs. */
+    private LinearLayout tabRow(LinearLayout parent, java.util.function.IntConsumer onTab) {
+        return tabRow(parent, tabLabels(), onTab);
+    }
+
+    /**
+     * Tabs, in a row of chips like the filters under them. Only the open tab shows its name beside its icon (the
+     * label's part before its first space), so all fit beside each other in any language; every tab's name is its
+     * description (read out, and shown in the hints while it has the highlight).
+     */
+    private LinearLayout tabRow(LinearLayout parent, String[] labels, java.util.function.IntConsumer onTab) {
+        LinearLayout row = browseChipRow(parent);
+        setChipRowVisible(row, true);
+        ((LinearLayout.LayoutParams) ((View) row.getParent()).getLayoutParams()).bottomMargin = dp(4);
         for (int i = 0; i < labels.length; i++) {
             final int tab = i;
-            TextView b = text(13, TEXT, true);
-            b.setText(labels[i]);
-            b.setSingleLine(true);
-            b.setPadding(dp(10), dp(6), dp(10), dp(6));
-            b.setFocusable(true);
-            b.setClickable(true);
-            stylePill(b);
-            b.setOnClickListener(v -> onTab.accept(tab));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
-            lp.rightMargin = dp(6);
-            row.addView(b, lp);
+            TextView t = browseChip(row, "tab" + i, labels[i], false, () -> onTab.accept(tab)); // tabs look like the filters under them
+            t.setContentDescription(labels[i]);
+            selectTab(t, false);
         }
-        scroll.addView(row);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        lp.bottomMargin = dp(10);
-        parent.addView(scroll, lp);
         return row;
     }
 
-    private static int groupOfTab(int tab) {
-        return tab == TAB_GROUPS ? Group.GROUPS : tab == TAB_RECENT ? Group.RECENT : Group.SEARCH;
+    /** Opens one tab of a row made by tabRow and closes the others; only the two that change are touched. */
+    private static void openTab(ViewGroup tabs, int open) {
+        for (int i = 0; i < tabs.getChildCount(); i++) selectTab(tabs.getChildAt(i), i == open);
     }
 
-    /** Opens a tab of the main page, without moving the highlight. */
-    private void showBrowseTab(int tab) {
-        // Random picks from the list showing; from Groups and Recent it goes back to the search and filters, as in the pop-up.
-        if (tab == TAB_RANDOM && currentGroup != null && currentGroup.type != Group.GROUPS && currentGroup.type != Group.RECENT) return;
-        for (int i = 0; i < groups.size(); i++) {
-            Group g = groups.get(i);
-            if (g.type != groupOfTab(tab)) continue;
-            leftList.setSelection(i);
-            if (g != currentGroup) {
-                if (currentGroup != null && channelList.getSelectedItemPosition() >= 0) {
-                    browsePositions.put(currentGroup, new ListCursor(shownCountries, shown, channelList.getSelectedItemPosition()));
-                }
-                openGroup(g);
-                ListCursor previous = browsePositions.get(g);
-                if (previous != null && channelAdapter.getCount() > 0) channelList.setSelection(previous.resolve(shownCountries, shown));
-            }
-            return;
-        }
+    /**
+     * The name of the tab of {@code tabs} that has the highlight, for the hints (only the open tab shows its name
+     * itself), or null when the highlight is elsewhere. The pop-up and the globe's explored list show it.
+     */
+    private static String tabName(View f, ViewGroup tabs) {
+        return f != null && f.getParent() == tabs ? f.getContentDescription().toString() : null;
     }
 
-    private void openBrowseTab(int tab) {
-        showBrowseTab(tab);
-        if (tab == TAB_RANDOM) {
-            boolean searched = currentGroup == null || currentGroup.type != Group.SEARCH || !filterQuery(false).isEmpty();
-            if (randomFromPopular(radioMode, searched)) playRandomStation(shown);
-            else playRandom(shown);
-        } else if (channelAdapter.getCount() > 0) {
-            channelList.requestFocus();
-        }
+    /** Opens or closes a tab's look: chosen, it shows its name beside its icon; else the icon alone. */
+    private static void selectTab(View tab, boolean selected) {
+        tab.setSelected(selected);
+        showName(tab, selected);
     }
 
-    /** The tab of the list showing, else the first. */
-    private View browseTabTarget() {
-        for (int i = 0; i < browseTabs.getChildCount(); i++) if (browseTabs.getChildAt(i).isSelected()) return browseTabs.getChildAt(i);
-        return browseTabs.getChildAt(0);
+    /**
+     * Random over the main page's list: picks from the list showing, or, from Groups and Recent, goes back to the
+     * search and filters first, as in the pop-up.
+     */
+    private void playRandomHere() {
+        if (randomElsewhere()) openBrowse(false);
+        boolean searched = currentGroup == null || currentGroup.type != Group.SEARCH || !filterQuery(false).isEmpty();
+        if (randomFromPopular(radioMode, searched)) playRandomStation(shown);
+        else if (loadingMore && shown.isEmpty()) randomWhenLoaded = loadToken; // the stations arrive a moment later
+        else playRandom(shown);
     }
 
-    /** ← → ↑ ↓ above the list on the main page; they work as in the pop-up, and → at the end goes to full screen. */
+    /** Whether Random over this list picks from the search and filters instead (from Groups and Recent). */
+    private boolean randomElsewhere() {
+        return onGroupPage() || recentList();
+    }
+
+    /** The list load Random waits for (its loadToken), or -1. */
+    private int randomWhenLoaded = -1;
+
+    /** Plays something from the list just loaded, when Random was chosen while it loaded. */
+    private void randomOnceLoaded(int token) {
+        if (randomWhenLoaded != token) return;
+        randomWhenLoaded = -1;
+        playRandom(shown);
+    }
+
     /** The next shown chip or tab to the right (or left) of {@code f} in its row, or null at the end. */
     private static View besideAlongRow(View f, boolean right) {
         if (f == null || !(f.getParent() instanceof ViewGroup)) return null;
@@ -9001,15 +10055,18 @@ public class MainActivity extends Activity {
         return null;
     }
 
+    /**
+     * ← → ↑ ↓ above the list on the main page; they work as in the pop-up, and → at the end goes to full screen.
+     */
     private boolean browseBarKey(int k, boolean down, int repeat) {
         View f = getCurrentFocus();
         if (fullscreen || f == null || f == channelList || !isInside(f, midPane)) return false;
-        boolean inTabs = isInside(f, browseTabs);
+        boolean inTabs = f == browseRandom;
         switch (k) {
             case KeyEvent.KEYCODE_DPAD_UP:
                 if (inTabs) return true;
                 if (f != searchBox && searchBox.getVisibility() == View.VISIBLE) return false;
-                if (down) browseTabTarget().requestFocus();
+                if (down) browseRandom.requestFocus();
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
                 if (!inTabs && f != searchBox) return false;
@@ -9031,10 +10088,7 @@ public class MainActivity extends Activity {
                     next = besideAlongRow(f, right);
                 }
                 if (next != null) {
-                    if (down) {
-                        next.requestFocus();
-                        if (inTabs) showBrowseTab(browseTabs.indexOfChild(next));
-                    }
+                    if (down) next.requestFocus();
                     return true;
                 }
                 if (!right || current() == null) return false;
@@ -9050,8 +10104,8 @@ public class MainActivity extends Activity {
         splitPickerOverlay = new FrameLayout(this);
         LinearLayout panel = sidePanel(splitPickerOverlay, 530);
 
-        splitPickerTitle = marquee(text(20, TEXT, true), true);
-        splitPickerCount = text(14, MUTED, false);
+        splitPickerTitle = marquee(titleText(true), true);
+        splitPickerCount = text(ROW_SP, MUTED, false); // as the list's count on the browse screen
         splitPickerCount.setSingleLine(true);
         splitPickerCount.setPadding(dp(12), 0, 0, 0);
         LinearLayout titleRow = new LinearLayout(this);
@@ -9060,11 +10114,9 @@ public class MainActivity extends Activity {
         titleRow.addView(splitPickerCount, new LinearLayout.LayoutParams(WRAP, WRAP));
         panel.addView(titleRow);
 
-        TextView sub = text(12, MUTED, false);
-        sub.setText(KeyHints.row(I18n.t("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back"),
-                I18n.t("Hold ▲ ▼  ·  jump by letter")));
-        sub.setPadding(0, dp(3), 0, dp(12));
-        panel.addView(sub);
+        splitPickerKeys = hintText();
+        showSplitPickerKeys(null);
+        panel.addView(splitPickerKeys);
 
         splitPickerTabs = tabRow(panel, tab -> {
             if (tab == TAB_RANDOM) playRandomFromPicker();
@@ -9097,18 +10149,20 @@ public class MainActivity extends Activity {
         ((LinearLayout.LayoutParams) ((View) splitPickerFilterRow.getParent()).getLayoutParams()).bottomMargin = dp(8);
 
         FrameLayout listWrap = new FrameLayout(this);
-        splitPickerList = new ListView(this);
-        splitPickerList.setDivider(new ColorDrawable(Color.TRANSPARENT));
-        splitPickerList.setDividerHeight(dp(4));
-        splitPickerList.setSelector(focusRing()); // as in Search & browse
-        splitPickerList.setDrawSelectorOnTop(true);
-        splitPickerList.setVerticalScrollBarEnabled(false);
-        splitPickerEmpty = text(14, MUTED, false);
+        splitPickerList = list(); // as in Search & browse
+        fadeEdges(splitPickerList, 40);
+        splitPickerList.setChoiceMode(ListView.CHOICE_MODE_NONE);
+        splitPickerEmpty = text(ROW_SP, MUTED, false); // as Search & browse's
         splitPickerEmpty.setGravity(Gravity.CENTER);
         splitPickerEmpty.setText(I18n.t("No channels here."));
         splitPickerList.setEmptyView(splitPickerEmpty);
         splitPickerAdapter = new ChannelAdapter(true);
         splitPickerList.setAdapter(splitPickerAdapter);
+        splitPickerAdapter.registerDataSetObserver(new DataSetObserver() {
+            @Override public void onChanged() { // another tab, or a list to go to
+                if (isInside(getCurrentFocus(), splitPickerOverlay)) showSplitPickerKeys(getCurrentFocus());
+            }
+        });
         splitPickerList.setOnItemClickListener((parent, view, position, id) -> {
             if (position < 0) return;
             if (position < splitPickerCountries.size()) {
@@ -9140,6 +10194,33 @@ public class MainActivity extends Activity {
         panel.addView(listWrap, new LinearLayout.LayoutParams(MATCH, 0, 1));
     }
 
+    /** The pop-up's keys, and the name of the tab with the highlight (tabName). */
+    private TextView splitPickerKeys;
+
+    private void showSplitPickerKeys(View f) {
+        boolean search = f != null && f == splitPickerSearch, filter = f != null && isInside(f, splitPickerFilterRow);
+        if (search) {
+            showKeys(splitPickerKeys, KeyHints.row(I18n.t("OK  ·  search"), I18n.t("▼  ·  filters"), I18n.t("BACK  ·  close")));
+            return;
+        }
+        if (filter) {
+            showKeys(splitPickerKeys, KeyHints.row(I18n.t("OK  ·  choose"),
+                    splitPickerTab == TAB_GROUPS ? null : I18n.t("◀ ▶  ·  other filters"),
+                    splitPickerAdapter.getCount() == 0 ? null : I18n.t("▼  ·  results"), I18n.t("BACK  ·  close")));
+            return;
+        }
+        String tab = tabName(f, splitPickerTabs);
+        // On a tab, its name takes the place of the list's letter jumps: the keys keep their lines, nothing moves.
+        showKeys(splitPickerKeys, KeyHints.row(tab, I18n.t("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back"),
+                tab != null || !jumpsByLetter(splitPickerList) ? null : I18n.t("Hold ▲ ▼  ·  jump by letter")));
+    }
+
+    /** Shows the keys for where the highlight is now. Fewer keep the height there was, so that nothing near them moves. */
+    private static void showKeys(TextView view, CharSequence keys) {
+        if (view.getHeight() > view.getMinHeight()) view.setMinHeight(view.getHeight());
+        UiWrites.setIfChanged(view, keys);
+    }
+
     private boolean splitPickerShowing() {
         return splitPickerOverlay != null && splitPickerOverlay.getVisibility() == View.VISIBLE;
     }
@@ -9165,6 +10246,7 @@ public class MainActivity extends Activity {
             if (at >= 0) splitPickerList.setSelection(at);
         }
         splitPickerOverlay.setVisibility(View.VISIBLE);
+        placeHealth();
         if (splitPickerAdapter.getCount() > 0) {
             splitPickerList.requestFocus();
         } else {
@@ -9176,6 +10258,7 @@ public class MainActivity extends Activity {
         if (!splitPickerShowing()) return;
         hideKeyboard();
         splitPickerOverlay.setVisibility(View.GONE);
+        placeHealth();
         pickerFocusWhenLoaded = false;
         splitPickerLoad++;
         if (pendingSplitSearch != null) ui.removeCallbacks(pendingSplitSearch);
@@ -9199,7 +10282,7 @@ public class MainActivity extends Activity {
             if (at >= 0) pickerPositions.put(splitPickerTab, new ListCursor(splitPickerCountries, splitPickerChannels, at));
         }
         splitPickerTab = tab;
-        for (int i = 0; i < splitPickerTabs.getChildCount(); i++) splitPickerTabs.getChildAt(i).setSelected(i == tab);
+        openTab(splitPickerTabs, tab);
         refreshSplitPickerList();
         restorePickerPosition();
     }
@@ -9269,11 +10352,11 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** What the pop-up is for; the channel playing is named on the options pop-up it opens from (owner, 2026-12-16). */
     private void updatePickerTitle() {
-        Channel ch = current();
-        String playing = ch == null ? "" : Channel.KINDS + ch.name;
-        splitPickerTitle.setText(splitPickerRadio ? "📻  " + I18n.t("Change station") + playing
-                : "📺  " + (splitPickerAdding ? I18n.t("Add stream") : I18n.t("Change channel") + playing));
+        // Named and marked as the options row that opens it.
+        UiWrites.setIfChanged(splitPickerTitle, option(splitPickerRadio ? "Change station"
+                : splitPickerAdding ? "Add stream" : "Change channel"));
     }
 
     /** Add stream doesn't offer what is on screen already. */
@@ -9323,7 +10406,7 @@ public class MainActivity extends Activity {
             BrowseResult found = browseResult(d, q, true);
             splitPickerCountries.addAll(found.rows);
             splitPickerChannels.addAll(found.channels);
-            sortForDisplay(splitPickerChannels);
+            I18n.sortByName(splitPickerChannels);
             fillBrowseChips(d, found, true);
             if (!q.isEmpty()) splitPickerEmpty.setText(I18n.f("No channels or countries match “%s”.", q));
         }
@@ -9355,10 +10438,7 @@ public class MainActivity extends Activity {
                         boolean first = splitPickerChannels.isEmpty();
                         ListCursor cursor = new ListCursor(splitPickerCountries, splitPickerChannels,
                                 splitPickerList.getSelectedItemPosition());
-                        java.util.Comparator<Channel> order = displayOrder();
-                        List<Channel> sorted = new ArrayList<>(matches);
-                        sorted.sort(order);
-                        List<Channel> merged = mergeSorted(splitPickerChannels, sorted, order);
+                        List<Channel> merged = withPageAToZ(splitPickerChannels, matches);
                         splitPickerChannels.clear(); // played from a copy of it, never from this one
                         splitPickerChannels.addAll(merged);
                         splitPickerAdapter.notifyDataSetChanged();
@@ -9558,7 +10638,7 @@ public class MainActivity extends Activity {
                 if (down) moveGuide(k == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
                 return true;
             }
-            // Holding ▲ ▼ jumps by letter, as in every list.
+            // Holding ▲ ▼ jumps by letter: the Guide's channels are from A to Z.
             if (holdLetterKey(e, guideList, Collections.emptyList(), guideChannels)) return true;
             if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (down) moveGuideRow(k == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
@@ -9641,10 +10721,10 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
                 case KeyEvent.KEYCODE_DPAD_DOWN:
                 case KeyEvent.KEYCODE_DPAD_LEFT:
-                    if (down) {
-                        int dir = k == KeyEvent.KEYCODE_DPAD_UP ? 0 : k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1
-                                : k == KeyEvent.KEYCODE_DPAD_DOWN ? 2 : 3;
-                        globe.move(dir);
+                    // Held, it hops on at a pace the eye can follow.
+                    if (down && (e.getRepeatCount() == 0 || e.getEventTime() - globeHoppedAt >= GLOBE_HOP_MS)) {
+                        globeHoppedAt = e.getEventTime();
+                        globe.move(k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : k == KeyEvent.KEYCODE_DPAD_DOWN ? 2 : 3);
                     }
                     return true;
                 case KeyEvent.KEYCODE_DPAD_CENTER:
@@ -9791,12 +10871,17 @@ public class MainActivity extends Activity {
                     return super.dispatchKeyEvent(e);
             }
         }
-        if (statsShowing()) {
+        if (statsShowing() && !menuHasFocus() && k != KeyEvent.KEYCODE_SEARCH) {
             if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+                if (!statsRecap && !listFromMenu) return super.dispatchKeyEvent(e); // leaves WorldTV, as from a list
                 if (up) {
                     if (statsRecap) showStats(); // from the recap, back to the main page
-                    else hideStats();
+                    else backToMenu();
                 }
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (down && e.getRepeatCount() == 0) backToMenu();
                 return true;
             }
             // ↑ ↓ move between the rows that do something, scrolling through everything in between.
@@ -9815,13 +10900,23 @@ public class MainActivity extends Activity {
 
         // Moves around the header are fixed, since the list column has focusable chips and a search box
         // at about the same height and Android's nearest-view search would otherwise hop sideways into them.
-        if (!fullscreen && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) {
-            boolean upKey = k == KeyEvent.KEYCODE_DPAD_UP;
-            if (modeTv.hasFocus() || modeRadio.hasFocus()) {
-                // The switch is the top of the screen; ↓ goes back to the menu.
-                if (down && e.getRepeatCount() == 0 && !upKey) focusLeft();
+        // The open menu lies over that column, so ◀ ▶ and ▲ from its top are fixed too: the nearest view is often under it.
+        if (!fullscreen && !splitPickerShowing() && isArrow(k) && menuHasFocus()) {
+            boolean first = down && e.getRepeatCount() == 0;
+            if (!leftList.hasFocus()) {
+                // The switch is the top of the screen; ↓ goes back to the menu, ← → move between TV and Radio.
+                if (first && k == KeyEvent.KEYCODE_DPAD_DOWN) focusLeft();
+                else if (first && k == KeyEvent.KEYCODE_DPAD_LEFT) modeTv.requestFocus();
+                else if (first && k == KeyEvent.KEYCODE_DPAD_RIGHT && modeTv.hasFocus()) modeRadio.requestFocus();
+                else if (first && k == KeyEvent.KEYCODE_DPAD_RIGHT) enterList(true);
                 return true; // the rest of a held ↑ stays on the switch
             }
+            if (k == KeyEvent.KEYCODE_DPAD_UP && leftList.getSelectedItemPosition() <= 0 && e.getRepeatCount() == 0) {
+                if (down) focusSwitch();
+                return true;
+            }
+            // Nor is there anything below it: the nearest view would be a row of Stats, further down its page.
+            if (k == KeyEvent.KEYCODE_DPAD_DOWN && leftList.getSelectedItemPosition() >= groups.size() - 1) return true;
         }
 
         // Holding ↑ in the menu jumps straight to the TV / Radio switch; holding ↑ ↓ in a list, by letter.
@@ -9829,7 +10924,7 @@ public class MainActivity extends Activity {
             if (e.getRepeatCount() == 1) {
                 // Park the menu highlight at its top (Search, Groups, Recent, …).
                 leftList.setSelection(0);
-                (radioMode ? modeRadio : modeTv).requestFocus();
+                focusSwitch();
             }
             return true;
         }
@@ -9893,7 +10988,7 @@ public class MainActivity extends Activity {
                 }
                 return true;
             }
-            // Holding ↑ ↓ jumps by letter, as in the channel list.
+            // Holding ↑ ↓ jumps by letter where the tab's list is from A to Z, as in the channel list.
             if (f == splitPickerList && holdLetterKey(e, splitPickerList, splitPickerCountries, splitPickerChannels)) return true;
             if (f == splitPickerList && k == KeyEvent.KEYCODE_DPAD_UP && down
                     && splitPickerList.getSelectedItemPosition() <= 0) {
@@ -9972,6 +11067,7 @@ public class MainActivity extends Activity {
                         showQuickMenu();
                     } else if (act == PressOrHold.PRESS) {
                         if (multiView()) showSplitPicker(false);
+                        else if (paused) togglePause(KeyEvent.KEYCODE_MEDIA_PLAY); // many remotes have no Play key
                         else if (active().failed) active().retry();
                         else toggleInfo();
                     }
@@ -10008,7 +11104,7 @@ public class MainActivity extends Activity {
             return true;
         }
         if (k == KeyEvent.KEYCODE_DPAD_UP && channelList.hasFocus() && channelList.getSelectedItemPosition() <= 0) {
-            if (down) browseTabTarget().requestFocus();
+            if (down) browseRandom.requestFocus();
             return true;
         }
         // OK in a list: a short press plays (or opens), holding it is the long action. Handled here rather
@@ -10030,20 +11126,15 @@ public class MainActivity extends Activity {
         }
         // → in the menu goes into the list that is showing. It never opens the highlighted entry: only OK does.
         if (k == KeyEvent.KEYCODE_DPAD_RIGHT && leftList.hasFocus() && !fullscreen) {
-            if (down && e.getRepeatCount() == 0) {
-                int pos = leftList.getSelectedItemPosition();
-                if (pos >= 0 && pos < groups.size()) menuCursor = groups.get(pos);
-                if (restoreGuideFocus()) return true;
-                if (currentGroup != null && currentGroup.type == Group.SEARCH) {
-                    enterBrowse();
-                } else if (channelAdapter.getCount() > 0) {
-                    channelList.requestFocus();
-                } else if (currentGroup != null && currentGroup.type == Group.GROUPS) {
-                    browseFilterTarget().requestFocus();
-                }
-                // An empty list (nothing in Recent yet, say) keeps focus in the menu.
-            }
+            if (down && e.getRepeatCount() == 0) enterList(true);
             return true;
+        }
+        // ↑ ↓ above an empty list stay in its column: the nearest view would be an icon in the rail.
+        if ((k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) && !fullscreen && getCurrentFocus() != null
+                && isInside(getCurrentFocus(), browseBar)) {
+            View next = android.view.FocusFinder.getInstance().findNextFocus(root, getCurrentFocus(),
+                    k == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : View.FOCUS_DOWN);
+            if (next != null && isInside(next, leftPane)) return true;
         }
         // ← with nothing further left in the list column brings back the folded menu.
         if (k == KeyEvent.KEYCODE_DPAD_LEFT && leftCollapsed && !fullscreen && getCurrentFocus() != null
@@ -10058,12 +11149,23 @@ public class MainActivity extends Activity {
         }
         // A remote's Search key opens Search from anywhere in the guide.
         if (k == KeyEvent.KEYCODE_SEARCH) {
-            if (down && e.getRepeatCount() == 0) openSearch(true);
+            if (down && e.getRepeatCount() == 0) {
+                if (statsShowing()) closeStats();
+                openSearch(true);
+            }
             return true;
         }
-        // Nothing is left of the menu, so ← stays put there. (BACK in the menu exits, as usual on a TV.)
+        // Nothing is left of the menu, so ← stays put there.
         if (k == KeyEvent.KEYCODE_DPAD_LEFT && leftList.hasFocus()) return true;
-        if (k == KeyEvent.KEYCODE_BACK && !menuHasFocus()) {
+        // BACK closes the open menu, and opens it from a list it led to; otherwise BACK leaves WorldTV (onBackPressed).
+        if (k == KeyEvent.KEYCODE_BACK && menuHasFocus()) {
+            if (up) {
+                enterList(false);
+                if (menuHasFocus()) browseRandom.requestFocus(); // the list is empty: to what is above it
+            }
+            return true;
+        }
+        if (k == KeyEvent.KEYCODE_BACK && listFromMenu) {
             if (up) backToMenu();
             return true;
         }
@@ -10073,10 +11175,10 @@ public class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        // The BACK key is handled screen by screen in dispatchKeyEvent and only gets here from the menu, to leave
+        // The BACK key is handled screen by screen in dispatchKeyEvent and only gets here with nothing to go back to, to leave
         // WorldTV. Going back any other way (a voice command, accessibility) takes that same path, one screen at a time.
         if (replayingBack) return; // nothing took it: stay
-        if (!anyOverlayShowing() && !fullscreen && menuHasFocus()) {
+        if (!overlayOverStats() && !(statsShowing() && statsRecap) && !fullscreen && !menuHasFocus() && !listFromMenu) {
             super.onBackPressed();
             return;
         }
@@ -10099,6 +11201,64 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ adapters
 
+    /** Spreads the left menu's rows evenly over the list's height, so the menu fills its pane. */
+    private void fitMenu() {
+        if (refitMenu()) groupAdapter.notifyDataSetChanged();
+    }
+
+    /** Works out the row height again and gives it to Settings' section list too; true when it changed. */
+    private boolean refitMenu() {
+        int row = menuRowPx();
+        if (row == menuRowPx) return false;
+        menuRowPx = row;
+        for (TextView t : settingsNavItems) menuRow(t);
+        return true;
+    }
+
+    /** The gap between entries in the left menu and Settings' section list. */
+    private static final int MENU_GAP_DP = 3;
+    /** How far in an entry's icon starts. */
+    private static final int MENU_ROW_SIDE = 10;
+
+    /** An entry of the left menu or of Settings' section list: one height and padding for both. */
+    private void menuRow(View row) {
+        menuRow(row, dp(MENU_ROW_SIDE));
+    }
+
+    private void menuRow(View row, int side) {
+        int pad = menuRowPx > 0 ? 0 : dp(7);
+        row.setPadding(side, pad, side, pad); // asks for a new layout only when it changes
+        if (row.getMinimumHeight() != menuRowPx) row.setMinimumHeight(menuRowPx); // which always would
+    }
+
+    /** The left menu's row height: its share of the list, or 0 (rows keep their own height) when too short for a line. */
+    private int menuRowPx() {
+        int rows = groups.size();
+        int row = MenuFit.rowPx(leftList.getHeight() - leftList.getPaddingTop() - leftList.getPaddingBottom()
+                - leftList.getDividerHeight() * Math.max(0, rows - 1), rows);
+        menuPaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MENU_SP, getResources().getDisplayMetrics()));
+        return MenuFit.orNatural(row, menuPaint.getFontMetricsInt(null));
+    }
+
+    /** Measures the menu's text for menuRowPx(), each time the list's height changes. */
+    private final Paint menuPaint = new Paint();
+
+    /** The keys on the globe's list of countries you explored, each a line of its own. */
+    static String[] exploredKeys() {
+        return new String[]{I18n.t("▲ ▼  next country"), I18n.t("▲ at the top  ·  TV or radio"),
+                I18n.t("OK  what you played there   ·   BACK  close")};
+    }
+
+    /** The Guide's note under its keys. */
+    static String guideNote() {
+        return I18n.t("Only streams with a published program guide are listed.");
+    }
+
+    /** A channel's or station's mark: beside its name, and in its logo's place when it has none. */
+    static String kindIcon(boolean radio) {
+        return radio ? "📻" : "📺";
+    }
+
     private final class GroupAdapter extends BaseAdapter {
         @Override public int getCount() { return groups.size(); }
         @Override public Object getItem(int position) { return groups.get(position); }
@@ -10111,11 +11271,10 @@ public class MainActivity extends Activity {
             if (row == null || !(row.getTag() instanceof TextView[])) {
                 LinearLayout l = new LinearLayout(MainActivity.this);
                 l.setGravity(Gravity.CENTER_VERTICAL);
-                l.setPadding(dp(10), dp(7), dp(10), dp(7));
-                l.setBackground(itemBackground());
-                TextView label = text(MENU_TEXT_SP, TEXT, false);
+                l.setBackground(itemBackground(MENU_ON));
+                TextView label = text(MENU_SP, TEXT, true);
                 marquee(label, false);
-                TextView count = text(14, MUTED, false);
+                TextView count = text(14, MENU_MUTED, false);
                 count.setPadding(dp(10), 0, 0, 0); // a gap where a long, scrolling name meets the count
                 l.addView(label, new LinearLayout.LayoutParams(0, WRAP, 1));
                 l.addView(count);
@@ -10125,9 +11284,13 @@ public class MainActivity extends Activity {
             } else {
                 h = (TextView[]) row.getTag();
             }
-            h[0].setText(g.label);
-            int n = countOf(g, radioMode);
-            h[1].setText(n > 0 ? String.valueOf(n) : "");
+            // Once fitted, a row is its share of the list's height with the text centred in it.
+            menuRow(row, leftCollapsed ? 0 : dp(MENU_ROW_SIDE)); // folded, the icon gets the rail's whole width
+            UiWrites.setIfChanged(h[0], leftCollapsed ? g.icon() : g.label); // folded: a rail of icons
+            int n = leftCollapsed ? 0 : countOf(g, radioMode);
+            UiWrites.setIfChanged(h[1], n > 0 ? String.valueOf(n) : "");
+            h[1].setVisibility(n > 0 ? View.VISIBLE : View.GONE); // its gap would squeeze the rail's icon
+            h[0].setGravity(leftCollapsed ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
             return row;
         }
     }
@@ -10137,7 +11300,6 @@ public class MainActivity extends Activity {
         ImageView logo;
     }
 
-    /** Channel rows, preceded by country rows when showing search results. */
     /** The channel rows, with any countries and categories found above them: on the main page and in the pop-up. */
     private final class ChannelAdapter extends BaseAdapter {
         private final boolean pop;
@@ -10177,7 +11339,7 @@ public class MainActivity extends Activity {
                 LinearLayout l = new LinearLayout(MainActivity.this);
                 l.setGravity(Gravity.CENTER_VERTICAL);
                 l.setPadding(dp(10), dp(8), dp(12), dp(8));
-                l.setBackground(itemBackground());
+                l.setBackground(itemBackground(PANEL2));
                 h = new ChannelHolder();
                 h.number = text(13, MUTED, false);
                 h.number.setMinWidth(dp(36));
@@ -10186,13 +11348,10 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(60), dp(36));
                 lp.rightMargin = dp(12);
                 l.addView(h.logo, lp);
-                LinearLayout col = vbox();
-                h.name = marquee(text(16, TEXT, true), false);
-                h.meta = marquee(text(12, MUTED, false), false);
-                col.addView(h.name);
-                col.addView(h.meta);
-                l.addView(col, new LinearLayout.LayoutParams(0, WRAP, 1));
-                h.star = text(14, GOLD, false);
+                TextView[] texts = rowTexts(l, MUTED);
+                h.name = marquee(texts[0], false);
+                h.meta = marquee(texts[1], false);
+                h.star = text(14, TEXT, false);
                 h.star.setPadding(dp(8), 0, 0, 0);
                 l.addView(h.star);
                 l.setTag(h);
@@ -10201,12 +11360,12 @@ public class MainActivity extends Activity {
                 h = (ChannelHolder) row.getTag();
             }
             Channel c = channels().get(position);
-            h.number.setText(String.valueOf(position + 1));
+            UiWrites.setIfChanged(h.number, String.valueOf(position + 1));
             boolean playing = playingRow(c);
-            h.name.setText(playing ? "▶  " + c.name : c.name);
-            h.meta.setText(resultMeta(c, pop));
-            h.star.setText(channelGroups.contains(c.key()) ? "📁" : "");
-            images.load(c.logo, h.logo, 160);
+            UiWrites.setIfChanged(h.name, playing ? "▶  " + c.name : c.name);
+            UiWrites.setIfChanged(h.meta, c.meta());
+            UiWrites.setIfChanged(h.star, channelGroups.contains(c.key()) ? "📁" : "");
+            images.load(c.logo, h.logo, ImageLoader.TILE_PX, kindIcon(c.radio));
             return row;
         }
 
@@ -10214,32 +11373,24 @@ public class MainActivity extends Activity {
             TextView[] h;
             View row = convertView;
             if (row == null) {
-                LinearLayout l = new LinearLayout(MainActivity.this);
-                l.setGravity(Gravity.CENTER_VERTICAL);
-                l.setPadding(dp(14), dp(12), dp(16), dp(12));
-                l.setBackground(round(PANEL, 0, 0));
-                LinearLayout col = vbox();
-                TextView name = marquee(text(17, TEXT, true), false);
-                TextView meta = marquee(text(12, MUTED, false), false);
-                col.addView(name);
-                col.addView(meta);
-                l.addView(col, new LinearLayout.LayoutParams(0, WRAP, 1));
-                TextView arrow = text(22, ACCENT, true);
-                arrow.setText("›");
-                l.addView(arrow);
-                h = new TextView[]{name, meta};
+                LinearLayout l = cardRow();
+                l.setBackground(listCard());
+                h = rowTexts(l, MUTED);
+                marquee(h[0], false);
+                marquee(h[1], false);
+                rowValue(l, ACCENT).setText("›");
                 l.setTag(h);
                 row = l;
             } else {
                 h = (TextView[]) row.getTag();
             }
-            h[0].setText(g.label);
+            UiWrites.setIfChanged(h[0], g.label);
             if (g.type == Group.ADD_CUSTOM) {
-                h[1].setText(addCustomHint());
+                UiWrites.setIfChanged(h[1], addCustomHint());
             } else {
                 boolean radioList = isRadioList(pop);
                 int n = countOf(g, radioList);
-                h[1].setText(I18n.t(g.type == Group.CATEGORY ? "Category" : "Country") + Channel.KINDS
+                UiWrites.setIfChanged(h[1], I18n.t(g.type == Group.CATEGORY ? "Category" : "Country") + Channel.KINDS
                         + (n > 0 ? I18n.count(n, radioList) + Channel.KINDS : "") + I18n.t("OK to open"));
             }
             return row;

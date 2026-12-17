@@ -155,4 +155,35 @@ final class Util {
     }
 
     static final long UNFINISHED_MS = 10 * 60_000;
+
+    /**
+     * Keeps a folder of downloads within limits: deletes what writes left unfinished, then, once the files that
+     * match are more than {@code maxFiles} or {@code maxBytes}, the ones used least recently (by their time) until
+     * no more than {@code maxFiles} and {@code keepBytes} are left. The one used last always stays.
+     *
+     * @param which the files that count, or null for all
+     * @param keepBytes at most maxBytes; less leaves room, so it isn't trimmed again at the next download
+     */
+    static void trim(File folder, java.io.FileFilter which, int maxFiles, long maxBytes, long keepBytes, long now) {
+        deleteUnfinished(folder, now);
+        File[] files = folder.listFiles(which);
+        if (files == null) return;
+        long[] used = new long[files.length]; // read once: a file may change while sorting
+        Integer[] order = new Integer[files.length];
+        long total = 0;
+        for (int i = 0; i < files.length; i++) {
+            used[i] = files[i].lastModified();
+            order[i] = i;
+            total += files[i].length();
+        }
+        if (files.length <= maxFiles && total <= maxBytes) return;
+        java.util.Arrays.sort(order, (a, b) -> Long.compare(used[b], used[a])); // the last used first
+        long bytes = 0;
+        for (int k = 0; k < order.length; k++) {
+            File f = files[order[k]];
+            bytes += f.length();
+            if (k > 0 && (k >= maxFiles || bytes > keepBytes)) //noinspection ResultOfMethodCallIgnored
+                f.delete();
+        }
+    }
 }
