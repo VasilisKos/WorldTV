@@ -4,7 +4,7 @@
 
 > **Roku TV user?** There is a separate native BrightScript/SceneGraph Roku build at **[hcallen/WorldTV-Roku](https://github.com/hcallen/WorldTV-Roku)**.
 
-WorldTV is a lightweight Android TV app, inspired by Famelack, that plays public live TV channels and internet radio stations from every country. Search and browse by country and category, spin a 3D globe, or add your own stream links and playlists.
+WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack.com), that plays public live TV channels and internet radio stations from every country. Search and browse by country and category, spin a 3D globe, or add your own stream links and playlists.
 
 WorldTV hosts no video or audio; it only plays publicly listed streams.
 
