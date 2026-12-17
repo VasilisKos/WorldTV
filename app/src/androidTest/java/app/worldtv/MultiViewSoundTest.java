@@ -5,38 +5,24 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import android.content.Context;
-import android.net.Uri;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
 import android.util.Log;
 
-import androidx.media3.common.MediaItem;
-import androidx.media3.common.MimeTypes;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
-import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
-import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Multi-view leaves the sound of panes that aren't heard undecoded. Moving to such a pane must still be heard
@@ -54,9 +40,6 @@ public class MultiViewSoundTest {
     private static final String TAG = "MultiViewSoundTest";
     private static final int PANES = 4;
 
-    private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-    /** The test's own package, which holds the streams. */
-    private final Context fixtures = InstrumentationRegistry.getInstrumentation().getContext();
     private final HandlerThread thread = new HandlerThread("players");
     private Handler handler;
     private final List<ExoPlayer> players = new ArrayList<>();
@@ -65,26 +48,12 @@ public class MultiViewSoundTest {
 
     @Test
     public void soundMixedIntoTheVideoSegments() throws Exception {
-        moveSoundAround(copy("hls/muxed"));
+        moveSoundAround(PanePlayers.copy("hls/muxed", "index.m3u8"));
     }
 
     @Test
     public void soundInItsOwnPlaylist() throws Exception {
-        moveSoundAround(copy("hls/separate"));
-    }
-
-    /** The test's streams, copied where the player reads them (its asset reader only sees the app's own). */
-    private String copy(String dir) throws IOException {
-        File to = new File(context.getCacheDir(), dir);
-        if (!to.isDirectory() && !to.mkdirs()) throw new IOException("can't make " + to);
-        for (String name : fixtures.getAssets().list(dir)) {
-            try (InputStream in = fixtures.getAssets().open(dir + "/" + name);
-                 OutputStream out = new FileOutputStream(new File(to, name))) {
-                byte[] buf = new byte[16384];
-                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-            }
-        }
-        return Uri.fromFile(new File(to, "index.m3u8")).toString();
+        moveSoundAround(PanePlayers.copy("hls/separate", "index.m3u8"));
     }
 
     private void moveSoundAround(String uri) throws Exception {
@@ -129,22 +98,11 @@ public class MultiViewSoundTest {
 
     /** A pane's player, made as WorldTV makes one for multi-view. */
     private ExoPlayer pane(int index, String uri) {
-        ExoPlayer p = MainActivity.panePlayer(context, new WholePictures(context), new PaneSelection.Limit(), new PaneLoadControl(), true)
-                .setLooper(thread.getLooper())
-                .build();
-        p.setVolume(0f); // silent on a TV someone may be near
-        p.addAnalyticsListener(new AnalyticsListener() {
+        return PanePlayers.start(handler, new PaneSelection.Limit(), uri, new AnalyticsListener() {
             @Override public void onAudioPositionAdvancing(EventTime time, long playoutStartSystemTimeMs) {
                 soundAt[index] = SystemClock.elapsedRealtime();
             }
         });
-        PlaylistRepair repair = new PlaylistRepair();
-        MediaItem item = new MediaItem.Builder().setUri(uri).setMimeType(MimeTypes.APPLICATION_M3U8).setTag(repair).build();
-        p.setMediaSource(new HlsMediaSource.Factory(new DefaultDataSource.Factory(context))
-                .setPlaylistParserFactory(repair).createMediaSource(item));
-        p.prepare();
-        p.play();
-        return p;
     }
 
     /** What WorldTV's applyVolume does to the panes' sound: the others first, then the one heard. */
@@ -162,17 +120,11 @@ public class MultiViewSoundTest {
     }
 
     private <T> T on(Callable<T> work) throws Exception {
-        FutureTask<T> task = new FutureTask<>(work);
-        handler.post(task);
-        return task.get(5, TimeUnit.SECONDS);
+        return PanePlayers.on(handler, work);
     }
 
     private void waitFor(String what, long ms, Callable<Boolean> done) throws Exception {
-        long end = SystemClock.elapsedRealtime() + ms;
-        while (!on(done)) {
-            if (SystemClock.elapsedRealtime() > end) throw new AssertionError("timed out waiting for " + what + on(this::states));
-            SystemClock.sleep(20);
-        }
+        PanePlayers.waitFor(handler, what, ms, done, this::states);
     }
 
     private String states() {

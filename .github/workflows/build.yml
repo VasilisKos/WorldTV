@@ -83,14 +83,3 @@ jobs:
           fi
           gh release create "v$VERSION" WorldTV.apk --title "WorldTV $VERSION" \
             --notes-file notes.md --target "$GITHUB_SHA" --latest
-
-      # Only the newest three releases are kept; older ones (and their tags) are removed.
-      - name: Remove old releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release list --limit 100 --json tagName,createdAt \
-            --jq 'sort_by(.createdAt) | reverse | .[3:] | .[].tagName' |
-          while read -r tag; do
-            [ -n "$tag" ] && gh release delete "$tag" --cleanup-tag --yes
-          done

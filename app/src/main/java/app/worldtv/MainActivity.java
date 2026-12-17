@@ -4,6 +4,7 @@ import static app.worldtv.Palette.*;
 import static app.worldtv.Channel.norm;
 import static app.worldtv.RadioGenres.RADIO_GENRES;
 
+import android.media.MediaCodec;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.PendingIntent;
@@ -71,6 +72,7 @@ import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DecoderCounters;
+import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -6465,10 +6467,7 @@ public class MainActivity extends Activity {
         String path = Uri.parse(s.url).getPath();
         String p = path != null ? path.toLowerCase(Locale.ROOT) : "";
         if (p.endsWith(".m3u8") || p.contains(".m3u8/")) {
-            // Live playlists are repaired as they load; the item carries the repair, which knows the feed's age.
-            PlaylistRepair repair = new PlaylistRepair();
-            item.setMimeType(MimeTypes.APPLICATION_M3U8).setTag(repair);
-            return new HlsMediaSource.Factory(http).setPlaylistParserFactory(repair).createMediaSource(item.build());
+            return repairedHls(http, item);
         }
         if (p.endsWith(".mpd") || p.contains(".mpd/")) item.setMimeType(MimeTypes.APPLICATION_MPD);
         return new DefaultMediaSourceFactory(http).createMediaSource(item.build());
@@ -8187,11 +8186,7 @@ public class MainActivity extends Activity {
             if (player.isPlaying()) {
                 DecoderCounters video = player.getVideoDecoderCounters();
                 int pictures = -1;
-                if (video != null && player.getVideoFormat() != null) {
-                    video.ensureUpdated();
-                    // Not only the ones shown: a picture that is too late or has nowhere to go still came out.
-                    pictures = video.renderedOutputBufferCount + video.skippedOutputBufferCount + video.droppedBufferCount;
-                }
+                if (video != null && player.getVideoFormat() != null) pictures = pictures(video);
                 StallWatch.Step step = stall.playing(SystemClock.elapsedRealtime(), pictures, player.getCurrentPosition());
                 if (step == StallWatch.Step.FAIL) {
                     log("Frozen: giving up on this stream");
@@ -8240,15 +8235,21 @@ public class MainActivity extends Activity {
             return true;
         }
 
+        /** The last error was the TV having no video decoder free, not the stream's fault. */
+        private boolean noDecoder;
+
         /** Tries the channel's next stream; gives up with a message when none are left. */
         private void failover() {
             cancelTimers();
+            boolean blame = !noDecoder;
+            noDecoder = false;
             if (channel == null || failed) return;
-            if (liftCap()) {
+            // Full quality would only ask for a bigger decoder.
+            if (blame && liftCap()) {
                 load();
                 return;
             }
-            noteStreamFailed(channel, sourceIndex);
+            if (blame) noteStreamFailed(channel, sourceIndex);
             // This one played for a while before it broke: the others, also those that failed back then, get their turn.
             if (playingSince > 0 && SystemClock.elapsedRealtime() - playingSince >= 60_000) streamsFailed.clear();
             streamsFailed.set(sourceIndex);
@@ -8269,7 +8270,7 @@ public class MainActivity extends Activity {
             }
             failed = true;
             log("None of its streams worked");
-            if (online()) stats.failed(channel);
+            if (online() && blame) stats.failed(channel);
             showFailedMarks();
             if (this == active()) updateRadioStage();
             if (player != null) player.stop();
@@ -8390,7 +8391,10 @@ public class MainActivity extends Activity {
                 if (t.getCause() == t) break;
             }
             log(b.toString());
-            if (!recover(error)) failover();
+            if (recover(error)) return;
+            androidx.media3.common.Format given = error instanceof ExoPlaybackException ? ((ExoPlaybackException) error).rendererFormat : null;
+            noDecoder = noVideoDecoderFree(error.errorCode, given == null ? null : given.sampleMimeType, error.getCause());
+            failover();
         }
 
         @Override public void onVideoSizeChanged(VideoSize size) {
@@ -9444,6 +9448,37 @@ public class MainActivity extends Activity {
      * never be reached. The measured bandwidth still has to allow the level.
      */
     static final int MULTI_VIEW_BETTER_AFTER_MS = 1000;
+
+    /** An HLS stream whose playlists are repaired as they load; the item carries the repair, which knows the feed's age. */
+    static MediaSource repairedHls(androidx.media3.datasource.DataSource.Factory data, MediaItem.Builder item) {
+        PlaylistRepair repair = new PlaylistRepair();
+        item.setMimeType(MimeTypes.APPLICATION_M3U8).setTag(repair);
+        return new HlsMediaSource.Factory(data).setPlaylistParserFactory(repair).createMediaSource(item.build());
+    }
+
+    /**
+     * The TV had no video decoder free for this stream: every one it has, shared by all panes and apps, is in
+     * use (the Google TV Streamer has four, and an app paused in the background can keep one). Not the
+     * stream's fault, so it isn't pushed down, kept out of Random or counted as a failure in Stats. A stream
+     * no decoder on the TV can play at all fails otherwise and still counts.
+     *
+     * @param rendererMime the type the failing renderer was given, or null when it wasn't a renderer's error
+     */
+    static boolean noVideoDecoderFree(int errorCode, String rendererMime, Throwable cause) {
+        if (errorCode != PlaybackException.ERROR_CODE_DECODER_INIT_FAILED || !MimeTypes.isVideo(rendererMime)) return false;
+        for (Throwable t = cause; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof MediaCodec.CodecException
+                    && ((MediaCodec.CodecException) t).getErrorCode() == MediaCodec.CodecException.ERROR_INSUFFICIENT_RESOURCE) return true;
+            if (t.getMessage() != null && t.getMessage().contains("NO_MEMORY")) return true; // MediaTek's refusal
+        }
+        return false;
+    }
+
+    /** Pictures out of a decoder: not only those shown, as one too late or with nowhere to go still came out. */
+    static int pictures(DecoderCounters video) {
+        video.ensureUpdated();
+        return video.renderedOutputBufferCount + video.skippedOutputBufferCount + video.droppedBufferCount;
+    }
 
     /**
      * Multi-view panes that aren't heard leave their sound undecoded. Muted, each still kept a software

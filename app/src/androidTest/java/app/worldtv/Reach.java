@@ -60,8 +60,8 @@ final class Reach {
     }
 
     /** Calls a method by its name and number of arguments. */
-    static Object call(MainActivity a, String method, Object... args) {
-        for (Method m : MainActivity.class.getDeclaredMethods()) {
+    static Object call(Object a, String method, Object... args) {
+        for (Method m : a.getClass().getDeclaredMethods()) {
             if (!m.getName().equals(method) || m.getParameterTypes().length != args.length) continue;
             try {
                 m.setAccessible(true);

@@ -3,38 +3,24 @@ package app.worldtv;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
-import android.content.Context;
-import android.net.Uri;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.media3.common.C;
-import androidx.media3.common.MediaItem;
-import androidx.media3.common.MimeTypes;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
-import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.MediaLoadData;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
-import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.concurrent.Callable;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Focus view: putting a side pane in the main view swaps two panes' quality limits. Each pane's level must
@@ -50,8 +36,6 @@ public class MultiViewQualityTest {
     private static final String TAG = "MultiViewQualityTest";
     private static final int LOW = 200_000, TOP = 800_000;
 
-    private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-    private final Context fixtures = InstrumentationRegistry.getInstrumentation().getContext();
     private final HandlerThread thread = new HandlerThread("players");
     private Handler handler;
     private final Pane main = new Pane(), side = new Pane();
@@ -67,11 +51,7 @@ public class MultiViewQualityTest {
         long lastPosition;
 
         void start(String uri) {
-            player = MainActivity.panePlayer(context, new WholePictures(context), limit, new PaneLoadControl(), true)
-                    .setLooper(thread.getLooper())
-                    .build();
-            player.setVolume(0f);
-            player.addAnalyticsListener(new AnalyticsListener() {
+            player = PanePlayers.start(handler, limit, uri, new AnalyticsListener() {
                 @Override public void onDownstreamFormatChanged(EventTime time, MediaLoadData data) {
                     if (data.trackFormat != null && data.trackType != C.TRACK_TYPE_AUDIO) {
                         loading = data.trackFormat.bitrate;
@@ -84,12 +64,6 @@ public class MultiViewQualityTest {
                     else if (state == Player.STATE_BUFFERING && played) stalls++;
                 }
             });
-            PlaylistRepair repair = new PlaylistRepair();
-            MediaItem item = new MediaItem.Builder().setUri(uri).setMimeType(MimeTypes.APPLICATION_M3U8).setTag(repair).build();
-            player.setMediaSource(new HlsMediaSource.Factory(new DefaultDataSource.Factory(context))
-                    .setPlaylistParserFactory(repair).createMediaSource(item));
-            player.prepare();
-            player.play();
         }
 
         /** Playback only goes forward. */
@@ -103,7 +77,7 @@ public class MultiViewQualityTest {
 
     @Test
     public void levelsListedWithSizes() throws Exception {
-        String uri = copy("hls/ladder", "sized.m3u8");
+        String uri = PanePlayers.copy("hls/ladder", "sized.m3u8");
         swap(uri, () -> {
             main.limit.height = 0;     // the main view: any level
             side.limit.height = 100;   // a side pane: the 96p level
@@ -115,7 +89,7 @@ public class MultiViewQualityTest {
 
     @Test
     public void levelsListedByRateOnly() throws Exception {
-        String uri = copy("hls/ladder", "rates.m3u8");
+        String uri = PanePlayers.copy("hls/ladder", "rates.m3u8");
         swap(uri, () -> {
             main.limit.rate = Integer.MAX_VALUE;
             side.limit.rate = LOW;
@@ -152,35 +126,13 @@ public class MultiViewQualityTest {
         assertEquals(Player.STATE_READY, (int) on(() -> side.player.getPlaybackState()));
     }
 
-    /** The test's streams, copied where the player reads them (its asset reader only sees the app's own). */
-    private String copy(String dir, String playlist) throws IOException {
-        File to = new File(context.getCacheDir(), dir);
-        if (!to.isDirectory() && !to.mkdirs()) throw new IOException("can't make " + to);
-        for (String name : fixtures.getAssets().list(dir)) {
-            try (InputStream in = fixtures.getAssets().open(dir + "/" + name);
-                 OutputStream out = new FileOutputStream(new File(to, name))) {
-                byte[] buf = new byte[16384];
-                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-            }
-        }
-        return Uri.fromFile(new File(to, playlist)).toString();
-    }
-
     private <T> T on(Callable<T> work) throws Exception {
-        FutureTask<T> task = new FutureTask<>(work);
-        handler.post(task);
-        return task.get(5, TimeUnit.SECONDS);
+        return PanePlayers.on(handler, work);
     }
 
     private void waitFor(String what, long ms, Callable<Boolean> done) throws Exception {
-        long end = SystemClock.elapsedRealtime() + ms;
-        while (!on(done)) {
-            if (SystemClock.elapsedRealtime() > end) {
-                throw new AssertionError("timed out waiting for " + what + ": main " + main.loading + " bps, "
-                        + main.stalls + " stalls; side " + side.loading + " bps, " + side.stalls + " stalls");
-            }
-            SystemClock.sleep(50);
-        }
+        PanePlayers.waitFor(handler, what, ms, done, () -> ": main " + main.loading + " bps, "
+                + main.stalls + " stalls; side " + side.loading + " bps, " + side.stalls + " stalls");
     }
 
     @After

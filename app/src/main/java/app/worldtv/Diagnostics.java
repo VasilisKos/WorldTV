@@ -378,6 +378,12 @@ final class Diagnostics {
 
     private static String decoders; // asking takes a while, and the answer never changes
 
+    /** Android's own decoders, which run on the processor instead of the TV's chip. */
+    static boolean softwareDecoder(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        return n.startsWith("omx.google.") || n.startsWith("c2.android.");
+    }
+
     /** The video formats this TV decodes, up to which size and whether the chip does it. */
     private static synchronized String decoders() {
         if (decoders != null) return decoders;
@@ -386,8 +392,7 @@ final class Diagnostics {
         try {
             for (MediaCodecInfo i : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
                 if (i.isEncoder()) continue;
-                String name = i.getName().toLowerCase(Locale.ROOT);
-                boolean software = name.startsWith("omx.google.") || name.startsWith("c2.android.");
+                boolean software = softwareDecoder(i.getName());
                 for (String type : i.getSupportedTypes()) {
                     for (String[] f : formats) {
                         if (!f[0].equalsIgnoreCase(type) || (software && found.containsKey(f[1]))) continue;

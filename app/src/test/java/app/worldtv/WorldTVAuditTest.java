@@ -2656,6 +2656,23 @@ public class WorldTVAuditTest {
     }
 
     @Test
+    public void aPaneThatFindsNoVideoDecoderFreeDoesNotCountAgainstItsStream() {
+        // As the Google TV Streamer refused a fifth decoder (its log), under media3's wrapper. 4001 is media3's
+        // code for a decoder that couldn't start, 2004 a server's error answer.
+        Throwable busy = new RuntimeException("Decoder init failed: c2.mtk.avc.decoder",
+                new IllegalStateException("Failed to initialize c2.mtk.avc.decoder, error 0xfffffff4 (NO_MEMORY)"));
+        assertTrue(MainActivity.noVideoDecoderFree(4001, "video/avc", busy));
+        assertTrue(MainActivity.noVideoDecoderFree(4001, "video/hevc", busy));
+        // Everything else still counts against the stream:
+        assertFalse(MainActivity.noVideoDecoderFree(4001, "audio/mp4a-latm", busy)); // a sound decoder
+        assertFalse(MainActivity.noVideoDecoderFree(4001, null, busy));              // not a renderer's
+        assertFalse(MainActivity.noVideoDecoderFree(2004, "video/avc", busy));       // the server's answer
+        assertFalse(MainActivity.noVideoDecoderFree(4001, "video/avc",               // no decoder can play it
+                new RuntimeException("Decoder init failed: OMX.google.h264.decoder, profile not supported")));
+        assertFalse(MainActivity.noVideoDecoderFree(4001, "video/avc", null));
+    }
+
+    @Test
     public void multiViewDecodesSoundOnlyForTheHeardPane() {
         assertTrue(MainActivity.decodesAudio(true, true));
         assertFalse(MainActivity.decodesAudio(false, true)); // muted panes leave their sound undecoded

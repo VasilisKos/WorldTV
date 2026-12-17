@@ -36,6 +36,10 @@ final class WholePictures extends DefaultRenderersFactory {
 
     WholePictures(Context context) {
         super(context);
+        // A TV has only a few hardware video decoders for every app together (Google TV Streamer: 4, and
+        // another app paused in the background can keep one). A pane that finds none free plays on the
+        // software decoder instead of failing.
+        setEnableDecoderFallback(true);
     }
 
     @Override
