@@ -61,47 +61,39 @@ WorldTV hosts no video or audio; it only plays publicly listed streams.
 
 ### Watching and listening
 - **Live TV:** thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv).
-- **Radio:** tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info), with song info when the station sends it.
-- **Live preview:** channels and stations play beside the list before going full screen.
-- **Channel surfing** in full screen, skipping broken channels.
-- **Multi-view:** up to 4 channels at once, as a grid or with one large. Sound follows the one you select.
-- **Several streams per channel:** choose which one to play, and switch at any time.
-- **Automatic recovery:** stalled or frozen streams are reloaded, and failed ones are replaced by the channel's next stream.
-- **Hide streams that failed:** leave out what didn't work the last time.
-- **Closed Captions** lets you change text size and placement while watching or in Settings.
-- **Quality and audio track** can be changed while watching.
-- **Automatic quality** adapts to the connection and steps down after buffering. Choose a resolution or bitrate under Quality to set it manually.
-- **Even volume** (optional): loud and quiet channels and stations play at about the same volume.
-- **Sleep timer:** stops playback after 15 to 90 minutes.
-- **Stream health:** optional resolution, bitrate, buffer and other readings in a corner of the screen you choose, for the highlighted stream in multi-view.
-- **Opens where you left off,** or always in TV or Radio.
+- **Radio:** tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info), with song info.
+- **Live preview** beside the list.
+- **Channel surfing** that skips broken channels.
+- **Multi-view:** up to 4 channels at once.
+- **Several streams per channel:** pick one, switch any time.
+- **Automatic recovery:** stuck streams reload or move to the channel's next stream, and broken ones can be hidden.
+- **Captions, quality and audio track** you can change while watching.
+- **Even volume** across channels and stations.
+- **Sleep timer.**
+- **Stream health:** resolution, bitrate and buffer on screen.
+- **Opens where you left off.**
 
 ### Finding things
-- **🔍 Search & browse:** by name, country, category and broadcast language, in any combination.
-- **Filter counts:** each country, category and radio genre shows how many channels or stations it would list.
-- **📅 Guide (TV)** shows what’s on now and next, with program descriptions. Full-screen channel info shows the current program too.
-- **Guide filters** show only channels with current or upcoming listings. Counts update as schedules load.
-- **🌍 Globe:** hop from country to country on a 3D globe, with the same filters.
-- **🔥 Popular worldwide (Radio):** the most listened-to stations.
-- **📁 Groups:** sort channels and stations into your own lists, stream by stream.
-- **🕘 Recent:** the last channels and stations you played.
-- **🎲 Random:** plays something from the list you're looking at.
-- **➕ My channels / My stations:** add stream links or import `.m3u` and `.pls` playlists.
-- **Sorting:** A–Z, or what you play most first.
+- **🔍 Search & browse** by name, country, category and language, with counts for each.
+- **📅 Guide:** what's on now and next.
+- **🌍 Globe:** explore channels country by country.
+- **🔥 Popular worldwide:** the most listened-to radio stations.
+- **📁 Groups:** your own lists of channels and stations.
+- **🕘 Recent** and **🎲 Random.**
+- **➕ My channels / My stations:** add stream links and `.m3u` or `.pls` playlists.
+- **Sorting:** A–Z or most played.
 
 ### Made for a remote
-- **Key hints** on screen show what each button does where you are.
-- **Update progress:** a small pop-up shows while the channel list, stations, guide or app is updating, never over full-screen video or the Guide.
-- **Nothing changes by accident:** moving only highlights; OK chooses.
+- **Key hints** on screen.
+- **Jump by letter** through long lists.
 - **More room for the list:** the menu folds away while you browse.
-- **Jump by letter** through long lists, A to Z, filter choices included.
 
 ### Stats, languages and more
-- **📊 Stats:** lifetime TV and radio totals, a 14-day chart, streaks, most-played channels, countries explored and a recap of your year, all kept on the TV.
-- **13 menu languages:** English, Español, Français, Deutsch, Português, Italiano, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
-- **Companion website:** stats, groups, settings, your own channels and backups, from a phone or computer on your home network. The address is in **Settings → About & updates**.
-- **Sync with another TV:** copy your whole setup to or from another TV on your home network, once the other TV allows it.
-- **Updates:** WorldTV tells you when a new version is out and installs it when you choose. Your settings and lists are kept.
+- **📊 Stats:** totals, a 14-day chart, streaks, top channels, countries explored and a yearly recap, kept on the TV.
+- **13 languages:** English, Español, Français, Deutsch, Português, Italiano, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
+- **Companion website:** stats, groups, settings, your own channels and backups from a phone or computer on your home network (address in **Settings → About & updates**).
+- **Sync with another TV** on your home network.
+- **Updates** from inside the app, keeping your settings and lists.
 
 ## Install
 
