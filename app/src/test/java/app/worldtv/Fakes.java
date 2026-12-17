@@ -20,6 +20,7 @@ final class Fakes {
     /** SharedPreferences kept in memory, for pure JVM unit tests. */
     static final class MemoryPrefs implements SharedPreferences {
         boolean failCommit;
+        int writes;
         private final Map<String, Object> data = new HashMap<>();
 
         @Override public Map<String, ?> getAll() { return new HashMap<>(data); }
@@ -65,6 +66,7 @@ final class Fakes {
                 @Override public Editor clear() { cleared = true; pending.clear(); return this; }
                 @Override public boolean commit() { apply(); return !failCommit; }
                 @Override public void apply() {
+                    writes++;
                     if (cleared) data.clear();
                     for (String r : removed) data.remove(r);
                     data.putAll(pending);

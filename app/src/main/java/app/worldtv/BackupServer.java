@@ -438,9 +438,7 @@ final class BackupServer {
                 if (post && (body = readJson(in, out, contentType, contentLength)) == null) return;
                 handleSite(web, out, route, body);
             } else if (backup) {
-                writeResponse(out, "200 OK", "application/json; charset=utf-8",
-                        "Content-Disposition: attachment; filename=\"worldtv-backup.json\"\r\n",
-                        exportBackup(prefs).getBytes(StandardCharsets.UTF_8));
+                writeBackup(out, exportBackup(prefs).getBytes(StandardCharsets.UTF_8));
             } else if (report) {
                 writeResponse(out, "200 OK", "text/plain; charset=utf-8",
                         "Content-Disposition: attachment; filename=\"worldtv-diagnostics.txt\"\r\n",
@@ -807,6 +805,15 @@ final class BackupServer {
         out.write(header.getBytes(StandardCharsets.UTF_8));
         out.write(body);
         out.flush();
+    }
+
+    static void writeBackup(OutputStream out, byte[] body) throws IOException {
+        if (body.length > MAX_BODY_BYTES) {
+            writeJson(out, "413 Payload Too Large", ok(false));
+            return;
+        }
+        writeResponse(out, "200 OK", "application/json; charset=utf-8",
+                "Content-Disposition: attachment; filename=\"worldtv-backup.json\"\r\n", body);
     }
 
     /** Exports settings, groups, custom channels/stations, recents and stats as JSON. */

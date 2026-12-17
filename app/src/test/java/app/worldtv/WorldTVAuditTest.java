@@ -366,6 +366,7 @@ public class WorldTVAuditTest {
         ChannelGroups copy = new ChannelGroups(other, "Favorites");
         assertEquals(java.util.Arrays.asList("Favorites", "NEWS"), copy.names());
         assertEquals(tv.key(), copy.list("NEWS", false).get(0).key());
+        assertEquals(fm.key(), copy.list("Favorites", true).get(0).key());
         new BackupRestore(other, new Stats(other)).apply(new JSONObject().put("app", "WorldTV")
                 .put("favorites", new JSONArray().put(tv.toJson())).toString());
         assertEquals(java.util.Arrays.asList("Starred"), new ChannelGroups(other, "Starred").names());

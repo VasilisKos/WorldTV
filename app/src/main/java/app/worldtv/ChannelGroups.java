@@ -61,6 +61,35 @@ final class ChannelGroups {
         index();
     }
 
+    // Local reads salvage what they can. A restore must reject damaged data before replacing good groups.
+    static void validateBackup(JSONArray groups) throws JSONException {
+        Set<String> names = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (int i = 0; i < groups.length(); i++) {
+            JSONObject group = groups.getJSONObject(i);
+            Object raw = group.get("name");
+            String name = raw instanceof String ? ((String) raw).trim() : "";
+            if (name.isEmpty() || !names.add(name)) throw new JSONException("Invalid group name");
+            JSONArray channels = group.getJSONArray("channels");
+            Set<String> entries = new HashSet<>();
+            for (int j = 0; j < channels.length(); j++) {
+                JSONObject item = channels.getJSONObject(j);
+                requireText(item, "id");
+                requireText(item, "name");
+                JSONArray sources = item.getJSONArray("sources");
+                // Migrated favorites can have an empty source list. Validate every stream present.
+                for (int k = 0; k < sources.length(); k++) requireText(sources.getJSONObject(k), "url");
+                Channel c = Channel.fromJsonWithStream(item);
+                if (!entries.add(entryKey(c))) throw new JSONException("Duplicate group entry");
+            }
+        }
+    }
+
+    private static void requireText(JSONObject item, String key) throws JSONException {
+        Object value = item.get(key);
+        if (!(value instanceof String) || ((String) value).trim().isEmpty())
+            throw new JSONException("Missing group channel " + key);
+    }
+
     private static void read(Entry e, JSONArray channels) {
         for (int i = 0; channels != null && i < channels.length(); i++) {
             try {

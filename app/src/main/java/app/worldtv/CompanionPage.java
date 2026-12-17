@@ -129,11 +129,13 @@ const REFUSED='The TV refused. Reload this page and try again.',LOST='No answer 
 async function get(path,msg,options){
  try{const r=await fetch('/worldtv'+path,Object.assign({cache:'no-store'},options,{headers:Object.assign({'X-WorldTV-Page':'1'},options&&options.headers)}));
  if(r.status===403)$(msg).textContent=REFUSED;return r}catch(e){$(msg).textContent=LOST;poll();return null}}
-async function ask(path,msg,body){
- const r=await get(path,msg,body&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function ask(path,msg,body,signal){
+ const r=await get(path,msg,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{signal});
  if(!r||r.status===403)return null;
  if(!r.ok){$(msg).textContent=FAILED;return null}
- try{return await r.json()}catch(e){$(msg).textContent=LOST;return null}}
+ try{const data=await r.json();
+  if(signal&&[FAILED,LOST,REFUSED].includes($(msg).textContent))$(msg).textContent='';
+  return data}catch(e){$(msg).textContent=LOST;return null}}
 
 // Sections: this page's own, then the app's Settings in the app's order.
 let settings=[],tab='';
@@ -222,8 +224,8 @@ async function snapshot(type){
 $('refreshStats').onclick=()=>snapshot('stats');
 $('refreshLibrary').onclick=()=>snapshot('library');
 
-async function loadSettings(){
- const d=await ask('/settings.json','setMsg');if(!d)return;
+async function loadSettings(signal){
+ const d=await ask('/settings.json','setMsg',null,signal);if(!d)return;
  revision.settings=String(d.rev);showTv(d.tv);
  if(!differs('settings',d.sections))return;settings=d.sections;
  // The TV's language, for its letters, capitals and reading aloud; the rest of the page is English.
@@ -310,8 +312,8 @@ $('cancelSync').onclick=async()=>{
  $('cancelSync').disabled=true;
  await ask('/sync/cancel','syncMsg',{})};
 
-async function loadMine(){
- const d=await ask('/channels.json','addMsg');if(!d)return;revision.channels=String(d.rev);
+async function loadMine(signal){
+ const d=await ask('/channels.json','addMsg',null,signal);if(!d)return;revision.channels=String(d.rev);
  if(!differs('channels',[d.tv,d.radio]))return;const box=$('mine');box.textContent='';
  for(const [list,title] of [[d.tv,'My channels'],[d.radio,'My stations']]){if(!list.length)continue;
   box.appendChild(el('div',title+' · '+list.length,'grp'));
@@ -332,7 +334,7 @@ $('addFile').onclick=async()=>{const f=$('list').files[0];if(!f){$('addMsg').tex
  $('name').value='';if(await add({playlist:await f.text()},$('addFile')))$('list').value=''};
 
 async function download(path,name,msg){$(msg).textContent='Downloading…';const r=await get(path,msg);if(!r||r.status===403)return;
- if(!r.ok){$(msg).textContent=FAILED;return}
+ if(!r.ok){$(msg).textContent=r.status===413?'Backup exceeds the restore limit. Reduce the saved data and try again.':FAILED;return}
  try{const a=el('a');a.href=URL.createObjectURL(await r.blob());a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);$(msg).textContent='Downloaded.'}catch(e){$(msg).textContent=LOST}}
 const day=()=>{const d=new Date(),two=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())}; // the date here, not in UTC
 $('save').onclick=()=>download('/backup.json','worldtv-backup-'+day()+'.json','backupMsg');
@@ -364,8 +366,9 @@ let offline=false,next=0,polling=false;
 async function poll(){if(polling)return;polling=true;const stop=new AbortController(),t=setTimeout(()=>stop.abort(),4000);
  try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(!r.ok)throw 0;const [s,c]=(await r.text()).split(' ');if(offline){location.reload();return}
   // Something changed on the TV: only that part is fetched. An open list here isn't redrawn under the finger.
-  if(s!==revision.settings&&document.activeElement.tagName!=='SELECT'){revision.settings=s;loadSettings()}
-  if(c!==revision.channels){revision.channels=c;loadMine()}}
+  // Only successful loads advance revisions. Keep this poll active until both reads finish or time out.
+  await Promise.all([s!==revision.settings&&document.activeElement.tagName!=='SELECT'&&loadSettings(stop.signal),
+                     c!==revision.channels&&loadMine(stop.signal)])}
  catch(e){offline=true;document.body.classList.add('off')}finally{clearTimeout(t);polling=false;next=Date.now()+5000}}
 setInterval(()=>{if(document.hidden)return;const left=Math.max(0,Math.ceil((next-Date.now())/1000));
  if(offline){const t=polling||!left?'Trying to connect…':'Trying again in '+left+' s';if($('offt').textContent!==t)$('offt').textContent=t}

@@ -40,7 +40,8 @@ final class BackupRestore {
         for (String key : new String[]{"groups", "favorites", "custom", "recents"}) {
             if (!root.has(key)) continue;
             org.json.JSONArray list = root.getJSONArray(key);
-            for (int i = 0; i < list.length(); i++) list.getJSONObject(i);
+            if ("groups".equals(key)) ChannelGroups.validateBackup(list);
+            else for (int i = 0; i < list.length(); i++) list.getJSONObject(i);
             changes.put(key, list.toString());
         }
         // Backups from older versions have favorites: they become a group when WorldTV reloads.

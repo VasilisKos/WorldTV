@@ -338,6 +338,7 @@ public class MainActivity extends Activity {
             for (Pane p : panes) p.resume();
         }
         stopped = false;
+        updateRadioStageClock(); // a paused station gets no player-ready callback
         startBackupServer();
         syncHealth();
         ui.removeCallbacks(statsTick);
@@ -6371,25 +6372,25 @@ public class MainActivity extends Activity {
 
     /** What was on screen when WorldTV was left, while it starts again; null otherwise. */
     private JSONObject leftOff;
+    private LeftOff lastSaved;
 
     /** Notes the open list, full screen and the panes, for Start in → Where you left off. The channel and mode are kept anyway. */
     private void saveLeftOff() {
         if (currentGroup == null || !resumedLast) return; // still starting: there is nothing new to note
-        try {
-            JSONObject o = new JSONObject().put("list", currentGroup.id).put("radio", radioMode).put("full", fullscreen)
-                    .put("guide", guideShowing() || guideReturn)
-                    .put("playing", current() != null);
-            if (currentGroup.type == Group.SEARCH) o.put("search", searchBox.getText().toString().trim());
+        String search = currentGroup.type == Group.SEARCH ? searchBox.getText().toString().trim() : null;
+        String selected = null;
+        if (channelList.hasFocus()) {
             int row = channelList.getSelectedItemPosition() - shownCountries.size();
-            if (channelList.hasFocus()) o.put("row", row >= 0 && row < shown.size() ? ChannelGroups.entryKey(shown.get(row)) : "");
-            if (multiView()) {
-                org.json.JSONArray others = new org.json.JSONArray();
-                for (int i = 1; i < splitCount; i++) {
-                    others.put(panes[i].channel.toJsonWithStream());
-                }
-                o.put("panes", others).put("active", splitActive).put("large", multiLayout.largeSlot());
-            }
-            statePrefs.edit().putString("leftOff", o.toString()).apply();
+            selected = row >= 0 && row < shown.size() ? ChannelGroups.entryKey(shown.get(row)) : "";
+        }
+        List<Channel> others = multiView() ? new ArrayList<>(splitCount - 1) : Collections.emptyList();
+        for (int i = 1; i < splitCount; i++) others.add(panes[i].channel);
+        LeftOff snapshot = new LeftOff(currentGroup.id, radioMode, fullscreen, guideShowing() || guideReturn,
+                current() != null, search, selected, others, multiView() ? splitActive : 0,
+                multiView() ? multiLayout.largeSlot() : -1);
+        try {
+            snapshot.save(statePrefs, lastSaved);
+            lastSaved = snapshot;
         } catch (JSONException ignored) {
         }
     }
@@ -7695,7 +7696,9 @@ public class MainActivity extends Activity {
     private boolean radioStageTickPending;
 
     private void stopRadioStageTick() {
+        if (!radioStageTickPending) return;
         ui.removeCallbacks(radioStageTick);
+        if (radioStageCard != null) radioStageCard.animate().cancel();
         radioStageTickPending = false;
     }
 
@@ -7703,22 +7706,24 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             radioStageTickPending = false;
-            if (radioStage == null || radioStage.getVisibility() != View.VISIBLE) return;
+            if (stopped || radioStage == null || radioStage.getVisibility() != View.VISIBLE) return;
             updateRadioStageClock();
             // Gentle pixel shift every minute to prevent OLED burn-in during long listening sessions.
             int[][] offsets = {{0, 0}, {16, -8}, {22, 10}, {-14, 12}, {-22, -6}, {8, -12}};
             int[] o = offsets[(++radioDriftStep) % offsets.length];
             radioStageCard.animate().translationX(dp(o[0])).translationY(dp(o[1])).setDuration(1200).start();
-            ui.postDelayed(this, untilNextMinute(System.currentTimeMillis())); // the clock turns with the minute
-            radioStageTickPending = true;
         }
     };
 
     private void updateRadioStageClock() {
-        if (radioStageClock == null || radioStage.getVisibility() != View.VISIBLE) return; // updateRadioStage() catches up
+        if (stopped || radioStageClock == null || radioStage.getVisibility() != View.VISIBLE) return; // updateRadioStage() catches up
         String clock = clock(System.currentTimeMillis()); // as the Guide shows it: 12 or 24 hours, as the TV is set
         String sleep = sleepBadge();
         UiWrites.setIfChanged(radioStageClock, sleep != null ? clock + "   ·   " + sleep : clock);
+        if (!radioStageTickPending) { // already on its way: a new track doesn't put off the minute's shift
+            ui.postDelayed(radioStageTick, untilNextMinute(System.currentTimeMillis())); // the clock turns with the minute
+            radioStageTickPending = true;
+        }
     }
 
     private void updateRadioStage() {
@@ -7751,10 +7756,6 @@ public class MainActivity extends Activity {
         images.load(current.logo, radioStageLogo, 400, kindIcon(current.radio));
         showSong(radioStageTrack, p);
         updateRadioStageClock();
-        if (!radioStageTickPending) { // already on its way: a new track doesn't put off the minute's shift
-            ui.postDelayed(radioStageTick, untilNextMinute(System.currentTimeMillis())); // the clock turns with the minute
-            radioStageTickPending = true;
-        }
     }
 
     private static final int[] SLEEP_PRESETS = {0, 15, 30, 45, 60, 90};

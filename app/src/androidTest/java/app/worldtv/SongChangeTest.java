@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import android.view.View;
 import android.widget.TextView;
 
+import androidx.lifecycle.Lifecycle;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.util.UnstableApi;
 import androidx.test.core.app.ActivityScenario;
@@ -16,6 +17,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Arrays;
 import java.util.List;
 
@@ -30,6 +32,52 @@ public class SongChangeTest {
     private static final String[] SONGS = {null, "Queen - Bohemian Rhapsody", null, "U2 - One", "宇多田ヒカル - First Love",
             "방탄소년단 - 봄날", "فيروز - نسم علينا الهوى",
             "Godspeed You! Black Emperor - Storm: Lift Yr. Skinny Fists, Like Antennas to Heaven… / Gathering Storm (live)"};
+
+    // The clock check can pause a real station immediately, even while the directory is loading.
+    private static void playStation(ActivityScenario<MainActivity> scenario) {
+        Channel station = new Channel(true, "groovesalad", "SomaFM Groove Salad");
+        station.sources.add(new Channel.Source("https://ice2.somafm.com/groovesalad-128-mp3", null, null, null, null, false));
+        scenario.onActivity(a -> {
+            Reach.call(a, "switchMode", true);
+            Reach.call(a, "play", Collections.singletonList(station), 0, true);
+        });
+    }
+
+    @org.junit.Before public void startOnMenu() {
+        Reach.startOnTheMenu();
+    }
+
+    @Test
+    public void pausedStationClockRunsOnlyWhileOnScreen() {
+        Runnable restore = Reach.keep(Reach.prefs("worldtv"), "recents");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            playStation(scenario);
+            scenario.onActivity(a -> {
+                Reach.call(a, "togglePause", android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
+                assertTrue("expected a paused station", (boolean) Reach.field(a, "paused"));
+                assertTrue("clock never started", (boolean) Reach.field(a, "radioStageTickPending"));
+            });
+            scenario.moveToState(Lifecycle.State.CREATED);
+            scenario.onActivity(a -> {
+                TextView clock = (TextView) Reach.field(a, "radioStageClock");
+                clock.setText("stale");
+                Reach.set(a, "sleepEndAt", 1L);
+                ((Runnable) Reach.field(a, "sleepTick")).run();
+                assertEquals("background timer changed the clock", "stale", clock.getText().toString());
+                assertEquals("background timer restarted the clock", false, Reach.field(a, "radioStageTickPending"));
+            });
+            scenario.moveToState(Lifecycle.State.RESUMED);
+            scenario.onActivity(a -> {
+                TextView clock = (TextView) Reach.field(a, "radioStageClock");
+                assertTrue("clock didn't catch up", !"stale".contentEquals(clock.getText()));
+                assertTrue("clock didn't restart", (boolean) Reach.field(a, "radioStageTickPending"));
+            });
+            Reach.exitFullScreen(scenario);
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+        } finally {
+            restore.run();
+        }
+    }
 
     @Test
     public void nothingMovesWhenTheSongChanges() {
