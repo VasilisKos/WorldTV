@@ -71,12 +71,6 @@ final class Guide {
             this.stop = stop;
             this.title = title;
         }
-
-        /** How far it has got, 0 to 1. */
-        float progress(long now) {
-            if (stop <= start) return 0;
-            return Math.max(0, Math.min(1, (now - start) / (float) (stop - start)));
-        }
     }
 
     /** Where one stream's guide is published: the stream's feed, the guide file and the channel's id in it. */

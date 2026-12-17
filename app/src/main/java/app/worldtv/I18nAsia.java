@@ -85,7 +85,7 @@ final class I18nAsia {
         a("That station isn't working. Trying another…", "该电台无法播放，正在换一个…", "この局は再生できません。別の局を試しています…", "이 방송국은 재생되지 않습니다. 다른 방송국을 시도하는 중…", "यह स्टेशन नहीं चल रहा। दूसरा आज़मा रहे हैं…", "Đài này không phát được. Đang thử đài khác…", "สถานีนี้เล่นไม่ได้ กำลังลองสถานีอื่น…", "Stasiun ini tidak berfungsi. Mencoba yang lain…");
         a("All countries", "所有国家", "すべての国", "모든 국가", "सभी देश", "Tất cả quốc gia", "ทุกประเทศ", "Semua negara");
         a("Any", "任意", "すべて", "전체", "कोई भी", "Bất kỳ", "ทั้งหมด", "Semua");
-        a("◀ ▶  jump by letter", "◀ ▶  按字母跳转", "◀ ▶  頭文字で移動", "◀ ▶  첫 글자로 이동", "◀ ▶  अक्षर से जाएँ", "◀ ▶  nhảy theo chữ cái", "◀ ▶  ข้ามตามตัวอักษร", "◀ ▶  lompat per huruf");
+        a("◀ ▶ / hold ▲ ▼  jump by letter", "◀ ▶ / 按住 ▲ ▼  按字母跳转", "◀ ▶ / ▲ ▼ 長押し  頭文字で移動", "◀ ▶ / ▲ ▼ 길게 누르기  첫 글자로 이동", "◀ ▶ / ▲ ▼ दबाए रखें  अक्षर से जाएँ", "◀ ▶ / giữ ▲ ▼  nhảy theo chữ cái", "◀ ▶ / กด ▲ ▼ ค้าง  ข้ามตามตัวอักษร", "◀ ▶ / tahan ▲ ▼  lompat per huruf");
         a("OK  select  ·  BACK  cancel", "OK  选择  ·  返回  取消", "OK  選択  ·  戻る  キャンセル", "OK  선택  ·  뒤로  취소", "OK  चुनें  ·  BACK  रद्द करें", "OK  chọn  ·  QUAY LẠI  hủy", "OK  เลือก  ·  BACK  ยกเลิก", "OK  pilih  ·  KEMBALI  batal");
         a("Broadcast language", "广播语言", "放送言語", "방송 언어", "प्रसारण भाषा", "Ngôn ngữ phát sóng", "ภาษาที่ออกอากาศ", "Bahasa siaran");
         a("Skip broken channels while surfing", "换台时自动跳过无法播放的频道", "切替時に再生できないチャンネルをスキップ", "채널 탐색 시 재생 안 되는 채널 건너뛰기", "बदलते समय न चलने वाले चैनल छोड़ें", "Tự động bỏ qua kênh lỗi khi chuyển kênh", "ข้ามช่องที่เล่นไม่ได้อัตโนมัติขณะเปลี่ยนช่อง", "Lewati saluran rusak saat mengganti saluran");
@@ -424,7 +424,6 @@ final class I18nAsia {
         a("Removed %s", "已移除：%s", "削除しました：%s", "삭제됨: %s", "हटाया गया: %s", "Đã xóa: %s", "ลบแล้ว: %s", "Dihapus: %s");
 
         a("Sort lists", "列表排序", "一覧の並び順", "목록 정렬", "सूचियाँ क्रम से लगाएं", "Sắp xếp danh sách", "เรียงรายการ", "Urutkan daftar");
-        a("Most popular", "最受欢迎", "人気順", "인기순", "सबसे लोकप्रिय", "Phổ biến nhất", "ยอดนิยม", "Terpopuler");
         a("A–Z", "按名称", "名前順", "이름순", "नाम से (A–Z)", "A–Z", "ตามชื่อ", "A–Z");
 
         // ---- On-screen key hints
@@ -434,7 +433,7 @@ final class I18nAsia {
         a("◀  ·  show the menu", "◀  ·  显示菜单", "◀  ·  メニューを表示", "◀  ·  메뉴 표시", "◀  ·  मेन्यू दिखाएं", "◀  ·  hiện menu", "◀  ·  แสดงเมนู", "◀  ·  tampilkan menu");
         a("▲ at the top  ·  choose a group", "在顶部按 ▲  ·  选择分组", "先頭で ▲  ·  グループを選択", "맨 위에서 ▲  ·  그룹 선택", "सबसे ऊपर ▲  ·  समूह चुनें", "▲ ở đầu danh sách  ·  chọn nhóm", "▲ ที่บนสุด  ·  เลือกกลุ่ม", "▲ di paling atas  ·  pilih grup");
         a("▲ at the top  ·  go to the filters", "在顶部按 ▲  ·  前往筛选", "先頭で ▲  ·  絞り込みへ", "맨 위에서 ▲  ·  필터로 이동", "सबसे ऊपर ▲  ·  फ़िल्टर पर जाएं", "▲ ở đầu danh sách  ·  đến bộ lọc", "กด ▲ ที่ด้านบนสุด  ·  ไปที่ตัวกรอง", "▲ di paling atas  ·  ke filter");
-        a("Hold ▲  ·  jump to the top of the list", "按住 ▲  ·  跳到列表顶部", "▲ 長押し  ·  一覧の先頭へ移動", "▲ 길게 누르기  ·  목록 맨 위로 이동", "▲ दबाए रखें  ·  सूची में सबसे ऊपर जाएं", "Giữ ▲  ·  nhảy lên đầu danh sách", "กด ▲ ค้าง  ·  ไปบนสุดของรายการ", "Tahan ▲  ·  lompat ke atas daftar");
+        a("Hold ▲ ▼  ·  jump by letter", "按住 ▲ ▼  ·  按字母跳转", "▲ ▼ 長押し  ·  頭文字で移動", "▲ ▼ 길게 누르기  ·  첫 글자로 이동", "▲ ▼ दबाए रखें  ·  अक्षर से जाएँ", "Giữ ▲ ▼  ·  nhảy theo chữ cái", "กด ▲ ▼ ค้าง  ·  ข้ามตามตัวอักษร", "Tahan ▲ ▼  ·  lompat per huruf");
         a("Hold OK  ·  remove from this list", "按住 OK  ·  从此列表移除", "OK 長押し  ·  この一覧から削除", "OK 길게 누르기  ·  이 목록에서 삭제", "OK दबाए रखें  ·  इस सूची से हटाएं", "Giữ OK  ·  xóa khỏi danh sách này", "กด OK ค้าง  ·  ลบออกจากรายการนี้", "Tahan OK  ·  hapus dari daftar ini");
         a("OK  ·  switch between TV and Radio", "OK  ·  在电视和电台之间切换", "OK  ·  テレビとラジオを切り替え", "OK  ·  TV와 라디오 전환", "OK  ·  टीवी और रेडियो के बीच बदलें", "OK  ·  chuyển giữa TV và Radio", "OK  ·  สลับระหว่างทีวีและวิทยุ", "OK  ·  beralih antara TV dan Radio");
         a("▼  ·  back to the menu", "▼  ·  回到菜单", "▼  ·  メニューに戻る", "▼  ·  메뉴로 돌아가기", "▼  ·  मेन्यू पर लौटें", "▼  ·  về menu", "▼  ·  กลับไปที่เมนู", "▼  ·  kembali ke menu");
@@ -443,7 +442,7 @@ final class I18nAsia {
         a("▼  ·  results", "▼  ·  结果", "▼  ·  結果", "▼  ·  결과", "▼  ·  नतीजे", "▼  ·  kết quả", "▼  ·  ผลลัพธ์", "▼  ·  hasil");
 
 
-        a("Radio popularity uses listener counts; TV has none, so it uses your viewing", "电台按收听次数排序；电视没有此数据，因此按你的观看记录", "ラジオは再生回数、テレビはデータがないため視聴履歴で並べます", "라디오는 청취 수, TV는 데이터가 없어 내 시청 기록을 사용합니다", "रेडियो की लोकप्रियता सुनने की संख्या से; टीवी के लिए यह डेटा नहीं, इसलिए आपका देखना गिना जाता है", "Độ phổ biến radio theo lượt nghe; TV không có dữ liệu nên dùng lịch sử xem của bạn", "ความนิยมของวิทยุใช้จำนวนการฟัง ทีวีไม่มีข้อมูล จึงใช้การดูของคุณ", "Popularitas radio memakai jumlah pendengar; TV tidak punya datanya, jadi memakai tontonan Anda");
+        a("Channels and stations by name, or what you play most first", "频道和电台按名称排序，或先显示你播放最多的", "チャンネルと局を名前順、またはよく再生する順に", "채널과 방송국을 이름순 또는 많이 재생한 순으로", "चैनल और स्टेशन नाम से, या जो आप सबसे ज़्यादा चलाते हैं वे पहले", "Kênh và đài theo tên, hoặc những gì bạn phát nhiều nhất trước", "ช่องและสถานีตามชื่อ หรือที่คุณเล่นบ่อยที่สุดก่อน", "Saluran dan stasiun menurut nama, atau yang paling sering Anda putar lebih dulu");
         a("Most played by you", "你播放最多的", "よく再生する順", "내가 많이 재생한 순", "आपके सबसे ज़्यादा चलाए गए", "Bạn phát nhiều nhất", "ที่คุณเล่นบ่อยที่สุด", "Paling sering Anda putar");
         a("Show captions", "显示字幕", "字幕を表示", "자막 표시", "कैप्शन दिखाएँ", "Hiện phụ đề", "แสดงคำบรรยาย", "Tampilkan teks");
         a("Size", "大小", "サイズ", "크기", "आकार", "Kích thước", "ขนาด", "Ukuran");

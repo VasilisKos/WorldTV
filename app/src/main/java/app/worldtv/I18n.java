@@ -20,7 +20,14 @@ final class I18n {
     private static final Map<String, String[]> T = new HashMap<>();
     private static int col = -1; // -1 = English
     private static Locale locale = Locale.ENGLISH;
-    private static Collator collator = Collator.getInstance(Locale.ENGLISH);
+    private static Collator collator = collator(Locale.ENGLISH);
+
+    /** Sorting ignores case and accents, as the menu language does (Spanish keeps Ñ its own letter). */
+    private static Collator collator(Locale locale) {
+        Collator c = Collator.getInstance(locale);
+        c.setStrength(Collator.PRIMARY);
+        return c;
+    }
 
     static synchronized void set(String code) {
         String lang = code == null || code.equals("auto") ? Locale.getDefault().getLanguage() : code;
@@ -28,8 +35,7 @@ final class I18n {
         col = -1;
         for (int i = 0; i < COLUMNS.length; i++) if (COLUMNS[i].equals(lang)) col = i;
         locale = col < 0 ? Locale.ENGLISH : lang.equals("zh") ? Locale.SIMPLIFIED_CHINESE : new Locale(lang);
-        collator = Collator.getInstance(locale);
-        collator.setStrength(Collator.PRIMARY); // ignore case and accents when sorting
+        collator = collator(locale);
         SORT_KEYS.clear();
         COUNTRY_NAMES.clear();
     }
@@ -172,6 +178,10 @@ final class I18n {
 
     /** Sorts channels by name in the menu language, using cached keys (fast for 10,000+ stations). */
     static synchronized void sortByName(java.util.List<Channel> list) {
+        // A list already in order (the TV channels, a page of a list) is left as it is, without building anything.
+        boolean sorted = true;
+        for (int i = 1; i < list.size() && sorted; i++) sorted = sortKey(list.get(i - 1)).compareTo(sortKey(list.get(i))) <= 0;
+        if (sorted) return;
         java.util.List<Object[]> keyed = new java.util.ArrayList<>(list.size());
         for (Channel c : list) keyed.add(new Object[]{sortKey(c), c});
         java.util.Collections.sort(keyed, (x, y) -> ((java.text.CollationKey) x[0]).compareTo((java.text.CollationKey) y[0]));
@@ -288,7 +298,7 @@ final class I18n {
         m("That station isn't working. Trying another…", "Esa emisora no funciona. Probando otra…", "Cette station ne fonctionne pas. Essai d'une autre…", "Dieser Sender funktioniert nicht. Ich versuche einen anderen…", "Essa estação não está funcionando. Tentando outra…", "Questa stazione non funziona. Ne provo un'altra…");
         m("All countries", "Todos los países", "Tous les pays", "Alle Länder", "Todos os países", "Tutti i paesi");
         m("Any", "Cualquiera", "Toutes", "Alle", "Qualquer", "Qualsiasi");
-        m("◀ ▶  jump by letter", "◀ ▶  saltar por letra", "◀ ▶  sauter par lettre", "◀ ▶  nach Buchstaben springen", "◀ ▶  pular por letra", "◀ ▶  salta per lettera");
+        m("◀ ▶ / hold ▲ ▼  jump by letter", "◀ ▶ / mantén ▲ ▼  saltar por letra", "◀ ▶ / ▲ ▼ maintenu  sauter par lettre", "◀ ▶ / ▲ ▼ halten  nach Buchstaben springen", "◀ ▶ / segure ▲ ▼  pular por letra", "◀ ▶ / tieni premuto ▲ ▼  salta per lettera");
         m("OK  select  ·  BACK  cancel", "OK  elegir  ·  ATRÁS  cancelar", "OK  choisir  ·  RETOUR  annuler", "OK  wählen  ·  ZURÜCK  abbrechen", "OK  escolher  ·  VOLTAR  cancelar", "OK  scegli  ·  INDIETRO  annulla");
         m("Broadcast language", "Idioma de emisión", "Langue de diffusion", "Sendesprache", "Idioma de transmissão", "Lingua di trasmissione");
         m("Skip broken channels while surfing", "Saltar canales caídos al hacer zapping", "Ignorer les chaînes en panne en zappant", "Defekte Sender beim Zappen überspringen", "Pular canais fora do ar ao mudar", "Salta i canali non funzionanti facendo zapping");
@@ -581,7 +591,6 @@ final class I18n {
         m("Removed %s", "Eliminado: %s", "Supprimé : %s", "Entfernt: %s", "Removido: %s", "Rimosso: %s");
 
         m("Sort lists", "Ordenar listas", "Trier les listes", "Listen sortieren", "Ordenar listas", "Ordina gli elenchi");
-        m("Most popular", "Más populares", "Les plus populaires", "Am beliebtesten", "Mais populares", "Più popolari");
         m("A–Z", "A–Z", "A–Z", "A–Z", "A–Z", "A–Z");
 
         // ---- On-screen key hints
@@ -591,7 +600,7 @@ final class I18n {
         m("◀  ·  show the menu", "◀  ·  mostrar el menú", "◀  ·  afficher le menu", "◀  ·  Menü zeigen", "◀  ·  mostrar o menu", "◀  ·  mostra il menu");
         m("▲ at the top  ·  choose a group", "▲ arriba del todo  ·  elegir un grupo", "▲ tout en haut  ·  choisir un groupe", "▲ ganz oben  ·  Gruppe wählen", "▲ no topo  ·  escolher um grupo", "▲ in cima  ·  scegli un gruppo");
         m("▲ at the top  ·  go to the filters", "▲ arriba del todo  ·  ir a los filtros", "▲ tout en haut  ·  aller aux filtres", "▲ ganz oben  ·  zu den Filtern", "▲ no topo  ·  ir para os filtros", "▲ in cima  ·  vai ai filtri");
-        m("Hold ▲  ·  jump to the top of the list", "Mantén ▲  ·  ir al inicio de la lista", "▲ maintenu  ·  aller en haut de la liste", "▲ halten  ·  zum Anfang der Liste", "Segure ▲  ·  ir ao topo da lista", "Tieni premuto ▲  ·  vai all'inizio dell'elenco");
+        m("Hold ▲ ▼  ·  jump by letter", "Mantén ▲ ▼  ·  saltar por letra", "▲ ▼ maintenu  ·  sauter par lettre", "▲ ▼ halten  ·  nach Buchstaben springen", "Segure ▲ ▼  ·  pular por letra", "Tieni premuto ▲ ▼  ·  salta per lettera");
         m("Hold OK  ·  remove from this list", "Mantén OK  ·  quitar de esta lista", "OK maintenu  ·  retirer de cette liste", "OK halten  ·  aus dieser Liste entfernen", "Segure OK  ·  remover desta lista", "Tieni premuto OK  ·  togli da questo elenco");
         m("OK  ·  switch between TV and Radio", "OK  ·  cambiar entre TV y Radio", "OK  ·  passer de la TV à la radio", "OK  ·  zwischen TV und Radio wechseln", "OK  ·  alternar entre TV e Rádio", "OK  ·  passa tra TV e Radio");
         m("▼  ·  back to the menu", "▼  ·  volver al menú", "▼  ·  retour au menu", "▼  ·  zurück zum Menü", "▼  ·  voltar ao menu", "▼  ·  torna al menu");
@@ -599,7 +608,7 @@ final class I18n {
         m("Type a name, then ✓ on the keyboard", "Escribe un nombre y pulsa ✓ en el teclado", "Tapez un nom, puis ✓ sur le clavier", "Namen eingeben, dann ✓ auf der Tastatur", "Digite um nome e depois ✓ no teclado", "Scrivi un nome, poi ✓ sulla tastiera");
         m("▼  ·  results", "▼  ·  resultados", "▼  ·  résultats", "▼  ·  Ergebnisse", "▼  ·  resultados", "▼  ·  risultati");
 
-        m("Radio popularity uses listener counts; TV has none, so it uses your viewing", "La popularidad de la radio usa las escuchas; la TV no tiene datos, así que usa lo que ves", "La popularité radio vient des écoutes ; la TV n'en a pas, donc vos visionnages servent", "Radio-Beliebtheit nach Aufrufen; für TV gibt es keine Daten, daher zählt, was du siehst", "A popularidade do rádio usa a audiência; a TV não tem dados, então usa o que você assiste", "La popolarità radio usa gli ascolti; la TV non ne ha, quindi conta ciò che guardi");
+        m("Channels and stations by name, or what you play most first", "Canales y emisoras por nombre, o lo que más reproduces primero", "Chaînes et stations par nom, ou ce que vous lisez le plus d'abord", "Sender nach Namen oder zuerst, was du am meisten spielst", "Canais e estações por nome, ou o que você mais toca primeiro", "Canali e stazioni per nome, o prima quelli che riproduci di più");
         m("Most played by you", "Lo que más reproduces", "Les plus lus par vous", "Am meisten von dir gespielt", "Mais tocados por você", "I più riprodotti da te");
         m("Show captions", "Mostrar subtítulos", "Afficher les sous-titres", "Untertitel anzeigen", "Mostrar legendas", "Mostra sottotitoli");
         m("Size", "Tamaño", "Taille", "Größe", "Tamanho", "Dimensione");

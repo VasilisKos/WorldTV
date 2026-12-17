@@ -82,17 +82,19 @@ WorldTV hosts no video or audio; it only plays publicly listed streams.
 - **📅 Guide (TV)** shows what’s on now and next, with program descriptions. Full-screen channel info shows the current program too.
 - **Guide filters** show only channels with current or upcoming listings. Counts update as schedules load.
 - **🌍 Globe:** hop from country to country on a 3D globe, with the same filters.
-- **📁 Groups:** sort channels and stations into your own lists.
+- **🔥 Popular worldwide (Radio):** the most listened-to stations.
+- **📁 Groups:** sort channels and stations into your own lists, stream by stream.
 - **🕘 Recent:** the last channels and stations you played.
 - **🎲 Random:** plays something from the list you're looking at.
 - **➕ My channels / My stations:** add stream links or import `.m3u` and `.pls` playlists.
-- **Sorting:** most popular, most played by you, or A–Z.
+- **Sorting:** A–Z, or what you play most first.
 
 ### Made for a remote
 - **Key hints** on screen show what each button does where you are.
 - **Update progress:** a small pop-up shows while the channel list, stations, guide or app is updating, never over full-screen video or the Guide.
 - **Nothing changes by accident:** moving only highlights; OK chooses.
 - **More room for the list:** the menu folds away while you browse.
+- **Jump by letter** through long lists, A to Z, filter choices included.
 
 ### Stats, languages and more
 - **📊 Stats:** lifetime TV and radio totals, a 14-day chart, streaks, most-played channels, countries explored and a recap of your year, all kept on the TV.

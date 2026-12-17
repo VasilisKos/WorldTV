@@ -31,9 +31,7 @@ public class HealthTileTest {
     @Test
     public void multiViewShowsOneTileForTheHighlightedStreamInTheScreensCorner() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
-            assertTrue("the channel list never loaded",
-                    Reach.waitFor(scenario, a -> ((TvRepository) Reach.field(a, "tv")).data() != null));
+            Reach.tv(scenario);
             AtomicReference<String> health = new AtomicReference<>(), corner = new AtomicReference<>();
             scenario.onActivity(a -> {
                 SharedPreferences prefs = (SharedPreferences) Reach.field(a, "prefs");

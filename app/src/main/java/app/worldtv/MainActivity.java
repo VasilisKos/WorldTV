@@ -98,6 +98,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.IntFunction;
 
 /**
  * WorldTV: a remote-friendly live TV + radio guide for Google TV / Android TV and Fire TV.
@@ -638,6 +639,8 @@ public class MainActivity extends Activity {
                 enterBrowse();
             } else if (channelAdapter.getCount() > 0) {
                 channelList.requestFocus();
+            } else if (g.type == Group.POPULAR) {
+                focusChannelsWhenLoaded = true; // the stations arrive a moment later
             } else if (g.type == Group.GROUPS) {
                 browseFilterTarget().requestFocus(); // New group
             }
@@ -749,7 +752,7 @@ public class MainActivity extends Activity {
             if (browseBar.getVisibility() == View.VISIBLE) {
                 h.add(currentGroup != null && currentGroup.type == Group.GROUPS ? "▲ at the top  ·  choose a group" : "▲ at the top  ·  go to the filters");
             }
-            h.add("Hold ▲  ·  jump to the top of the list");
+            if (channelListJumpsByLetter()) h.add("Hold ▲ ▼  ·  jump by letter");
             h.add("◀  ·  show the menu");
             // ↑ ↓ to change channel is shown on the full-screen info bar itself.
         }
@@ -1025,9 +1028,9 @@ public class MainActivity extends Activity {
 
         header("Browsing");
         subheader("Lists");
-        choice("sortOrder", "Sort lists", "Radio popularity uses listener counts; TV has none, so it uses your viewing",
-                new String[]{"popular", "mine", "az"}, new String[]{"Most popular", "Most played by you", "A–Z"},
-                "popular", () -> {
+        choice("sortOrder", "Sort lists", "Channels and stations by name, or what you play most first",
+                new String[]{"az", "mine"}, new String[]{"A–Z", "Most played by you"},
+                "az", () -> {
                     reopenCurrentGroup();
                 });
         choice("recentCount", "Recently played", "How many to remember, for TV and for radio",
@@ -2176,7 +2179,7 @@ public class MainActivity extends Activity {
                                 java.util.function.Consumer<String> pick, View returnTo) {
         listPickerTitle.setText(title);
         boolean letters = items.size() - fixed > 12;
-        listPickerHint.setText(KeyHints.row(letters ? I18n.t("◀ ▶  jump by letter") : null,
+        listPickerHint.setText(KeyHints.row(letters ? I18n.t("◀ ▶ / hold ▲ ▼  jump by letter") : null,
                 I18n.t("OK  select  ·  BACK  cancel"),
                 listPickerLongPick != null ? I18n.t("Hold OK  ·  remove") : null));
         if (listPickerNote != null) listPickerHint.setText(listPickerNote);
@@ -2220,54 +2223,100 @@ public class MainActivity extends Activity {
         if (onHide != null) onHide.run();
     }
 
-    /** The letter a name is listed under: "Österreich" under O. */
-    static char firstLetter(String s) {
-        if (s == null || s.isEmpty()) return 0;
-        String n = norm(s);
-        return n.isEmpty() ? 0 : Character.toUpperCase(n.charAt(0));
+    /** ← / → inside a list of choices: the start of the previous or next letter. */
+    private void listPickerJumpLetter(int dir) {
+        if (listPickerFixed < 0) return;
+        LetterJump.Index l = listPickerLetters();
+        jumpToLetter(listPickerList, l, l.step(Math.max(0, listPickerList.getSelectedItemPosition()), dir));
     }
 
-    /** ← / → inside the country picker: jump to the previous or next starting letter. */
-    private void listPickerJumpLetter(int dir) {
-        int n = listPickerItems.size(), fixed = listPickerFixed;
-        if (fixed < 0 || n <= fixed) return;
-        int pos = listPickerList.getSelectedItemPosition();
-        if (pos < 0) pos = 0;
-        int target = pos;
-        if (dir > 0) {
-            if (pos < fixed) {
-                target = fixed;
-            } else {
-                char cur = firstLetter(listPickerItems.get(pos)[2]);
-                target = n - 1;
-                for (int i = pos + 1; i < n; i++) {
-                    if (firstLetter(listPickerItems.get(i)[2]) != cur) {
-                        target = i;
-                        break;
-                    }
-                }
-            }
-        } else {
-            if (pos <= fixed) {
-                target = 0;
-            } else {
-                char cur = firstLetter(listPickerItems.get(pos)[2]);
-                int startOfCur = pos;
-                while (startOfCur > fixed && firstLetter(listPickerItems.get(startOfCur - 1)[2]) == cur) {
-                    startOfCur--;
-                }
-                if (startOfCur <= fixed) {
-                    target = 0;
-                } else {
-                    char prev = firstLetter(listPickerItems.get(startOfCur - 1)[2]);
-                    target = startOfCur - 1;
-                    while (target > fixed && firstLetter(listPickerItems.get(target - 1)[2]) == prev) {
-                        target--;
-                    }
-                }
-            }
+    private LetterJump.Index listPickerLetters() {
+        return letterIndex(listPickerList, listPickerItems.size(), listPickerFixed, i -> listPickerItems.get(i)[2]);
+    }
+
+    // ------------------------------------------------------------------ holding ▲ ▼ jumps by letter
+
+    private final LetterJump letterHold = new LetterJump();
+    /** Each list's letters, read on its first jump and dropped when its rows change. */
+    private final Map<ListView, LetterJump.Index> letterIndexes = new HashMap<>();
+    private TextView letterBadge;
+    private final Runnable hideLetterBadge = () -> letterBadge.setVisibility(View.GONE);
+
+    private LetterJump.Index letterIndex(ListView list, int n, int floor, IntFunction<String> name) {
+        LetterJump.Index l = letterIndexes.get(list);
+        if (l != null && l.size() == n) return l;
+        if (!letterIndexes.containsKey(list)) {
+            android.database.DataSetObserver changed = new android.database.DataSetObserver() {
+                @Override public void onChanged() { letterIndexes.put(list, null); }
+                @Override public void onInvalidated() { letterIndexes.put(list, null); }
+            };
+            list.getAdapter().registerDataSetObserver(changed);
         }
-        listPickerList.setSelectionFromTop(target, dp(120));
+        l = new LetterJump.Index(n, floor, name);
+        letterIndexes.put(list, l);
+        return l;
+    }
+
+    /** ▲ or ▼ in a list of folders above channels: see {@link #holdLetterKey(KeyEvent, ListView, java.util.function.Supplier, int)}. */
+    private boolean holdLetterKey(KeyEvent e, ListView list, List<Group> folders, List<Channel> channels) {
+        int floor = folders.size(), n = floor + channels.size();
+        boolean letters = list != channelList || channelListJumpsByLetter();
+        return holdLetterKey(e, list, !letters ? null : () -> letterIndex(list, n, floor,
+                i -> i >= floor && i - floor < channels.size() ? channels.get(i - floor).name : null), n);
+    }
+
+    /** Popular worldwide is a ranking, most listened to first: there a held key moves row by row (owner). */
+    private boolean channelListJumpsByLetter() {
+        return !popularList();
+    }
+
+    /**
+     * ▲ or ▼ in a list: once held for a moment, a letter at a time in A–Z order (see {@link LetterJump}). A held
+     * key stops at the ends of the list instead of leaving it. True when handled here, false when the list moves
+     * a row itself. The letters are only read when the first jump comes; without them (null) a held key only
+     * moves rows.
+     */
+    private boolean holdLetterKey(KeyEvent e, ListView list, java.util.function.Supplier<LetterJump.Index> letters, int n) {
+        int k = e.getKeyCode();
+        if (e.getAction() != KeyEvent.ACTION_DOWN || (k != KeyEvent.KEYCODE_DPAD_UP && k != KeyEvent.KEYCODE_DPAD_DOWN)) return false;
+        int dir = k == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1, at = list.getSelectedItemPosition();
+        // A held key stays in the list: it never runs on into the filters above it.
+        boolean end = dir < 0 ? at <= 0 : at >= n - 1;
+        int act = letters == null ? LetterJump.MOVE : letterHold.key(e.getDownTime(), e.getEventTime(), e.getRepeatCount());
+        if (act == LetterJump.MOVE) return e.getRepeatCount() > 0 && end;
+        if (act == LetterJump.STEP) {
+            LetterJump.Index l = letters.get();
+            jumpToLetter(list, l, l.step(at, dir));
+        }
+        return true;
+    }
+
+    /** Moves a list's highlight to a row a letter jump reached and shows its letter big over the list for a moment. */
+    private void jumpToLetter(ListView list, LetterJump.Index l, int row) {
+        if (row < 0) return;
+        // A few rows down from the top, on a row's edge (the Guide shows only whole rows).
+        View first = list.getChildAt(0);
+        int step = first != null ? first.getHeight() + list.getDividerHeight() : 0, top = Math.min(dp(120), list.getHeight() / 3);
+        list.setSelectionFromTop(row, step > 0 ? top / step * step : top);
+        char c = l.letter(row);
+        if (c == LetterJump.NONE) return; // a folder at the top
+        if (letterBadge == null) {
+            letterBadge = text(44, Color.WHITE, true);
+            letterBadge.setGravity(Gravity.CENTER);
+            letterBadge.setBackground(round(ACCENT, 0, 0));
+            letterBadge.setVisibility(View.GONE);
+            root.addView(letterBadge, new FrameLayout.LayoutParams(dp(76), dp(64)));
+        }
+        letterBadge.setText(String.valueOf(c));
+        int[] at = new int[2], origin = new int[2];
+        list.getLocationInWindow(at);
+        root.getLocationInWindow(origin);
+        letterBadge.setTranslationX(at[0] - origin[0] + (list.getWidth() - dp(76)) / 2f);
+        letterBadge.setTranslationY(at[1] - origin[1] + (list.getHeight() - dp(64)) / 2f);
+        letterBadge.setVisibility(View.VISIBLE);
+        letterBadge.bringToFront();
+        root.removeCallbacks(hideLetterBadge);
+        root.postDelayed(hideLetterBadge, 800);
     }
 
     // ------------------------------------------------------------------ companion website
@@ -4111,29 +4160,39 @@ public class MainActivity extends Activity {
             case Group.SEARCH:
                 runSearch(searchBox.getText().toString());
                 break;
+            case Group.POPULAR:
+                // The directory's most listened-to stations, in its order, whatever the filters in Search & browse.
+                loadPaged(token, g.label, new ArrayList<>(), new RadioBrowse.Query(null, null, "", "any"),
+                        I18n.t("No stations found."));
+                break;
             default:
                 break;
         }
     }
 
-    private boolean sortAz() {
-        return "az".equals(setting("sortOrder", "popular"));
-    }
-
-    /** Saved lists (groups, recent, your own) keep their own order; Sort lists applies to the rest. */
+    /**
+     * Saved lists (groups, recent, your own) keep their own order, and Popular worldwide the directory's (most
+     * listened to first); Sort lists applies to the rest.
+     */
     private boolean sortableGroup() {
-        return currentGroup == null || (currentGroup.type != Group.GROUPS && currentGroup.type != Group.RECENT
-                && currentGroup.type != Group.CUSTOM);
+        return !userList() && !popularList();
     }
 
-    /** The order Sort lists gives, or null to keep the list's own order. */
+    /** Radio's Popular worldwide: the directory's ranking, whatever the filters. */
+    private boolean popularList() {
+        return currentGroup != null && currentGroup.type == Group.POPULAR;
+    }
+
+    /** Sort lists: A–Z, or what's been played most on this TV first (an older "most popular" reads as A–Z). */
+    private boolean mostPlayedFirst() {
+        return "mine".equals(setting("sortOrder", "az")) && !stats.isEmpty();
+    }
+
+    /** The order Sort lists gives: by name, or played most first and the rest by name. */
     private java.util.Comparator<Channel> displayOrder() {
-        String order = setting("sortOrder", "popular");
-        if (order.equals("az")) return I18n::compareNames;
-        if ((order.equals("mine") || !radioMode) && !stats.isEmpty()) {
-            return (a, b) -> Long.compare(stats.msFor(b.key()), stats.msFor(a.key()));
-        }
-        return null;
+        if (!mostPlayedFirst()) return I18n::compareNames;
+        java.util.Comparator<Channel> played = (a, b) -> Long.compare(stats.msFor(b.key()), stats.msFor(a.key()));
+        return played.thenComparing(I18n::compareNames);
     }
 
     /** Adds a page to an already-sorted list in one pass, ties after what's already there. */
@@ -4163,43 +4222,70 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    /** The menu entry whose list {@link #shown} is. */
+    private Group shownGroup;
+    /** Search & browse's results before the ones still loading: what plays from them moves on once they come. */
+    private List<Channel> followFrom;
+
     /**
      * Shows another list in place of {@link #shown}, which is never changed in place: panes may be playing from
      * it (and it can be the repository's own list). Panes that were go on with the new one, at their channel's
      * row there, so channel up and down and the row marks stay right.
      */
     private void replaceShown(List<Channel> next) {
+        follow(shown, next);
+        if (followFrom != null && !next.isEmpty()) {
+            follow(followFrom, next);
+            followFrom = null;
+        }
+        shown = next;
+    }
+
+    private boolean playingFrom(List<Channel> list) {
+        for (Pane p : panes) if (p.playlist == list) return true;
+        return false;
+    }
+
+    /** What plays from one list changes channel through the other from now on. */
+    private void follow(List<Channel> from, List<Channel> next) {
         for (Pane p : panes) {
-            if (p.playlist != shown) continue;
+            if (p.playlist != from) continue;
             p.playlist = next;
             p.playIndex = indexOf(next, p.channel);
         }
-        shown = next;
     }
 
     /** Marks the row of what plays in the active pane, if the open list has it; returns that row, or -1. */
     private int checkPlayingRow() {
         channelList.clearChoices();
-        int row = indexOf(shown, current());
+        int row = playingIndex(shown);
         if (row >= 0) channelList.setItemChecked(row + shownCountries.size(), true);
         return row;
     }
 
-    private void sortForDisplay(List<Channel> list) {
-        sortForDisplay(list, radioMode);
+    /**
+     * Whether this row is what plays in the active pane: the channel, and the stream when the row is tied to one
+     * (a group can hold several streams of a channel).
+     */
+    private boolean playingRow(Channel row) {
+        Pane p = active();
+        if (p.channel == null || !row.key().equals(p.channel.key())) return false;
+        // By address: the row's copy may have its streams in another order than the one playing.
+        String tied = row.groupStream() < 0 ? null : row.groupStreamUrl();
+        return tied == null || p.sourceIndex >= 0 && p.sourceIndex < p.channel.sources.size()
+                && tied.equals(p.channel.sources.get(p.sourceIndex).url);
     }
 
-    private void sortForDisplay(List<Channel> list, boolean radioList) {
-        String order = setting("sortOrder", "popular");
-        if (order.equals("az")) {
-            I18n.sortByName(list);
-        } else if ((order.equals("mine") || !radioList) && !stats.isEmpty()) {
-            // What's been played most on this TV comes first; the stable sort keeps everything else in
-            // its usual order (radio by listener clicks, TV A–Z). TV has no popularity data of its own,
-            // so this is also what "most popular" means for TV.
-            stats.mostPlayedFirst(list);
-        }
-        // Otherwise radio keeps the directory's own order, which is by listener clicks.
+    /** The row of what plays in the active pane: the one with its stream, else its channel's first; or -1. */
+    private int playingIndex(List<Channel> list) {
+        for (int i = 0; i < list.size(); i++) if (list.get(i).groupStream() >= 0 && playingRow(list.get(i))) return i;
+        return indexOf(list, current());
+    }
+
+    private void sortForDisplay(List<Channel> list) {
+        I18n.sortByName(list);
+        // What's been played most on this TV first; the stable sort keeps the rest A–Z.
+        if (mostPlayedFirst()) stats.mostPlayedFirst(list);
     }
 
     private String nothingRecent(boolean radioList) {
@@ -4231,7 +4317,7 @@ public class MainActivity extends Activity {
         String filters = (genre != null ? Channel.KINDS + categoryLabel(genre) : "")
                 + (lang.equals("any") ? "" : Channel.KINDS + broadcastLangName(lang));
         String title = !q.isEmpty() ? "🔍  “" + q + "”" + (country != null ? Channel.KINDS + country.label : "") + filters
-                : (country != null ? country.label : "🔥  " + I18n.t("Popular worldwide")) + filters;
+                : (country != null ? country.label : "🌍  " + I18n.t("All countries")) + filters; // as TV's
         loadPaged(token, title, matchCountries(q), stations, q.isEmpty() ? I18n.t("No stations found.")
                 : I18n.f("No stations match “%s”.", q));
     }
@@ -4275,6 +4361,18 @@ public class MainActivity extends Activity {
 
     private String filterLang(boolean pop) { return pop ? resolveBroadcastLang(pickLang) : broadcastLang(); }
 
+    /**
+     * A row's line in Search & browse or the pop-up's search: without the country or category a filter in use
+     * already names (owner). Other lists, such as groups and Recent, show it all.
+     */
+    private String resultMeta(Channel c, boolean pop) {
+        if (pop ? splitPickerTab != TAB_BROWSE : currentGroup == null || currentGroup.type != Group.SEARCH) return c.meta();
+        boolean radio = isRadioList(pop);
+        String country = radio ? radioBrowse.country() : filterCountry(pop);
+        String category = radio ? radioBrowse.genre() : filterCategory(pop);
+        return c.meta(country == null, category == null);
+    }
+
     private EditText filterBox(boolean pop) { return pop ? splitPickerSearch : searchBox; }
 
     private LinearLayout filterRow(boolean pop) { return pop ? splitPickerFilterRow : browseCountryRow; }
@@ -4299,13 +4397,14 @@ public class MainActivity extends Activity {
         }
         String nq = norm(q);
         if (nq.isEmpty()) return out;
-        for (Group g : d.countries) {
-            if (!g.id.equals(country) && I18n.countryMatches(g.id, g.name(), nq)) {
+        // A search keeps to the filters in use: no other countries or categories offered once one is chosen (owner).
+        for (Group g : country != null ? Collections.<Group>emptyList() : d.countries) {
+            if (I18n.countryMatches(g.id, g.name(), nq)) {
                 addCounted(out.rows, g, countWith(d, pop, g.id, categoryFor(g.id, category)));
             }
         }
-        for (Group g : d.categories) {
-            if (!g.id.equals(category) && (norm(g.label).contains(nq) || g.id.contains(nq))) {
+        for (Group g : category != null ? Collections.<Group>emptyList() : d.categories) {
+            if (norm(g.label).contains(nq) || g.id.contains(nq)) {
                 addCounted(out.rows, g, countWith(d, pop, country, g.id));
             }
         }
@@ -4653,7 +4752,7 @@ public class MainActivity extends Activity {
             hideKeyboard();
             if (channelAdapter.getCount() > 0) {
                 channelList.requestFocus();
-                channelList.setSelection(Math.max(0, indexOf(shown, current()) + shownCountries.size()));
+                channelList.setSelection(Math.max(0, playingIndex(shown) + shownCountries.size()));
             } else {
                 browseFilterTarget().requestFocus();
             }
@@ -4903,9 +5002,8 @@ public class MainActivity extends Activity {
     private List<Group> matchCountries(String q) {
         String nq = norm(q);
         List<Group> out = new ArrayList<>();
-        if (nq.isEmpty()) return out;
+        if (nq.isEmpty() || radioBrowse.country() != null) return out; // a search keeps to the country chosen
         for (Group g : radioCountries) {
-            if (g.id.equals(radioBrowse.country())) continue;
             // The shown (possibly translated) name, the English name, or the code all match.
             if (I18n.countryMatches(g.id, g.name(), nq)) {
                 out.add(g);
@@ -4928,7 +5026,7 @@ public class MainActivity extends Activity {
     private List<Channel> filterDisplayChannels(List<Channel> list) {
         if (list == null) return null;
         if (userList()) return list;
-        return filterChannels(list, radioMode, broadcastLang(), current());
+        return filterChannels(list, radioMode, popularList() ? "any" : broadcastLang(), current()); // worldwide: every language
     }
 
     /** Leaves out what Settings hides and other languages; keep is shown whatever the settings say. */
@@ -4953,7 +5051,20 @@ public class MainActivity extends Activity {
             sortForDisplay(list);
         }
         shownCountries = countries != null ? countries : new ArrayList<>();
-        shown = list != null ? list : new ArrayList<>();
+        // Search & browse again (another search or filter): what plays from it changes channel through the new
+        // results, once there are some; a list still loading, or another list, leaves it where it was.
+        List<Channel> next = list != null ? list : new ArrayList<>();
+        boolean again = currentGroup != null && currentGroup == shownGroup && currentGroup.type == Group.SEARCH;
+        shownGroup = currentGroup;
+        if (!again) {
+            followFrom = null;
+            shown = next;
+        } else if (next.isEmpty()) {
+            if (followFrom == null && playingFrom(shown)) followFrom = shown; // kept only while something plays from it
+            shown = next;
+        } else {
+            replaceShown(next);
+        }
         resultsTitle = title;
         loadingMore = false;
         int nc = shownCountries.size();
@@ -5275,8 +5386,18 @@ public class MainActivity extends Activity {
         openBrowse(true);
     }
 
+    /** The channel's row: the one tied to the same stream if there is one (a group can hold several), else its first. */
     private static int indexOf(List<Channel> list, Channel c) {
-        return c == null || list == null ? -1 : indexOfKey(list, c.key());
+        if (c == null || list == null) return -1;
+        String key = c.key(), exact = ChannelGroups.entryKey(c);
+        int first = -1;
+        for (int i = 0; i < list.size(); i++) {
+            Channel x = list.get(i);
+            if (!x.key().equals(key)) continue;
+            if (first < 0) first = i;
+            if (x == c || ChannelGroups.entryKey(x).equals(exact)) return i;
+        }
+        return first;
     }
 
     /** Set by "Refresh lists now" in radio mode: the TV list downloads afresh on the next switch to TV. */
@@ -5376,7 +5497,7 @@ public class MainActivity extends Activity {
         if (json == null || (leftOff != null && !leftOff.optBoolean("playing"))) return;
         boolean full = leftOff != null && leftOff.optBoolean("full") && !reopeningSettings;
         try {
-            Channel c = Channel.fromJson(new JSONObject(json));
+            Channel c = Channel.fromJsonWithStream(new JSONObject(json));
             if (c.sources.isEmpty()) return;
             if (c.radio != radioMode && !startsWhereLeft()) return;
             int idx = c.radio == radioMode ? indexOf(shown, c) : -1;
@@ -5404,7 +5525,7 @@ public class MainActivity extends Activity {
                     .put("playing", current() != null);
             if (currentGroup.type == Group.SEARCH) o.put("search", searchBox.getText().toString().trim());
             int row = channelList.getSelectedItemPosition() - shownCountries.size();
-            if (channelList.hasFocus()) o.put("row", row >= 0 && row < shown.size() ? shown.get(row).key() : "");
+            if (channelList.hasFocus()) o.put("row", row >= 0 && row < shown.size() ? ChannelGroups.entryKey(shown.get(row)) : "");
             if (multiView()) {
                 org.json.JSONArray others = new org.json.JSONArray();
                 for (int i = 1; i < splitCount; i++) {
@@ -5454,7 +5575,11 @@ public class MainActivity extends Activity {
             focusChannelsWhenLoaded = true; // radio lists arrive a moment later
             return;
         }
-        int row = indexOfKey(shown, left.optString("row"));
+        // The channel, and in a group the stream the row was (older versions saved only the channel).
+        String saved = left.optString("row");
+        int row = -1;
+        for (int i = 0; i < shown.size() && row < 0; i++) if (ChannelGroups.entryKey(shown.get(i)).equals(saved)) row = i;
+        if (row < 0) row = indexOfKey(shown, saved.split("\n", 2)[0]);
         channelList.requestFocus();
         channelList.setSelection(row < 0 ? 0 : row + shownCountries.size());
     }
@@ -5498,8 +5623,6 @@ public class MainActivity extends Activity {
     private LinearLayout guidePage, guideFilters;
     private View guideSlot;
     private TextView guideProgram, guideWhen, guideDescription, guideDay, guideEmpty;
-    private android.graphics.drawable.ClipDrawable guideDone;
-    private View guideBar;
     private GuideTimeline guideTimes;
     private ListView guideList;
     private List<Channel> guideChannels = new ArrayList<>();
@@ -5579,7 +5702,7 @@ public class MainActivity extends Activity {
             h.ref = guideRefs.get(c);
             // Each guide that arrives binds the rows again: the same text set again would start it scrolling over.
             setIfChanged(h.name, now != null && c.key().equals(now.key()) ? "▶  " + c.name : c.name);
-            setIfChanged(h.meta, c.meta());
+            setIfChanged(h.meta, c.meta(guideCountry == null, guideCategory == null));
             images.load(c.logo, h.logo, 160);
             bindGuide(h);
             return row;
@@ -5595,6 +5718,11 @@ public class MainActivity extends Activity {
     }
 
     private static final int GUIDE_NAMES = 230; // dp, the channel column
+
+    /** A Guide row, and from one row to the next (with the list's divider). */
+    static final int GUIDE_ROW = 48, GUIDE_ROW_STEP = GUIDE_ROW + 3;
+    /** The Guide's preview picture, top right, 16:9: one row taller than it was (108 dp), so the list shows one row fewer. */
+    static final int GUIDE_PREVIEW_H = 108 + GUIDE_ROW_STEP, GUIDE_PREVIEW_W = Math.round(GUIDE_PREVIEW_H * 16 / 9f);
 
     private void buildGuide() {
         guideClock = android.text.format.DateFormat.getTimeFormat(this);
@@ -5624,19 +5752,7 @@ public class MainActivity extends Activity {
         guideProgram.setPadding(0, dp(5), 0, dp(2));
         info.addView(guideProgram);
         guideWhen = marquee(text(13, MUTED, false), true);
-        LinearLayout timing = new LinearLayout(this);
-        timing.setGravity(Gravity.CENTER_VERTICAL);
-        timing.addView(guideWhen, new LinearLayout.LayoutParams(0, WRAP, 1));
-        guideBar = new View(this);
-        GradientDrawable track = round(0x33FFFFFF, 0, 0), done = round(ACCENT, 0, 0);
-        track.setCornerRadius(dp(2));
-        done.setCornerRadius(dp(2));
-        guideDone = new android.graphics.drawable.ClipDrawable(done, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
-        guideBar.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[]{track, guideDone}));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(180), dp(4));
-        blp.leftMargin = dp(12);
-        timing.addView(guideBar, blp);
-        info.addView(timing);
+        info.addView(guideWhen);
         guideDescription = marquee(text(13, TEXT, false), true);
         guideDescription.setPadding(0, dp(3), 0, 0);
         info.addView(guideDescription);
@@ -5644,11 +5760,11 @@ public class MainActivity extends Activity {
         ilp.rightMargin = dp(24);
         top.addView(info, ilp);
         guideSlot = new View(this);
-        top.addView(guideSlot, new LinearLayout.LayoutParams(dp(192), dp(108)));
+        top.addView(guideSlot, new LinearLayout.LayoutParams(dp(GUIDE_PREVIEW_W), dp(GUIDE_PREVIEW_H)));
         guideSlot.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (guideShowing() && !fullscreen) v.post(this::layoutPlayer);
         });
-        guidePage.addView(top, new LinearLayout.LayoutParams(MATCH, dp(108)));
+        guidePage.addView(top, new LinearLayout.LayoutParams(MATCH, dp(GUIDE_PREVIEW_H)));
 
         LinearLayout times = new LinearLayout(this);
         times.setGravity(Gravity.CENTER_VERTICAL);
@@ -5672,7 +5788,15 @@ public class MainActivity extends Activity {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) { showGuideDetails(); }
             @Override public void onNothingSelected(AdapterView<?> parent) { showGuideDetails(); }
         });
-        rows.addView(guideList, new FrameLayout.LayoutParams(MATCH, MATCH));
+        rows.addView(guideList, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.TOP));
+        // As many whole rows as fit, so the bottom one is never cut off; what's left stays empty below them.
+        rows.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int step = guideRowStep(), whole = Math.max(step, (b - t + guideList.getDividerHeight()) / step * step - guideList.getDividerHeight());
+            if (guideList.getLayoutParams().height != whole) {
+                guideList.getLayoutParams().height = whole;
+                v.post(guideList::requestLayout);
+            }
+        });
         guideEmpty = text(16, MUTED, false);
         guideEmpty.setGravity(Gravity.CENTER);
         rows.addView(guideEmpty, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
@@ -5682,7 +5806,7 @@ public class MainActivity extends Activity {
         TextView hint = text(12, MUTED, false);
         hint.setLineSpacing(dp(4), 1f);
         hint.setText(TextUtils.concat(
-                KeyHints.row(I18n.t("▲ ▼  change channel"), I18n.t("◀ ▶  ·  earlier or later programs"),
+                KeyHints.row(I18n.t("▲ ▼  change channel"), I18n.t("Hold ▲ ▼  ·  jump by letter"), I18n.t("◀ ▶  ·  earlier or later programs"),
                         I18n.t("OK  ·  play in the preview"), I18n.t("OK again  ·  watch full screen")), "\n",
                 KeyHints.row(I18n.t("Hold OK  ·  add to or remove from a group"), I18n.t("▲ at the top  ·  go to the filters"),
                         I18n.t("BACK  ·  close the Guide"), I18n.t("Only streams with a published program guide are listed."))));
@@ -5696,10 +5820,27 @@ public class MainActivity extends Activity {
         root.addView(guidePage, new FrameLayout.LayoutParams(MATCH, MATCH));
     }
 
+    /**
+     * ▲ ▼ in the Guide: the next row, scrolling a whole row at a time, so no row is ever cut off (the list's own
+     * scrolling leaves a sliver of the row beyond in view).
+     */
+    private void moveGuideRow(int dir) {
+        int at = guideList.getSelectedItemPosition(), next = at + dir;
+        if (at < 0 || next < 0 || next >= guideAdapter.getCount()) return;
+        View row = guideList.getSelectedView();
+        int top = (row != null ? row.getTop() : 0) + dir * guideRowStep();
+        guideList.setSelectionFromTop(next, Math.max(0, Math.min(top, guideList.getHeight() - dp(GUIDE_ROW))));
+    }
+
+    /** From one Guide row to the next, in pixels. */
+    private int guideRowStep() {
+        return dp(GUIDE_ROW) + guideList.getDividerHeight();
+    }
+
     private View guideRow() {
         GuideHolder h = new GuideHolder();
         LinearLayout row = new LinearLayout(this);
-        row.setLayoutParams(new android.widget.AbsListView.LayoutParams(MATCH, dp(48)));
+        row.setLayoutParams(new android.widget.AbsListView.LayoutParams(MATCH, dp(GUIDE_ROW)));
         LinearLayout channel = new LinearLayout(this);
         channel.setGravity(Gravity.CENTER_VERTICAL);
         channel.setPadding(dp(8), 0, dp(8), 0);
@@ -5855,14 +5996,14 @@ public class MainActivity extends Activity {
     /** Lists what the filters leave. The highlight stays on its channel, or the next one that is still listed. */
     private void listGuide() {
         List<Channel> list = guideMatching(guideCountry, guideCategory, broadcastLang()), before = guideChannels;
-        sortForDisplay(list, false);
+        sortForDisplay(list);
         int row = guideList.getSelectedItemPosition(), at = -1;
         View line = guideList.getSelectedView();
         int top = line != null ? line.getTop() : 0;
         for (int i = Math.max(0, row); i < before.size() && at < 0; i++) at = indexOf(list, before.get(i));
         if (before.isEmpty()) at = indexOf(list, current());
         if (at <= 0) top = 0;
-        else if (before.isEmpty() || top < dp(51)) top = dp(51); // with the one before in view
+        else if (before.isEmpty() || top < guideRowStep()) top = guideRowStep(); // with the one before in view
         guideChannels = list;
         guideEmpty.setText(I18n.t(checkingGuides ? "Loading the guide…" : guideFiltered() ? "No channels match these filters" : "No channels with a guide right now."));
         guideAdapter.notifyDataSetChanged();
@@ -5920,7 +6061,7 @@ public class MainActivity extends Activity {
         listPickerItems.addAll(items);
         int fixed = guidePickerFixed;
         listPickerFixed = items.size() - fixed > 12 ? fixed : -1;
-        listPickerHint.setText(KeyHints.row(listPickerFixed < 0 ? null : I18n.t("◀ ▶  jump by letter"),
+        listPickerHint.setText(KeyHints.row(listPickerFixed < 0 ? null : I18n.t("◀ ▶ / hold ▲ ▼  jump by letter"),
                 I18n.t("OK  select  ·  BACK  cancel"), null));
         listPickerAdapter.notifyDataSetChanged();
         for (int i = 0; i < items.size(); i++) if (items.get(i)[0].equals(key)) {
@@ -6032,7 +6173,7 @@ public class MainActivity extends Activity {
         return ref != null ? guide.programs(ref, guideLoaded) : null;
     }
 
-    /** The highlighted program, at the top: its whole title, when it's on and how far it has got. */
+    /** The highlighted program, at the top: its whole title, when it's on and how long is left. */
     private void showGuideDetails() {
         int row = guideList.getSelectedItemPosition();
         Channel c = row >= 0 && row < guideChannels.size() ? guideChannels.get(row) : null;
@@ -6047,8 +6188,6 @@ public class MainActivity extends Activity {
         if (c != null) when.append(c.name);
         setIfChanged(guideWhen, when.toString());
         setIfChanged(guideDescription, p == null ? "" : p.description);
-        guideBar.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (on) guideDone.setLevel(Math.round(p.progress(now) * 10000));
     }
 
     /** Setting the same text again would start a scrolling title over. */
@@ -6121,7 +6260,7 @@ public class MainActivity extends Activity {
             }
             chips[0] = browseChip(row, "group", "📁  " + name + "  ▾", true, () -> showGroups(chips[0], name, pop));
             List<Channel> channels = channelGroups.list(name, false);
-            if (!radioList && channels.size() > 1) {
+            if (!radioList && channelCount(channels) > 1) { // several streams of one channel share a pane
                 browseChip(row, "multi", "▦  " + I18n.t("Open in multi-view"), false, () -> openInMultiView(channels));
             }
             chips[1] = browseChip(row, "edit", "✏️  " + I18n.t("Edit") + "  ▾", false, () -> editGroup(chips[1], name, pop));
@@ -6186,12 +6325,22 @@ public class MainActivity extends Activity {
      * @param after  runs when something changed
      */
     private void showGroupsOf(Channel c, int stream, View returnTo, Runnable after) {
-        List<String> names = channelGroups.names(), in = channelGroups.namesWith(c.key());
+        // A group holds a stream, not the channel (owner): with several, which one first, then its groups.
+        if (stream < 0 && c.sources.size() > 1) {
+            List<Integer> streams = c.streams(-1);
+            if (streams.size() != 1) {
+                pickStream(c, returnTo, chosen -> showGroupsOf(c, chosen, returnTo, after));
+                return;
+            }
+            stream = streams.get(0);
+        }
+        final int s = stream;
+        List<String> names = channelGroups.names(), in = channelGroups.namesWith(c, s);
         List<String[]> items = new ArrayList<>();
         for (int i = 0; i < names.size(); i++) {
             String name = names.get(i), label = "☐  " + name;
             if (in.contains(name)) {
-                Channel added = channelGroups.get(name, c.key());
+                Channel added = channelGroups.get(name, c, s);
                 label = "☑  " + name + (added.groupStream() < 0 ? ""
                         : Channel.KINDS + added.streamNumber(added.groupStream()));
             }
@@ -6208,28 +6357,22 @@ public class MainActivity extends Activity {
         showListPicker("📁  " + c.name, items, 0, String.valueOf(names.indexOf(open)), val -> {
             String name = val.equals("first") ? I18n.t("Favorites") : val.equals("new") ? null : names.get(Integer.parseInt(val));
             if (name != null && in.contains(name)) {
-                channelGroups.toggle(name, c, -1);
+                channelGroups.toggle(name, c, s);
                 toast("📁  " + I18n.f("Removed from %s", name));
                 groupsChanged();
                 done.run();
                 return;
             }
-            java.util.function.IntConsumer add = chosen -> {
-                if (name == null) {
-                    askGroupName(I18n.t("New group"), "", returnTo, n -> {
-                        if (createGroup(n)) addToGroup(n.trim(), c, chosen);
-                        done.run();
-                    });
-                    return;
-                }
-                if (val.equals("first") && !createGroup(name)) return;
-                addToGroup(name, c, chosen);
-                done.run();
-            };
-            List<Integer> streams = c.streams(-1);
-            if (stream >= 0 || c.sources.size() < 2) add.accept(stream);
-            else if (streams.size() == 1) add.accept(streams.get(0));
-            else pickStream(c, returnTo, add);
+            if (name == null) {
+                askGroupName(I18n.t("New group"), "", returnTo, n -> {
+                    if (createGroup(n)) addToGroup(n.trim(), c, s);
+                    done.run();
+                });
+                return;
+            }
+            if (val.equals("first") && !createGroup(name)) return;
+            addToGroup(name, c, s);
+            done.run();
         }, returnTo);
     }
 
@@ -6271,8 +6414,21 @@ public class MainActivity extends Activity {
         exitSplitScreen(false);
         List<Channel> list = new ArrayList<>(channels);
         play(list, 0, true);
-        for (int i = 1; i < Math.min(MAX_SPLIT, list.size()); i++) addMultiViewStream(list, i);
-        if (list.size() > MAX_SPLIT) toast(I18n.f("The first %d of %d channels", MAX_SPLIT, list.size()));
+        // Another stream of a channel already on screen (a group can hold several) leaves its place to the next.
+        for (int i = 1, shownNow = 1; i < list.size() && shownNow < MAX_SPLIT; i++) {
+            if (!canAddStream(list.get(i), channelsOnScreen())) continue;
+            addMultiViewStream(list, i);
+            shownNow++;
+        }
+        int distinct = channelCount(list);
+        if (distinct > MAX_SPLIT) toast(I18n.f("The first %d of %d channels", MAX_SPLIT, distinct));
+    }
+
+    /** How many channels the list has, counting several streams of one as one. */
+    static int channelCount(List<Channel> list) {
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        for (Channel c : list) keys.add(c.key());
+        return keys.size();
     }
 
     /** Asks for a group's name with the form of My channels. */
@@ -6402,7 +6558,8 @@ public class MainActivity extends Activity {
     private void saveLast() {
         if (panes[0].channel == null) return;
         try {
-            statePrefs.edit().putString("last", panes[0].channel.toJson().toString()).apply();
+            // With the stream it is tied to in a group (a group can hold several of the channel's).
+            statePrefs.edit().putString("last", panes[0].channel.toJsonWithStream().toString()).apply();
         } catch (JSONException ignored) {
         }
     }
@@ -6973,7 +7130,7 @@ public class MainActivity extends Activity {
         Pane p = active();
         Channel current = p.channel;
         if (current == null) return;
-        String number = p.playlist.size() > 1 ? (p.playIndex + 1) + "    " : "";
+        String number = p.playlist.size() > 1 && p.playIndex >= 0 ? (p.playIndex + 1) + "    " : "";
         infoName.setText(number + current.name + (channelGroups.contains(current.key()) ? "   📁" : ""));
         infoBadges.removeAllViews();
         infoBadges.setGravity(healthShown() && healthCorner().equals("top-left") ? Gravity.END : Gravity.START);
@@ -7497,7 +7654,7 @@ public class MainActivity extends Activity {
             quickRow("📡  " + I18n.t("Switch stream"), streamSourceLabel(), this::chooseStreamSource);
         }
         final View[] groupsRow = {null};
-        List<String> in = channelGroups.namesWith(ch.key());
+        List<String> in = channelGroups.namesWith(ch, active().sourceIndex);
         groupsRow[0] = quickRow("📁  " + I18n.t("Groups"), in.isEmpty() ? I18n.t("Not in a group") : String.join(Channel.BETWEEN, in),
                 () -> {
                     int at = quickMenuRows.indexOfChild(groupsRow[0]);
@@ -7927,8 +8084,10 @@ public class MainActivity extends Activity {
             zapDirection = delta;
             java.util.Set<String> onScreen = multiView() ? channelsOnScreen() : null;
             int n = playlist.size();
+            // Not in the list (a search or filter left it out): the first channel, or with -1 the last.
+            int from = playIndex >= 0 ? playIndex : delta > 0 ? -1 : n;
             for (int step = 1; step <= n; step++) {
-                int i = Math.floorMod(playIndex + delta * step, n);
+                int i = Math.floorMod(from + delta * step, n);
                 Channel c = playlist.get(i);
                 if (onScreen != null && !canAddStream(c, onScreen)) continue;
                 if (skipping && (i == playIndex || stats.recentlyFailed(c))) continue;
@@ -8899,7 +9058,7 @@ public class MainActivity extends Activity {
 
         TextView sub = text(12, MUTED, false);
         sub.setText(KeyHints.row(I18n.t("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back"),
-                I18n.t("Hold ▲  ·  jump to the top of the list")));
+                I18n.t("Hold ▲ ▼  ·  jump by letter")));
         sub.setPadding(0, dp(3), 0, dp(12));
         panel.addView(sub);
 
@@ -9160,7 +9319,7 @@ public class MainActivity extends Activity {
             BrowseResult found = browseResult(d, q, true);
             splitPickerCountries.addAll(found.rows);
             splitPickerChannels.addAll(found.channels);
-            sortForDisplay(splitPickerChannels, false);
+            sortForDisplay(splitPickerChannels);
             fillBrowseChips(d, found, true);
             if (!q.isEmpty()) splitPickerEmpty.setText(I18n.f("No channels or countries match “%s”.", q));
         }
@@ -9193,14 +9352,11 @@ public class MainActivity extends Activity {
                         ListCursor cursor = new ListCursor(splitPickerCountries, splitPickerChannels,
                                 splitPickerList.getSelectedItemPosition());
                         java.util.Comparator<Channel> order = displayOrder();
-                        if (order == null) splitPickerChannels.addAll(matches);
-                        else {
-                            List<Channel> sorted = new ArrayList<>(matches);
-                            sorted.sort(order);
-                            List<Channel> merged = mergeSorted(splitPickerChannels, sorted, order);
-                            splitPickerChannels.clear(); // played from a copy of it, never from this one
-                            splitPickerChannels.addAll(merged);
-                        }
+                        List<Channel> sorted = new ArrayList<>(matches);
+                        sorted.sort(order);
+                        List<Channel> merged = mergeSorted(splitPickerChannels, sorted, order);
+                        splitPickerChannels.clear(); // played from a copy of it, never from this one
+                        splitPickerChannels.addAll(merged);
                         splitPickerAdapter.notifyDataSetChanged();
                         if (pickerFocusWhenLoaded) {
                             pickerFocusWhenLoaded = false;
@@ -9367,9 +9523,10 @@ public class MainActivity extends Activity {
                 if (down) moveGuide(k == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
                 return true;
             }
-            // Holding ▲ jumps to the top, as in every list.
-            if (k == KeyEvent.KEYCODE_DPAD_UP && down && e.getRepeatCount() > 0) {
-                if (e.getRepeatCount() == 1) guideList.setSelection(0);
+            // Holding ▲ ▼ jumps by letter, as in every list.
+            if (holdLetterKey(e, guideList, Collections.emptyList(), guideChannels)) return true;
+            if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (down) moveGuideRow(k == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
                 return true;
             }
             if (isOk(k)) { // OK plays (again: full screen), holding it shows the channel's groups
@@ -9496,6 +9653,7 @@ public class MainActivity extends Activity {
                 if (down) listPickerJumpLetter(k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
                 return true;
             }
+            if (listPickerFixed >= 0 && holdLetterKey(e, listPickerList, this::listPickerLetters, listPickerItems.size())) return true;
             if (k == KeyEvent.KEYCODE_DPAD_UP && down
                     && listPickerList.getSelectedItemPosition() <= 0) return true;
             if (k == KeyEvent.KEYCODE_DPAD_DOWN && down
@@ -9631,20 +9789,17 @@ public class MainActivity extends Activity {
             }
         }
 
-        // Holding ↑: in the menu, jump straight to the TV / Radio switch; in a list, to its top.
-        if (k == KeyEvent.KEYCODE_DPAD_UP && down && !fullscreen) {
-            if (e.getRepeatCount() > 0 && leftList.hasFocus()) {
-                if (e.getRepeatCount() == 1) {
-                    // Park the menu highlight at its top (Search, Groups, Recent, …).
-                    leftList.setSelection(0);
-                    (radioMode ? modeRadio : modeTv).requestFocus();
-                }
-                return true;
-            } else if (e.getRepeatCount() > 0 && channelList.hasFocus()) {
-                if (e.getRepeatCount() == 1) channelList.setSelection(0);
-                return true;
+        // Holding ↑ in the menu jumps straight to the TV / Radio switch; holding ↑ ↓ in a list, by letter.
+        if (k == KeyEvent.KEYCODE_DPAD_UP && down && !fullscreen && e.getRepeatCount() > 0 && leftList.hasFocus()) {
+            if (e.getRepeatCount() == 1) {
+                // Park the menu highlight at its top (Search, Groups, Recent, …).
+                leftList.setSelection(0);
+                (radioMode ? modeRadio : modeTv).requestFocus();
             }
+            return true;
         }
+        if (!fullscreen && !splitPickerShowing() && channelList.hasFocus()
+                && holdLetterKey(e, channelList, shownCountries, shown)) return true;
 
         if (splitPickerShowing()) {
             View f = getCurrentFocus();
@@ -9703,11 +9858,8 @@ public class MainActivity extends Activity {
                 }
                 return true;
             }
-            // Holding ↑ jumps to the top of the list, as in the guide; the rest of the hold stays there.
-            if (f == splitPickerList && k == KeyEvent.KEYCODE_DPAD_UP && down && e.getRepeatCount() > 0) {
-                if (e.getRepeatCount() == 1) splitPickerList.setSelection(0);
-                return true;
-            }
+            // Holding ↑ ↓ jumps by letter, as in the channel list.
+            if (f == splitPickerList && holdLetterKey(e, splitPickerList, splitPickerCountries, splitPickerChannels)) return true;
             if (f == splitPickerList && k == KeyEvent.KEYCODE_DPAD_UP && down
                     && splitPickerList.getSelectedItemPosition() <= 0) {
                 pickerFilterTarget(splitPickerTab == TAB_BROWSE ? splitPickerSearch : splitPickerTabs.getChildAt(splitPickerTab)).requestFocus();
@@ -10015,10 +10167,9 @@ public class MainActivity extends Activity {
             }
             Channel c = channels().get(position);
             h.number.setText(String.valueOf(position + 1));
-            Channel now = current();
-            boolean playing = now != null && c.key().equals(now.key());
+            boolean playing = playingRow(c);
             h.name.setText(playing ? "▶  " + c.name : c.name);
-            h.meta.setText(c.meta());
+            h.meta.setText(resultMeta(c, pop));
             h.star.setText(channelGroups.contains(c.key()) ? "📁" : "");
             images.load(c.logo, h.logo, 160);
             return row;

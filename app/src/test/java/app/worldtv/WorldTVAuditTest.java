@@ -375,7 +375,7 @@ public class WorldTVAuditTest {
         assertTrue(g.toggle("News", tv, -1));
         assertFalse(g.toggle("Favorites", tv, -1));
         assertTrue(g.contains(tv.key()));
-        assertEquals(java.util.Arrays.asList("News"), g.namesWith(tv.key()));
+        assertEquals(java.util.Arrays.asList("News"), g.namesWith(tv, -1));
         assertEquals(java.util.Arrays.asList("News"), g.names(false));
         assertEquals(java.util.Arrays.asList("Favorites"), g.names(true));
         assertFalse(g.rename("News", "favorites"));
@@ -724,19 +724,83 @@ public class WorldTVAuditTest {
         g.toggle("News", c, 1);
         g.toggle("Any", c, -1);
         g = new ChannelGroups(prefs, "Favorites");
-        assertEquals(1, g.get("News", c.key()).groupStream());
+        assertEquals(1, g.get("News", c, 1).groupStream());
         assertEquals("Stream 2 of 2  ·  A  ·  480p", g.list("News", false).get(0).meta()); // named like in the stream list
-        assertEquals(-1, g.get("Any", c.key()).groupStream());
+        assertEquals(-1, g.get("Any", c, -1).groupStream());
         assertEquals(-1, c.groupStream());
         assertEquals(-1, g.everything(false).get(0).groupStream());
         g.setStreams(key -> "https://gone.example/"); // not one of its streams
-        assertEquals(-1, g.get("Any", c.key()).groupStream());
+        assertEquals(-1, g.get("Any", c, -1).groupStream());
         g.setStreams(key -> "https://x.example/1"); // only where it isn't known yet
-        assertEquals(0, new ChannelGroups(prefs, "Favorites").get("Any", c.key()).groupStream());
-        assertEquals(1, g.get("News", c.key()).groupStream());
+        assertEquals(0, new ChannelGroups(prefs, "Favorites").get("Any", c, 0).groupStream());
+        assertEquals(1, g.get("News", c, 1).groupStream());
         Recents recents = new Recents(new MemoryPrefs());
-        recents.add(g.get("News", c.key()));
+        recents.add(g.get("News", c, 1));
         assertEquals("2 streams  ·  720p / 480p", recents.list(false, 5).get(0).meta());
+    }
+
+    /** Owner (2026-12-16): a group holds streams, not channels, and can hold several streams of one channel. */
+    @Test
+    public void aGroupHoldsStreamsSeveralOfAChannelEachByItself() throws Exception {
+        Channel c = new Channel(false, "a", "A");
+        c.sources.add(new Channel.Source("https://x.example/1", null, null, "720p", "East", false));
+        c.sources.add(new Channel.Source("https://x.example/2", null, null, "480p", "West", false));
+        c.sources.add(new Channel.Source("https://x.example/3", null, null, "480p", "North", false));
+        Channel one = new Channel(false, "b", "B");
+        one.sources.add(new Channel.Source("https://y.example/", null, null, "720p", null, false));
+        MemoryPrefs prefs = new MemoryPrefs();
+        ChannelGroups g = new ChannelGroups(prefs, "Favorites");
+        g.add("News");
+        assertTrue(g.toggle("News", c, 0));
+        assertTrue(g.toggle("News", one, -1));
+        assertTrue(g.toggle("News", c, 2)); // a second stream of the same channel: added, not taken out
+        g = new ChannelGroups(prefs, "Favorites"); // as saved
+        List<Channel> news = g.list("News", false);
+        assertEquals(3, news.size());
+        assertEquals(0, news.get(0).groupStream());
+        assertEquals("b", news.get(1).id);
+        assertEquals(2, news.get(2).groupStream()); // in the order added
+        assertEquals(java.util.Arrays.asList("News"), g.namesWith(c, 0));
+        assertEquals(java.util.Arrays.asList("News"), g.namesWith(c, 2));
+        assertEquals(java.util.Collections.emptyList(), g.namesWith(c, 1)); // that stream isn't in it
+        assertEquals(java.util.Arrays.asList("News"), g.namesWith(one, -1));
+        assertEquals("Stream 3 of 3  ·  North  ·  480p", g.get("News", c, 2).meta());
+        // Taking one stream out leaves the other.
+        assertFalse(g.toggle("News", c, 0));
+        assertEquals(java.util.Collections.emptyList(), g.namesWith(c, 0));
+        assertEquals(java.util.Arrays.asList("News"), g.namesWith(c, 2));
+        assertTrue(g.contains(c.key())); // the 📁 mark: a stream of it is in a group
+        assertEquals(2, new ChannelGroups(prefs, "Favorites").list("News", false).size());
+        assertFalse(g.toggle("News", c, 2));
+        assertFalse(g.contains(c.key()));
+        assertEquals(1, g.everything(false).size());
+
+        // One added by an older version without its stream counts for each stream, and goes out as one.
+        g.add("Old");
+        assertTrue(g.toggle("Old", c, -1));
+        assertEquals(java.util.Arrays.asList("Old"), g.namesWith(c, 1));
+        assertFalse(g.toggle("Old", c, 1));
+        assertEquals(java.util.Collections.emptyList(), g.namesWith(c, -1));
+        // Tied to a stream later, it keeps its place, and isn't there twice when that stream is there already.
+        assertTrue(g.toggle("Old", c, -1));
+        assertTrue(g.toggle("Old", one, -1));
+        assertEquals(1, g.setStream("Old", c.key(), "https://x.example/2").groupStream());
+        assertEquals(java.util.Arrays.asList("a", "b"), idsOf(g.list("Old", false)));
+        assertEquals(1, g.list("Old", false).get(0).groupStream());
+        // Saved by an older version with the channel twice, untied and tied to stream 2: tying the first drops it.
+        prefs.edit().putString("groups", new org.json.JSONArray().put(new org.json.JSONObject().put("name", "Twice")
+                .put("channels", new org.json.JSONArray().put(c.toJsonWithStream())
+                        .put(c.withStream("https://x.example/2").toJsonWithStream()))).toString()).commit();
+        g = new ChannelGroups(prefs, "Favorites");
+        assertEquals(2, g.list("Twice", false).size());
+        assertEquals(1, g.setStream("Twice", c.key(), "https://x.example/2").groupStream());
+        assertEquals(1, g.list("Twice", false).size());
+    }
+
+    private static List<String> idsOf(List<Channel> list) {
+        List<String> out = new ArrayList<>();
+        for (Channel c : list) out.add(c.id);
+        return out;
     }
 
     @Test
@@ -760,9 +824,31 @@ public class WorldTVAuditTest {
         assertEquals("News / Business  ·  Stream 6 of 6  ·  X West  ·  576p", c.meta(5));
     }
 
+    /** Owner (2026-12-16): with a country or category filter set, the rows don't repeat it. */
+    @Test
+    public void rowsLeaveOutTheCountryOrCategoryAFilterAlreadyNames() {
+        Channel c = new Channel(false, "x", "X");
+        c.country = "FR";
+        c.countryName = "France";
+        c.tags = "News / Business";
+        c.sources.add(new Channel.Source("https://x.example/", null, null, "720p", null, false));
+        String flag = Util.flag("FR") + " ";
+        assertEquals(flag + "France  ·  News / Business  ·  720p", c.meta());
+        assertEquals(flag + "France  ·  News / Business  ·  720p", c.meta(true, true));
+        assertEquals("News / Business  ·  720p", c.meta(false, true));
+        assertEquals(flag + "France  ·  720p", c.meta(true, false));
+        assertEquals("720p", c.meta(false, false));
+        // Tied to one of several streams (the Guide's rows, a group's): the same leaves out the same.
+        c.sources.add(new Channel.Source("https://x.example/2", null, null, "1080p", "X 2", false));
+        Channel tied = c.withStream("https://x.example/2");
+        assertEquals(flag + "France  ·  News / Business  ·  Stream 2 of 2  ·  X 2  ·  1080p", tied.meta(true, true));
+        assertEquals("Stream 2 of 2  ·  X 2  ·  1080p", tied.meta(false, false));
+        assertEquals(flag + "France  ·  Stream 2 of 2  ·  X 2  ·  1080p", tied.meta(true, false));
+    }
+
     @Test
     public void guidesShareSearchFirstMenuAndModeSpecificLabels() {
-        List<Group> tv = new java.util.ArrayList<>(Group.menu(false)), radio = Group.menu(true);
+        List<Group> tv = new java.util.ArrayList<>(Group.menu(false)), radio = new java.util.ArrayList<>(Group.menu(true));
         assertEquals(Group.SEARCH, tv.get(0).type);
         // The program guide is TV's own (radio stations publish none), right above the globe.
         int guide = -1;
@@ -771,7 +857,15 @@ public class WorldTVAuditTest {
         assertEquals(Group.RECENT, tv.get(guide + 2).type);
         assertEquals(Group.GROUPS, tv.get(guide + 3).type); // owner: Groups right below Recent
         assertEquals(Group.CUSTOM, tv.get(guide + 4).type);
+        // Radio has Popular worldwide (listener counts, which TV has none of), right above Stats (owner).
+        int popular = -1;
+        for (int i = 0; i < radio.size(); i++) if (radio.get(i).type == Group.POPULAR) popular = i;
+        assertEquals(Group.CUSTOM, radio.get(popular - 1).type);
+        assertEquals(Group.STATS, radio.get(popular + 1).type);
+        for (Group g : tv) assertNotEquals(Group.POPULAR, g.type);
+        for (Group g : radio) assertNotEquals(Group.GUIDE, g.type);
         tv.remove(guide);
+        radio.remove(popular);
         assertEquals(tv.size(), radio.size());
         for (int i = 0; i < tv.size(); i++) {
             Group t = tv.get(i), r = radio.get(i);
@@ -1776,13 +1870,146 @@ public class WorldTVAuditTest {
     }
 
     @Test
-    public void namesAreListedUnderTheirLetterWithoutAccents() {
-        assertEquals('O', MainActivity.firstLetter("Österreich"));
-        assertEquals('E', MainActivity.firstLetter("état"));
-        assertEquals('C', MainActivity.firstLetter("Côte d'Ivoire"));
-        assertEquals('B', MainActivity.firstLetter("brazil"));
-        assertEquals(0, MainActivity.firstLetter(""));
-        assertEquals(0, MainActivity.firstLetter(null));
+    public void namesAreListedUnderTheirLetterAsListsSortThem() {
+        assertEquals('O', LetterJump.letter("Österreich"));
+        assertEquals('E', LetterJump.letter("état"));
+        assertEquals('C', LetterJump.letter("Côte d'Ivoire"));
+        assertEquals('B', LetterJump.letter("brazil"));
+        // Leading signs don't count, as in the A–Z sort; every name starting with a digit is one stop, #.
+        assertEquals('D', LetterJump.letter("_DEEJAY"));
+        assertEquals('D', LetterJump.letter("- DJ"));
+        assertEquals('#', LetterJump.letter(".977"));
+        assertEquals('#', LetterJump.letter("1+1"));
+        assertEquals('#', LetterJump.letter("24 Horas"));
+        assertEquals('#', LetterJump.letter(""));
+        assertEquals('#', LetterJump.letter(null));
+        assertEquals('Ж', LetterJump.letter("жара"));
+        // Where the menu language sorts a letter by itself, it is a stop of its own: Ñ in Spanish.
+        assertEquals('N', LetterJump.letter("Ñandú"));
+        try {
+            I18n.set("es");
+            assertEquals('Ñ', LetterJump.letter("Ñandú"));
+            assertEquals('E', LetterJump.letter("état"));
+        } finally {
+            I18n.set("en");
+        }
+    }
+
+    @Test
+    public void listsSortByNameIgnoringAccentsAndLeadingSignsAndInOrderListsStayAsTheyAre() {
+        List<Channel> list = new ArrayList<>();
+        for (String n : new String[]{"Zulu", "_DEEJAY", "état", "Alpha", "Écho", "beta"}) list.add(new Channel(true, n, n));
+        I18n.sortByName(list);
+        List<String> names = new ArrayList<>();
+        for (Channel c : list) names.add(c.name);
+        assertEquals(Arrays.asList("Alpha", "beta", "_DEEJAY", "Écho", "état", "Zulu"), names);
+        // Sorting a sorted list again keeps it (ties too, in their order).
+        Channel same1 = new Channel(true, "s1", "Same"), same2 = new Channel(true, "s2", "same");
+        List<Channel> again = new ArrayList<>(Arrays.asList(list.get(0), same2, same1, list.get(5)));
+        List<Channel> before = new ArrayList<>(again);
+        I18n.sortByName(again);
+        assertEquals(before, again);
+        // A list in reverse order is not taken for sorted.
+        List<Channel> reverse = new ArrayList<>(list);
+        Collections.reverse(reverse);
+        I18n.sortByName(reverse);
+        assertEquals(list, reverse);
+    }
+
+    private static LetterJump.Index letters(int folders, String... names) {
+        return new LetterJump.Index(names.length, folders, i -> names[i]);
+    }
+
+    @Test
+    public void holdingUpOrDownStepsAnAToZListLetterByLetterAndStopsAtTheEnds() {
+        // A folder row above the channels, then # A A B B B C Z
+        LetterJump.Index l = letters(1, "🇫🇷  France", "1+1", "Abc", "Alpha", "Beta", "Bravo", "Bulgar", "Charlie", "Zulu");
+        assertEquals(1, l.step(0, 1));   // from the folder: the first letter (#)
+        assertEquals(2, l.step(1, 1));   // # -> A
+        assertEquals(4, l.step(2, 1));   // A -> B, from the first A
+        assertEquals(4, l.step(3, 1));   // and from inside A
+        assertEquals(7, l.step(5, 1));   // B -> C
+        assertEquals(8, l.step(7, 1));   // C -> Z
+        assertEquals(-1, l.step(8, 1));  // the end: no wrap
+        assertEquals(4, l.step(6, -1));  // up from inside B: the start of B first
+        assertEquals(2, l.step(4, -1));  // then the start of A
+        assertEquals(1, l.step(2, -1));  // then #
+        assertEquals(0, l.step(1, -1));  // then the top, the folder
+        assertEquals(-1, l.step(0, -1)); // the top: no wrap
+        assertEquals(-1, l.step(-1, 1));
+        assertEquals(LetterJump.NONE, l.letter(0));
+        assertEquals('B', l.letter(5));
+        // The last letter steps on to the last row.
+        LetterJump.Index tail = letters(0, "Alpha", "Zed", "Zero");
+        assertEquals(1, tail.step(0, 1));
+        assertEquals(2, tail.step(1, 1));
+    }
+
+    @Test
+    public void letterJumpsGoAToZWhateverOrderTheListIsIn() {
+        // Most played first: Zed, Bob, Ann, then the rest A–Z. Steps still go # A B C … Z.
+        LetterJump.Index l = letters(0, "Zed", "Bob", "Ann", "Bill", "Carl", "9 News");
+        assertArrayEquals(new char[]{'#', 'A', 'B', 'C', 'Z'}, l.letters);
+        assertArrayEquals(new int[]{5, 2, 1, 4, 0}, l.first);
+        assertEquals(1, l.step(2, 1));   // A -> the first B, above it
+        assertEquals(4, l.step(3, 1));   // B -> C
+        assertEquals(0, l.step(4, 1));   // C -> Z, the first row
+        assertEquals(-1, l.step(0, 1));  // after Z: the end (the last row is #, back where the hold began)
+        assertEquals(1, l.step(3, -1));  // up from a later B: the first B
+        assertEquals(2, l.step(1, -1));  // from the first B: A
+        assertEquals(5, l.step(2, -1));  // from A: #
+        assertEquals(-1, l.step(5, -1)); // from #: the end (the top row is Z)
+
+        // Holding a key through such a list always comes to an end, a letter at a time, never back and forth.
+        for (String[] names : new String[][]{{"Carl", "Ann", "Bob"}, {"Zed", "Bob", "Ann", "Bill", "Carl", "9 News"},
+                {"Bob", "Ann", "Bob", "Ann"}}) {
+            LetterJump.Index list = letters(0, names);
+            for (int start = 0; start < names.length; start++) {
+                for (int dir : new int[]{1, -1}) {
+                    int at = start, steps = 0;
+                    StringBuilder path = new StringBuilder(String.valueOf(at));
+                    for (int next = list.step(at, dir); next >= 0; next = list.step(at, dir)) {
+                        at = next;
+                        path.append(' ').append(at);
+                        assertTrue(java.util.Arrays.toString(names) + " held " + dir + ": " + path, ++steps <= names.length);
+                    }
+                }
+            }
+        }
+
+        // Digits come before every letter, Latin or not.
+        assertArrayEquals(new char[]{'#', 'Ж'}, letters(0, "Жара", "1TV").letters);
+    }
+
+    @Test
+    public void aHeldKeyMovesRowsForAMomentThenStepsALetterEveryQuarterSecond() {
+        LetterJump hold = new LetterJump();
+        assertEquals(LetterJump.MOVE, hold.key(1000, 1000, 0));   // a press moves a row
+        assertEquals(LetterJump.MOVE, hold.key(1000, 1500, 1));   // the first repeats too
+        assertEquals(LetterJump.MOVE, hold.key(1000, 1699, 5));
+        assertEquals(LetterJump.STEP, hold.key(1000, 1700, 6));   // held 0.7 s: a letter
+        assertEquals(LetterJump.WAIT, hold.key(1000, 1750, 7));   // repeats in between wait
+        assertEquals(LetterJump.WAIT, hold.key(1000, 1949, 11));
+        assertEquals(LetterJump.STEP, hold.key(1000, 1950, 12));  // a quarter second later: the next letter
+        // A new press starts again with rows.
+        assertEquals(LetterJump.MOVE, hold.key(5000, 5000, 0));
+        assertEquals(LetterJump.MOVE, hold.key(5000, 5600, 3));
+        assertEquals(LetterJump.STEP, hold.key(5000, 5710, 6));
+    }
+
+    @Test
+    public void aListsLettersAreReadOnceAndEachStepIsQuick() {
+        int n = 20000;
+        String[] names = new String[n];
+        for (int i = 0; i < n; i++) names[i] = (char) ('A' + i * 26 / n) + "Station " + i;
+        int[] reads = {0};
+        LetterJump.Index l = new LetterJump.Index(n, 0, i -> { reads[0]++; return names[i]; });
+        assertEquals(n, reads[0]);
+        assertEquals(26, l.letters.length);
+        int at = 0, steps = 0;
+        while ((at = l.step(at, 1)) >= 0) steps++;
+        assertEquals(26, steps); // B … Z, then the last row
+        assertEquals(n, reads[0]); // stepping never reads the names again
     }
 
     @Test
@@ -2036,6 +2263,13 @@ public class WorldTVAuditTest {
         assertFalse(I18n.countryMatches("US", "United States", ""));
     }
 
+    /** The stream played until t, then stalls: what the watch does about it in the next minute, and when. */
+    private static long[] stallAfterPlaying(StallWatch w, long t) {
+        w.ready();
+        w.buffering(t);
+        return tickUntilAction(w, t + 1_000, t + 60_000, false, 15_000);
+    }
+
     /** Checks once a second, as the app does, until the watch acts; returns when and what. */
     private static long[] tickUntilAction(StallWatch w, long from, long to, boolean growing, long capMs) {
         for (long t = from; t <= to; t += 1_000) {
@@ -2082,6 +2316,42 @@ public class WorldTVAuditTest {
         // Not buffering: nothing to do.
         w.ready();
         assertArrayEquals(new long[]{-1, StallWatch.Step.WAIT.ordinal()}, tickUntilAction(w, 601_000, 700_000, false, 10_000));
+    }
+
+    /** Owner (2026-12-16): never reload for ever, or the failed-stream handling would never come. */
+    @Test
+    public void aStreamThatKeepsStallingEveryMinuteFailsOverInTheEnd() {
+        int fail = StallWatch.Step.FAIL.ordinal(), reload = StallWatch.Step.RELOAD.ordinal();
+        StallWatch w = new StallWatch();
+        w.start(0);
+        w.ready();
+        // Plays for about a minute after each reload, then stalls: one reload every 75 s, never 3 within 3 minutes.
+        long t = 0;
+        int reloads = 0;
+        long[] act;
+        while (true) {
+            t += 60_000;
+            act = stallAfterPlaying(w, t);
+            assertNotEquals(-1, act[0]);
+            t = act[0];
+            if (act[1] != reload) break;
+            reloads++;
+            assertTrue("still reloading after " + t / 1000 + " s", t < 30 * 60_000);
+        }
+        assertEquals(fail, act[1]);
+        assertEquals(StallWatch.MAX_RELOADS_LONG, reloads);
+        assertTrue("failed over after " + t / 1000 + " s", t <= StallWatch.LONG_WINDOW_MS);
+
+        // An occasional stall during a long watch, every 4 minutes, keeps being reloaded.
+        w.start(0);
+        w.ready();
+        t = 0;
+        for (int i = 0; i < 12; i++) {
+            t += 240_000;
+            act = stallAfterPlaying(w, t);
+            assertEquals("stall " + i + " at " + t / 1000 + " s", reload, act[1]);
+            t = act[0];
+        }
     }
 
     @Test
@@ -2637,7 +2907,6 @@ public class WorldTVAuditTest {
         assertEquals("Later", a[1].title);
         assertEquals("Now & then", Guide.now(a, t).title);
         assertEquals("Later", Guide.next(a, t).title);
-        assertEquals(1 / 3f, Guide.now(a, t).progress(t), 0.001);
         assertNull(Guide.now(a, a[1].stop));
         assertNull(Guide.next(a, a[1].stop));
         assertNull(Guide.next(null, t));

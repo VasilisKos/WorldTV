@@ -16,6 +16,12 @@ final class StallWatch {
     /** At most this many reloads within {@link #RELOAD_WINDOW_MS}; after that the stream fails over. */
     static final int MAX_RELOADS = 3;
     static final long RELOAD_WINDOW_MS = 180_000;
+    /**
+     * And at most this many within {@link #LONG_WINDOW_MS}: a stream that stalls every minute or so, playing in
+     * between, would otherwise never use up the short budget and be reloaded for ever instead of failing over.
+     */
+    static final int MAX_RELOADS_LONG = 6;
+    static final long LONG_WINDOW_MS = 600_000;
     /** Pause before reloading after an error, times the reloads already made in the window. */
     static final long RETRY_STEP_MS = 2_000;
 
@@ -99,10 +105,17 @@ final class StallWatch {
 
     /** Behind the live window can occur even before the first picture. Share the same retry budget. */
     boolean retryLiveEdge(long now) {
-        while (!reloads.isEmpty() && now - reloads.peekFirst() >= RELOAD_WINDOW_MS) reloads.pollFirst();
-        if (reloads.size() >= MAX_RELOADS) return false;
+        while (!reloads.isEmpty() && now - reloads.peekFirst() >= LONG_WINDOW_MS) reloads.pollFirst();
+        if (recentReloads(now) >= MAX_RELOADS || reloads.size() >= MAX_RELOADS_LONG) return false;
         reloads.addLast(now);
         return true;
+    }
+
+    /** Reloads within {@link #RELOAD_WINDOW_MS}. */
+    private int recentReloads(long now) {
+        int n = 0;
+        for (long t : reloads) if (now - t < RELOAD_WINDOW_MS) n++;
+        return n;
     }
 
     /**
@@ -113,7 +126,7 @@ final class StallWatch {
      */
     long retryAfterError(long now) {
         if (!takeReload(now)) return -1;
-        return RETRY_STEP_MS * reloads.size();
+        return RETRY_STEP_MS * recentReloads(now);
     }
 
     /**

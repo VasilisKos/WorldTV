@@ -5,6 +5,8 @@ import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import android.os.SystemClock;
+import android.view.KeyEvent;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
@@ -131,12 +133,99 @@ public class GuideLoadingTest {
         }
     }
 
+    /**
+     * Owner (2026-12-16): a bigger preview picture, large enough that one channel row drops off the list compared
+     * with the old 108 dp one, and no progress bar beside it (the rows show how far along).
+     */
+    @Test
+    public void thePreviewIsBiggerAndHasNoProgressBarBesideIt() {
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            AtomicReference<String> size = new AtomicReference<>(), bars = new AtomicReference<>(), rows = new AtomicReference<>();
+            scenario.onActivity(a -> {
+                View slot = (View) Reach.field(a, "guideSlot");
+                float dp = a.getResources().getDisplayMetrics().density;
+                // Whole rows the list shows now, and would show with the old preview's height given back to it.
+                ListView list = (ListView) Reach.field(a, "guideList");
+                View row = list.getChildAt(0);
+                int step = row.getHeight() + list.getDividerHeight();
+                int now = list.getHeight() / step, before = (list.getHeight() + slot.getHeight() - Math.round(108 * dp)) / step;
+                rows.set(before + " -> " + now);
+                size.set(Math.round(slot.getWidth() / dp) + "x" + Math.round(slot.getHeight() / dp));
+                List<View> plain = new ArrayList<>();
+                collectPlainViews((View) slot.getParent(), slot, plain);
+                bars.set(plain.size() + " " + plain);
+            });
+            String[] wh = size.get().split("x");
+            int w = Integer.parseInt(wh[0]), h = Integer.parseInt(wh[1]);
+            assertTrue("the preview should be bigger than the old 192x108 dp: " + size.get(), w >= 240);
+            assertEquals("the preview should stay 16:9: " + size.get(), w * 9 / 16f, h, 2);
+            assertTrue("nothing but text should sit beside the preview: " + bars.get(), bars.get().startsWith("0 "));
+            String[] r = rows.get().split(" -> ");
+            assertEquals("one channel row should drop off the list: " + rows.get(), 1, Integer.parseInt(r[0]) - Integer.parseInt(r[1]));
+        }
+    }
+
+    /** Owner (2026-12-16): no Guide row is cut off at the bottom (or top), at the start or after moving down. */
+    @Test
+    public void everyGuideRowShowsWhole() {
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            scenario.onActivity(a -> guide(a).requestFocus());
+            SystemClock.sleep(500);
+            assertEquals("", cutRows(scenario));
+            for (int i = 0; i < 20; i++) InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            SystemClock.sleep(500);
+            AtomicReference<Integer> at = new AtomicReference<>();
+            scenario.onActivity(a -> at.set(guide(a).getSelectedItemPosition()));
+            assertEquals("each ▼ should move one row", 20, at.get().intValue());
+            assertEquals("", cutRows(scenario));
+            for (int i = 0; i < 3; i++) InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+            SystemClock.sleep(300);
+            assertEquals("", cutRows(scenario));
+            // Jumping by letter lands on whole rows too.
+            Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_DOWN, 1500, GuideLoadingTest::guide);
+            SystemClock.sleep(300);
+            assertEquals("", cutRows(scenario));
+        }
+    }
+
+    /** The rows only partly on screen, as "row: top..bottom of height". */
+    private static String cutRows(ActivityScenario<MainActivity> scenario) {
+        AtomicReference<String> cut = new AtomicReference<>();
+        scenario.onActivity(a -> {
+            ListView list = guide(a);
+            StringBuilder b = new StringBuilder();
+            if (list.getChildCount() < 3) b.append("only ").append(list.getChildCount()).append(" rows");
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View row = list.getChildAt(i);
+                if (row.getTop() < 0 || row.getBottom() > list.getHeight()) {
+                    b.append(list.getFirstVisiblePosition() + i).append(": ").append(row.getTop()).append("..")
+                            .append(row.getBottom()).append(" of ").append(list.getHeight()).append("; ");
+                }
+            }
+            cut.set(b.toString());
+        });
+        return cut.get();
+    }
+
+    private static ListView guide(MainActivity a) {
+        return (ListView) Reach.field(a, "guideList");
+    }
+
+    /** Views that are neither text nor a group of views (a bar), other than the preview's own slot. */
+    private static void collectPlainViews(View v, View slot, List<View> out) {
+        if (v == slot || v instanceof TextView) return;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collectPlainViews(g.getChildAt(i), slot, out);
+        } else if (v.getVisibility() == View.VISIBLE) {
+            out.add(v);
+        }
+    }
+
     /** TV, with the catalog read, the Guide open and its first files checked. */
     private static ActivityScenario<MainActivity> openGuide() {
         ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class);
-        scenario.onActivity(a -> Reach.call(a, "switchMode", false));
-        assertTrue("the channel list never loaded",
-                Reach.waitFor(scenario, a -> ((TvRepository) Reach.field(a, "tv")).data() != null));
+        Reach.tv(scenario);
         scenario.onActivity(a -> Reach.call(a, "showGuide"));
         assertTrue("the Guide never filled", Reach.waitFor(scenario,
                 a -> filters(a).getChildCount() > 0 && !(boolean) Reach.field(a, "checkingGuides"), 120_000));

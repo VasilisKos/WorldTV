@@ -14,13 +14,26 @@ import java.util.Set;
 
 /**
  * Named groups of channels and stations; one can be in several. Channels are stored whole (name, logo, stream
- * URLs) so groups work even before the channel list loads. A channel with several streams is tied to the one that
- * was added, because streams can have different content.
+ * URLs) so groups work even before the channel list loads. What is added is a stream: a channel with several is
+ * tied to the one that was added, because streams can have different content, and several of its streams can be
+ * in one group, each an entry of its own (owner, 2026-12-16).
  */
 final class ChannelGroups {
     private static final class Entry {
         String name;
+        /** By {@link #entryKey}: the channel, and the stream it is tied to. */
         final LinkedHashMap<String, Channel> channels = new LinkedHashMap<>();
+    }
+
+    /** An entry's key: the channel's, and the address of the stream it is tied to, if any. */
+    static String entryKey(Channel c) {
+        return c.groupStream() < 0 ? c.key() : c.key() + "\n" + c.groupStreamUrl();
+    }
+
+    /** The key of this stream of the channel (-1, or a channel with one stream: the channel). */
+    private static String entryKey(Channel c, int stream) {
+        return stream < 0 || stream >= c.sources.size() || c.sources.size() < 2 ? c.key()
+                : c.key() + "\n" + c.sources.get(stream).url;
     }
 
     private final SharedPreferences prefs;
@@ -52,7 +65,7 @@ final class ChannelGroups {
         for (int i = 0; channels != null && i < channels.length(); i++) {
             try {
                 Channel c = Channel.fromJsonWithStream(channels.getJSONObject(i));
-                e.channels.put(c.key(), c);
+                e.channels.put(entryKey(c), c);
             } catch (JSONException ignored) {
             }
         }
@@ -72,10 +85,10 @@ final class ChannelGroups {
 
     private void index() {
         keys.clear();
-        for (Entry e : all) keys.addAll(e.channels.keySet());
+        for (Entry e : all) for (Channel c : e.channels.values()) keys.add(c.key());
     }
 
-    /** Whether the channel is in any group. */
+    /** Whether the channel (any of its streams) is in any group. */
     boolean contains(String key) {
         return keys.contains(key);
     }
@@ -105,10 +118,17 @@ final class ChannelGroups {
         return out;
     }
 
-    List<String> namesWith(String key) {
+    /** The groups this stream of the channel is in (stream -1: a channel with one stream). */
+    List<String> namesWith(Channel c, int stream) {
         List<String> out = new ArrayList<>();
-        for (Entry e : all) if (e.channels.containsKey(key)) out.add(e.name);
+        for (Entry e : all) if (find(e, c, stream) != null) out.add(e.name);
         return out;
+    }
+
+    /** The entry of this stream, or one an older version added without saying which stream. */
+    private static Channel find(Entry e, Channel c, int stream) {
+        Channel tied = e.channels.get(entryKey(c, stream));
+        return tied != null ? tied : e.channels.get(c.key());
     }
 
     List<Channel> list(String name, boolean radio) {
@@ -146,24 +166,31 @@ final class ChannelGroups {
         return true;
     }
 
-    /** The channel as it is in the group, or null. */
-    Channel get(String name, String key) {
+    /** This stream of the channel as it is in the group, or null. */
+    Channel get(String name, Channel c, int stream) {
         Entry e = find(name);
-        return e == null ? null : e.channels.get(key);
+        return e == null ? null : find(e, c, stream);
     }
 
     /**
-     * @param stream which of the channel's streams to add, or -1 when it has only one
-     * @return true if the channel is now in the group
+     * Adds this stream of the channel to the group, or takes it out; its other streams stay as they are.
+     *
+     * @param stream which of the channel's streams, or -1 when it has only one
+     * @return true if the stream is now in the group
      */
     boolean toggle(String name, Channel c, int stream) {
         Entry e = find(name);
         if (e == null) return false;
-        boolean added = e.channels.remove(c.key()) == null;
-        if (added) e.channels.put(c.key(), c.withStream(stream < 0 || c.sources.size() < 2 ? null : c.sources.get(stream).url));
+        Channel there = find(e, c, stream);
+        if (there != null) {
+            e.channels.remove(entryKey(there));
+        } else {
+            Channel tied = c.withStream(stream < 0 || c.sources.size() < 2 ? null : c.sources.get(stream).url);
+            e.channels.put(entryKey(tied), tied);
+        }
         index();
         save();
-        return added;
+        return there == null;
     }
 
     /**
@@ -177,7 +204,16 @@ final class ChannelGroups {
         if (c == null) return null;
         Channel tied = c.withStream(url);
         if (tied.groupStream() < 0) return c;
-        e.channels.put(key, tied); // keeps its place
+        String tiedKey = entryKey(tied);
+        // In its place: the map is built again with the new key where the old one was (and once, if that stream
+        // was in the group by itself already).
+        LinkedHashMap<String, Channel> next = new LinkedHashMap<>();
+        for (java.util.Map.Entry<String, Channel> x : e.channels.entrySet()) {
+            if (x.getKey().equals(key)) next.put(tiedKey, tied);
+            else next.put(x.getKey(), x.getValue());
+        }
+        e.channels.clear();
+        e.channels.putAll(next);
         save();
         return tied;
     }

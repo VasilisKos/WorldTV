@@ -3,6 +3,7 @@ package app.worldtv;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -11,7 +12,6 @@ import android.widget.TextView;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
-import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -32,8 +32,7 @@ public class LeftMenuTest {
     /** Start on the browse screen: an earlier test may have left WorldTV in the Guide, which it would reopen over the menu. */
     @Before
     public void startOnTheMenu() {
-        InstrumentationRegistry.getInstrumentation().getTargetContext()
-                .getSharedPreferences("worldtv_state", android.content.Context.MODE_PRIVATE).edit().remove("leftOff").commit();
+        Reach.startOnTheMenu();
     }
 
     @Test
@@ -58,6 +57,21 @@ public class LeftMenuTest {
                 if (m.getLastVisiblePosition() == m.getCount() - 1 && last.getBottom() <= m.getHeight()) fit.set("fits");
             });
             assertEquals("every TV menu entry should show without scrolling", "fits", fit.get());
+            // Radio has as many entries (Popular worldwide for the Guide): they fit too.
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            assertTrue("the radio menu never loaded", Reach.waitFor(scenario, a -> {
+                ListView m = menu(a);
+                return m.getCount() > 0 && ((Group) m.getItemAtPosition(m.getCount() - 4)).type == Group.POPULAR && m.getChildCount() > 0;
+            }));
+            SystemClock.sleep(500);
+            scenario.onActivity(a -> {
+                ListView m = menu(a);
+                View last = m.getChildAt(m.getChildCount() - 1);
+                fit.set(m.getLastVisiblePosition() == m.getCount() - 1 && last.getBottom() <= m.getHeight() ? "fits"
+                        : "last visible " + m.getLastVisiblePosition() + " of " + (m.getCount() - 1) + ", bottom " + last.getBottom() + " of " + m.getHeight());
+            });
+            assertEquals("every radio menu entry should show without scrolling", "fits", fit.get());
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
             assertTrue("menu entries (" + menuSize.get() + " px) are smaller than channel names (" + channelSize.get() + " px)",
                     menuSize.get() >= channelSize.get());
 

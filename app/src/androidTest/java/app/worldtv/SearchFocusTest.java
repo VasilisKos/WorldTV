@@ -11,6 +11,7 @@ import android.widget.ListView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -24,6 +25,12 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 @RunWith(AndroidJUnit4.class)
 public class SearchFocusTest {
+
+    /** Search & browse, not another list an earlier test left open (such as Popular worldwide). */
+    @Before
+    public void startOnTheMenu() {
+        Reach.startOnTheMenu();
+    }
 
     @Test
     public void typingAgainAfterAnEmptySearchKeepsTheHighlightInTheBox() throws Exception {

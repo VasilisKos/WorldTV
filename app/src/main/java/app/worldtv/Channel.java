@@ -192,8 +192,16 @@ public class Channel {
 
     /** The line under the name in lists: what the channel has to offer. */
     public String meta() {
-        if (groupStream() >= 0) return meta(groupStream());
-        StringBuilder sb = about();
+        return meta(true, true);
+    }
+
+    /**
+     * The same, leaving out the country or the categories when a filter in use already names them (every row
+     * would say the same).
+     */
+    String meta(boolean country, boolean categories) {
+        if (groupStream() >= 0) return meta(groupStream(), country, categories);
+        StringBuilder sb = about(country, categories);
         List<Integer> streams = streams(-1);
         if (streams.size() > 1) sep(sb).append(I18n.f("%d streams", streams.size()));
         String qualities = qualities(streams);
@@ -205,9 +213,13 @@ public class Channel {
 
     /** The line under the name while it plays: only what is true of the stream on screen. */
     String meta(int stream) {
-        if (stream < 0 || stream >= sources.size()) return locked(about(), allGeoBlocked());
+        return meta(stream, true, true);
+    }
+
+    private String meta(int stream, boolean country, boolean categories) {
+        if (stream < 0 || stream >= sources.size()) return locked(about(country, categories), allGeoBlocked());
         Source s = sources.get(stream);
-        StringBuilder sb = about();
+        StringBuilder sb = about(country, categories);
         if (sources.size() > 1) return sep(sb).append(streamLabel(stream)).toString();
         if (s.label != null && !s.label.isEmpty() && !s.label.equals(name)) sep(sb).append(s.label);
         if (s.quality != null && !s.quality.isEmpty()) sep(sb).append(s.quality);
@@ -231,10 +243,14 @@ public class Channel {
     }
 
     private StringBuilder about() {
+        return about(true, true);
+    }
+
+    private StringBuilder about(boolean withCountry, boolean withCategories) {
         StringBuilder sb = new StringBuilder();
-        if (!countryName.isEmpty()) sb.append(Util.flag(country)).append(' ').append(I18n.country(country, countryName));
+        if (withCountry && !countryName.isEmpty()) sb.append(Util.flag(country)).append(' ').append(I18n.country(country, countryName));
         // Channels saved by older versions have commas between their categories.
-        if (!tags.isEmpty()) sep(sb).append(tags.replace(", ", BETWEEN));
+        if (withCategories && !tags.isEmpty()) sep(sb).append(tags.replace(", ", BETWEEN));
         return sb;
     }
 
