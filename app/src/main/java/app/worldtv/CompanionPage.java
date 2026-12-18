@@ -57,8 +57,7 @@ details>b{display:block;margin-top:8px}.bad{color:var(--bad)}#sessions pre{margi
 .plot{display:flex;gap:8px;margin:14px 0 4px}
 .scale{display:flex;flex-direction:column;justify-content:space-between;height:144px;margin:-7px 0;font-size:12px;line-height:14px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .chart{flex:1;min-width:0;display:flex;height:130px;border-bottom:1px solid var(--line);background:linear-gradient(var(--line) 1px,transparent 1px) 0 0/100% 25%}
-.chart>div{flex:1;min-width:0;display:flex;justify-content:center;align-items:end;padding:0 2px;border-radius:8px}
-.chart>div.now{background:var(--field);box-shadow:inset 0 0 0 1px var(--acc)}
+.chart>div{flex:1;min-width:0;display:flex;justify-content:center;align-items:end;padding:0 2px}
 .chart span{width:100%;max-width:22px;min-height:2px;background:var(--card2);border-radius:3px}
 .reading{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:14px;font-variant-numeric:tabular-nums}
 .reading span:first-of-type{color:var(--acc)}.reading span:last-of-type{color:RADIO_COLOR}
@@ -175,7 +174,7 @@ function chart(title,{bars:series,step},monthly){
  const now=monthly?new Date().getMonth():series.length-1;
  series.forEach(([a,b],i)=>{
   const day=monthly?months[i]:i===13?'Today':i===12?'Yesterday':(13-i)+' days ago';
-  const col=el('div',undefined,i===now?'now':undefined),bar=el('span'),tv='TV '+duration(a),radio='Radio '+duration(b);
+  const col=el('div'),bar=el('span'),tv='TV '+duration(a),radio='Radio '+duration(b);
   col.setAttribute('role','img');col.setAttribute('aria-label',day+' · '+tv+' · '+radio);
   bar.style.height=100*(a+b)/peak+'%';
   if(a+b)bar.style.background='linear-gradient(to top,var(--acc) '+100*a/(a+b)+'%,RADIO_COLOR 0)';

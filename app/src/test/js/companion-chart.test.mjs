@@ -34,6 +34,10 @@ test('the charts have a time scale in the step the app sends', () => {
     assert.equal(bars[0], 100 * 40 / 45 + '%', 'the tallest bar reaches 40 of the scale\'s 45 minutes');
     assert.equal(bars[1], '0%');
 
+    // Owner (2026-12-17): no box around today's bar; the reading under the chart names today.
+    assert.deepEqual(find(box, 'chart').children.map(c => c.className), ['', '', ''], 'a bar in a box of its own');
+    assert.ok(!page.includes('.chart>div.now'), 'the page still draws a box around a bar');
+
     const hours = page_().chart('Month by month', {bars: [[150 * min, 0]], step: 60 * min}, true);
     assert.deepEqual(find(hours, 'scale').children.map(s => s.textContent), ['3 h', '2 h', '1 h', '0']);
 });
