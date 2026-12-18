@@ -4954,7 +4954,12 @@ public class MainActivity extends Activity {
                 if (request == loadToken) setRadioGroups(fr);
                 else if (!fr.isEmpty()) {
                     radioCountries = fr;
-                    if (onSearchPage()) fillRecentSearches("");
+                    if (onSearchPage()) {
+                        fillRecentSearches("");
+                        // Search & browse opened before the countries came: its title names the chosen one now.
+                        resultsTitle = radioResultsTitle(filterQuery(false));
+                        updateTitle();
+                    }
                 }
             });
         });
@@ -5314,15 +5319,18 @@ public class MainActivity extends Activity {
         }
         setChipRowVisible(browseCountryRow, false);
         RadioBrowse.Query stations = radioBrowse.query(q, broadcastLang());
+        loadPaged(token, radioResultsTitle(q), matchCountries(q), stations, q.isEmpty() ? I18n.t("No stations found.")
+                : I18n.f("No stations match “%s”.", q));
+    }
+
+    /** Radio's Search & browse title, named like TV's: the search, the country, then the genre and broadcast language in use. */
+    private String radioResultsTitle(String q) {
         Group country = radioCountry();
-        // Named like TV's: the country, then the genre and broadcast language in use.
         String genre = radioBrowse.genre(), lang = broadcastLang();
         String filters = (genre != null ? Channel.KINDS + categoryLabel(genre) : "")
                 + (lang.equals("any") ? "" : Channel.KINDS + broadcastLangName(lang));
-        String title = !q.isEmpty() ? "🔍  “" + q + "”" + (country != null ? Channel.KINDS + country.label : "") + filters
+        return !q.isEmpty() ? "🔍  “" + q + "”" + (country != null ? Channel.KINDS + country.label : "") + filters
                 : (country != null ? country.label : "🌍  " + I18n.t("All countries")) + filters; // as TV's
-        loadPaged(token, title, matchCountries(q), stations, q.isEmpty() ? I18n.t("No stations found.")
-                : I18n.f("No stations match “%s”.", q));
     }
 
     // ------------------------------------------------------------------ search & browse (TV)
@@ -6257,7 +6265,8 @@ public class MainActivity extends Activity {
                         if (token != loadToken) return;
                         if (first[0]) {
                             first[0] = false;
-                            setResults(title, countries, page, emptyMessage);
+                            // The title as it is now: the countries may have come since, naming the chosen one.
+                            setResults(resultsTitle, countries, page, emptyMessage);
                             loadingMore = true;
                             updateTitle();
                             randomOnceLoaded(token);
