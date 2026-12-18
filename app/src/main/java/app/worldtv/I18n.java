@@ -605,6 +605,7 @@ final class I18n {
         m("Checking for updates…", "Buscando actualizaciones…", "Recherche de mises à jour…", "Suche nach Updates…", "Procurando atualizações…", "Ricerca di aggiornamenti…");
         m("Downloading the update…", "Descargando la actualización…", "Téléchargement de la mise à jour…", "Update wird heruntergeladen…", "Baixando a atualização…", "Download dell'aggiornamento…");
         m("Couldn't update the channel list", "No se pudo actualizar la lista de canales", "Impossible de mettre à jour la liste des chaînes", "Senderliste konnte nicht aktualisiert werden", "Não foi possível atualizar a lista de canais", "Impossibile aggiornare l'elenco dei canali");
+        m("Couldn't update the stations", "No se pudieron actualizar las emisoras", "Impossible de mettre à jour les stations", "Die Sender konnten nicht aktualisiert werden", "Não foi possível atualizar as estações", "Impossibile aggiornare le stazioni");
         // ---- Stats
         m("Stats", "Estadísticas", "Statistiques", "Statistik", "Estatísticas", "Statistiche");
         m("Time spent watching and listening on this TV", "Tiempo de TV y radio en este televisor", "Temps passé à regarder et écouter sur cette TV", "Seh- und Hörzeit auf diesem Fernseher", "Tempo assistindo e ouvindo nesta TV", "Tempo di visione e ascolto su questa TV");

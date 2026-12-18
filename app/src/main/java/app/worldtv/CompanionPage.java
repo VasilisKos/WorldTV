@@ -157,6 +157,7 @@ window.addEventListener('hashchange',show);
 function duration(ms){
  const m=Math.floor(ms/60000);
  return m>=60?Math.floor(m/60)+' h '+m%60+' min':m||!ms?m+' min':'<1 min'}
+function days(n){return n+(n===1?' day':' days')} // as the app says it: "1 day"
 function card(title,rows){
  const box=el('div',undefined,'card');box.append(el('h2',title));
  for(const [label,value] of rows){
@@ -191,7 +192,7 @@ function renderStats(box,d){
   return panel}
  pair(mode('TV',d.tv),mode('Radio',d.radio));
  box.append(chart('Last 14 days',d.days,false));
- pair(card('Habits',[['Current streak',d.streak+' days'],['Longest streak',d.best+' days'],['Daily average · active days in last 30',duration(d.average)]]),
+ pair(card('Habits',[['Current streak',days(d.streak)],['Longest streak',days(d.best)],['Daily average · active days in last 30',duration(d.average)]]),
  card('Stream failures',d.failures.length?d.failures.map(([n,f,t])=>[n,f+' of '+t]):[['No failures recorded','']]));
  const u=[['Today',d.data.today],['Last 7 days',d.data.week],['This month',d.data.month],['Total',d.data.total]];
  if(d.data.split)u.push(['TV / Radio',d.data.split]);
@@ -201,7 +202,7 @@ function renderStats(box,d){
   const rows=times(d.countries).map(([c,t],i)=>['#'+(i+1)+' · '+(names&&/^[A-Z]{2}$/.test(c)?names.of(c):c),t]);
   box.append(card('Countries explored · '+rows.length,rows))}
  box.append(el('h2',d.year+' in WorldTV','grp'),chart('Month by month',d.months,true));
- const recap=[['Data used',d.data.year],['Active days',d.active],['Longest streak',d.yearBest+' days']]; // as in the app's recap
+ const recap=[['Data used',d.data.year],['Active days',d.active],['Longest streak',days(d.yearBest)]]; // as in the app's recap
  if(d.busiest)recap.push(['Busiest day · '+d.busiest,duration(d.peak)]);
  box.append(card('Year highlights',recap));pair(mode('TV',d.tv,true),mode('Radio',d.radio,true))}
 function renderLibrary(box,sections){

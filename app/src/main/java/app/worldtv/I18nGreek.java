@@ -330,6 +330,7 @@ final class I18nGreek {
         g("Checking for updates…", "Έλεγχος για ενημερώσεις…");
         g("Downloading the update…", "Λήψη της ενημέρωσης…");
         g("Couldn't update the channel list", "Η λίστα καναλιών δεν ανανεώθηκε");
+        g("Couldn't update the stations", "Δεν ήταν δυνατή η ενημέρωση των σταθμών");
 
         // ---- Stats
         g("Stats", "Στατιστικά");

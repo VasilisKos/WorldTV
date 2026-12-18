@@ -1123,8 +1123,9 @@ public class MainActivity extends Activity {
     }
 
     /** What failed is skipped, hidden or shown otherwise now: the lists, counts and Guide show it so. */
-    private void showFailedAnew() {
-        radioCounts.clear(); // counted without the ones that failed
+    /** What the lists show changed (streams that failed, lists downloaded again): the lists on screen show it. */
+    private void showListsAnew() {
+        radioCounts.clear(); // counted again
         reopenCurrentGroup();
         updateNowPlaying(); // counts the streams
         if (guideShowing()) fillGuide();
@@ -1318,18 +1319,18 @@ public class MainActivity extends Activity {
         choice("hideFailed", "Hide streams that failed", "Channels and stations that didn't play the last time",
                 ON_OFF, new String[]{"On", "Off"}, "off", () -> {
                     syncHiddenStreams();
-                    showFailedAnew();
+                    showListsAnew();
                 });
         choice("skipFailedDays", "Skip failed streams for", "How long a channel or station that didn't play is passed over before it's tried again",
                 SKIP_FAILED_DAYS, new String[]{I18n.f("%d days", 7), I18n.f("%d days", 30), I18n.f("%d days", 90), "Forever"},
                 String.valueOf(Stats.DEFAULT_SKIP_DAYS), () -> {
-                    if (applySkipFailed()) showFailedAnew(); // the same choice again changes nothing
+                    if (applySkipFailed()) showListsAnew(); // the same choice again changes nothing
                 });
         clearAction("Restore failed streams", "Restore", () -> I18n.t(stats.hasFailing() ? "Brings back channels and stations that were skipped or hidden because they failed"
                 : "No failed streams"), stats::hasFailing, () -> {
                     stats.forgetFailing();
                     toast(I18n.t("Failed streams restored"));
-                    showFailedAnew(); // also when restored from the website
+                    showListsAnew(); // also when restored from the website
                 });
 
         header("Playback");
@@ -3397,16 +3398,16 @@ public class MainActivity extends Activity {
         @Override
         protected void onDraw(Canvas c) {
             float d = getResources().getDisplayMetrics().density;
-            float w = getWidth(), h = getHeight();
-            float labelH = 22 * d, top = 10 * d, base = h - labelH;
-            float left = scaleW + 10 * d;
+            float w = getWidth() - getPaddingRight(), h = getHeight();
+            float labelH = 22 * d, top = 14 * d, base = h - labelH;
+            float scaleX = getPaddingLeft() + scaleW, left = scaleX + 10 * d;
             paint.setTextAlign(Paint.Align.RIGHT);
             for (int i = 0; i < marks.length; i++) {
                 float y = base - (base - top) * i / (marks.length - 1);
                 paint.setColor(i == 0 ? 0x22FFFFFF : 0x14FFFFFF);
                 c.drawRect(left, y, w, y + Math.max(1, d), paint);
                 paint.setColor(MUTED);
-                c.drawText(marks[i], scaleW, y + 4 * d, paint);
+                c.drawText(marks[i], scaleX, y + 4 * d, paint);
             }
             int n = data.size();
             float slot = (w - left) / n, bw = Math.min(slot * 0.62f, 26 * d), rad = 3 * d;
@@ -4915,10 +4916,15 @@ public class MainActivity extends Activity {
         if (tvLoading) return;
         tvLoading = true;
         if (force) busy.start("tv", I18n.t("Updating the channel list…")); // the first time, the list itself says so
-        setGroups(new ArrayList<>(), null, false);
-        loadToken++;
-        setChannels(I18n.t("TV channels"), new ArrayList<>(),
-                I18n.t("Loading the channel list…\nThe first launch takes a little longer."));
+        // Downloaded again while a list is there (Refresh channel list): the menu and the list stay as they are,
+        // the highlight too, until the new list takes the old one's place (owner, 2026-12-17).
+        final boolean inPlace = force && tv.data() != null && !groups.isEmpty();
+        if (!inPlace) {
+            setGroups(new ArrayList<>(), null, false);
+            loadToken++;
+            setChannels(I18n.t("TV channels"), new ArrayList<>(),
+                    I18n.t("Loading the channel list…\nThe first launch takes a little longer."));
+        }
         runBg(() -> {
             String err = null;
             long started = SystemClock.elapsedRealtime();
@@ -4945,6 +4951,10 @@ public class MainActivity extends Activity {
                 List<Group> named = radioCountries.isEmpty() ? null : radio.cachedCountries();
                 if (named != null) radioCountries = named;
                 if (radioMode) return;
+                if (inPlace) {
+                    if (error == null) showListsAnew();
+                    return;
+                }
                 buildTvGroups();
                 if (error != null && tv.data() == null) {
                     loadToken++;
@@ -5017,13 +5027,36 @@ public class MainActivity extends Activity {
     }
 
     private void setRadioGroups(List<Group> countries) {
+        takeRadioCountries(countries);
+        setGroups(Group.menu(true), "search", true);
+    }
+
+    private void takeRadioCountries(List<Group> countries) {
         radioCountries = countries;
         if (!statePrefs.contains("radioCountry") && leftOff != null && leftOff.optBoolean("radio")) {
             for (Group g : countries) if (g.id.equals(leftOff.optString("list"))) radioBrowse.country(g.id);
         }
         if (!countries.isEmpty() && radioBrowse.country() != null && radioCountry() == null) radioBrowse.country(null);
-        List<Group> g = Group.menu(true);
-        setGroups(g, "search", true);
+    }
+
+    /** Refresh stations with the stations there: their countries come again, then the list on screen. */
+    private void refreshRadioInPlace() {
+        runBg(() -> {
+            List<Group> found;
+            try {
+                found = radio.countries();
+            } catch (Exception e) {
+                Diagnostics.log("Radio countries failed: " + e);
+                found = null;
+            }
+            final List<Group> fr = found;
+            postUi(() -> {
+                busy.done("radio");
+                if (fr == null || fr.isEmpty()) toast(I18n.t("Couldn't update the stations"));
+                else takeRadioCountries(fr);
+                if (radioMode) showListsAnew();
+            });
+        });
     }
 
     private String deviceCountry() {
@@ -6623,9 +6656,12 @@ public class MainActivity extends Activity {
     private void refresh() {
         if (radioMode) {
             busy.start("radio", I18n.t("Updating the stations…"));
+            // As in TV: with the stations there, the menu and the list stay as they are until the new ones come.
+            boolean inPlace = !radioCountries.isEmpty() && !groups.isEmpty();
             clearRadio(() -> {
-                if (radioMode) buildRadioGroups();
-                else busy.done("radio"); // TV again meanwhile: the stations load when Radio opens
+                if (!radioMode) busy.done("radio"); // TV again meanwhile: the stations load when Radio opens
+                else if (inPlace) refreshRadioInPlace();
+                else buildRadioGroups();
             });
         } else {
             startTvLoad(true);

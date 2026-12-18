@@ -37,3 +37,12 @@ test('the charts have a time scale in the step the app sends', () => {
     const hours = page_().chart('Month by month', {bars: [[150 * min, 0]], step: 60 * min}, true);
     assert.deepEqual(find(hours, 'scale').children.map(s => s.textContent), ['3 h', '2 h', '1 h', '0']);
 });
+
+// Found while testing (2026-12-17): Habits said "1 days". One day is "1 day", as in the app.
+test('streaks of one day say "1 day"', () => {
+    const browser = page_();
+    assert.equal(browser.days(1), '1 day');
+    assert.equal(browser.days(0), '0 days');
+    assert.equal(browser.days(12), '12 days');
+    assert.ok(!/\+' days'/.test(script), 'a count of days written without days()');
+});
