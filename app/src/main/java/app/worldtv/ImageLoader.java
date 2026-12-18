@@ -13,7 +13,6 @@ import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -27,7 +26,7 @@ final class ImageLoader {
 
         @Override
         protected void entryRemoved(boolean evicted, String key, Bitmap old, Bitmap now) {
-            if (now == null) needDarkTile.remove(key); // worked out again if the picture is loaded again
+            if (now == null) tiles.remove(key); // worked out again if the picture is loaded again
         }
     };
     /**
@@ -52,12 +51,14 @@ final class ImageLoader {
     private final Handler main = new Handler(Looper.getMainLooper());
 
     /**
-     * Told each time a picture (or none) is shown: true for one that needs a dark tile behind it, as a white or
-     * cyan logo on a see-through background does ({@link LogoShade}), worked out once per picture as it is loaded, and as the
-     * light icon in place of a missing logo does.
+     * Told each time a picture (or none) is shown, with the tile it needs behind it ({@link LogoShade#tile}): the
+     * dark one for a white or cyan logo on a see-through background, the deep one for a logo in pale and middling
+     * colours alike, worked out once per picture as it is loaded; the dark one for the light icon in place of a
+     * missing logo; otherwise the light one.
      */
-    volatile java.util.function.BiConsumer<ImageView, Boolean> onShown;
-    private final Set<String> needDarkTile = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+    volatile java.util.function.BiConsumer<ImageView, Integer> onShown;
+    /** The tile each loaded logo needs, where it isn't the light one. */
+    private final java.util.Map<String, Integer> tiles = new java.util.concurrent.ConcurrentHashMap<>();
 
     ImageLoader(File folder) {
         this.folder = folder;
@@ -162,7 +163,7 @@ final class ImageLoader {
         if (hit != null) {
             // A row bound again (or a failed artwork falling back to an already-shown cached logo) avoids re-setting the bitmap.
             if (!showing(iv, hit)) iv.setImageBitmap(hit);
-            shown(iv, needDarkTile.contains(key));
+            shown(iv, tiles.getOrDefault(key, LogoShade.LIGHT_TILE));
             return;
         }
         // From this station's logo to a song's art, or from one song's art to the next: the picture stays until the
@@ -170,7 +171,7 @@ final class ImageLoader {
         boolean keepStationLogo = sameStation || (alt != null && key(alt, maxPx).equals(previous));
         if (!keepStationLogo) {
             if (iv.getDrawable() != null) iv.setImageDrawable(null);
-            shown(iv, false); // a reused row: the light tile while the next picture loads
+            shown(iv, LogoShade.LIGHT_TILE); // a reused row: the light tile while the next picture loads
         }
         if (pool.isShutdown()) return; // the screen is closing
         if (!pending.attach(key, iv, none, alt)) return;
@@ -195,7 +196,8 @@ final class ImageLoader {
                         int[] px = new int[w * h];
                         bmp.getPixels(px, 0, w, 0, 0, w, h);
                         int[] box = LogoShade.drawing(px, w, h);
-                        if (LogoShade.needsDarkTile(px, w, box)) needDarkTile.add(key);
+                        int tile = LogoShade.tile(px, w, box);
+                        if (tile != LogoShade.LIGHT_TILE) tiles.put(key, tile);
                         bmp = trimmed(bmp, box);
                     }
                     if (bmp == null) { // not a picture (an error page, for one): not kept for a month either
@@ -225,7 +227,7 @@ final class ImageLoader {
                             else showNone(target, opt.none);
                         } else {
                             if (!showing(target, result)) target.setImageBitmap(result);
-                            shown(target, needDarkTile.contains(key));
+                            shown(target, tiles.getOrDefault(key, LogoShade.LIGHT_TILE));
                         }
                     }
                 });
@@ -248,9 +250,9 @@ final class ImageLoader {
         return d instanceof BitmapDrawable && ((BitmapDrawable) d).getBitmap() == bmp;
     }
 
-    private void shown(ImageView iv, boolean dark) {
-        java.util.function.BiConsumer<ImageView, Boolean> tell = onShown;
-        if (tell != null) tell.accept(iv, dark);
+    private void shown(ImageView iv, int tile) {
+        java.util.function.BiConsumer<ImageView, Integer> tell = onShown;
+        if (tell != null) tell.accept(iv, tile);
     }
 
     /** The icon for no picture, made only when one is missing; the same one already showing is kept. */
@@ -260,13 +262,13 @@ final class ImageLoader {
         } else if (!(iv.getDrawable() instanceof GlyphDrawable) || !((GlyphDrawable) iv.getDrawable()).glyph.equals(none)) {
             iv.setImageDrawable(new GlyphDrawable(none));
         }
-        shown(iv, none != null); // after the icon is in: whoever is told looks at what the view shows now
+        shown(iv, none != null ? LogoShade.DARK_TILE : LogoShade.LIGHT_TILE); // after the icon is in: whoever is told looks at what the view shows now
     }
 
     void clearCache() {
         cache.evictAll();
         art.evictAll();
-        needDarkTile.clear();
+        tiles.clear();
         failed.clear();
     }
 

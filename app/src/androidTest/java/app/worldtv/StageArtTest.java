@@ -105,4 +105,48 @@ public class StageArtTest {
             scenario.onActivity(a -> Reach.call(a, "switchMode", false));
         }
     }
+
+    /** The station's picture once it has loaded, its size known. */
+    private static boolean stationPictureShown(MainActivity a, Channel c) {
+        ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
+        return ImageLoader.key(c.logo, 400).equals(art.getTag()) && art.getDrawable() instanceof android.graphics.drawable.BitmapDrawable
+                && art.getWidth() > 0 && !art.isLayoutRequested();
+    }
+
+    /**
+     * Owner (2026-12-17): 011.fm's House of Hair has a square picture, solid to its edges, which sat small in its box.
+     * It fills the box as album art does; BBC Radio 1's logo, a drawing on a see-through square, keeps its margin.
+     */
+    @Test
+    public void aSquareStationPictureFillsItsBoxAndALogoKeepsItsMargin() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Channel hair = new Channel(true, "011fm-house-of-hair", "011.fm - House of Hair");
+            hair.logo = "https://cdn-profiles.tunein.com/s296038/images/logoq.jpg";
+            hair.sources.add(new Channel.Source("https://listen.011fm.com/stream16", null, null, null, null, false));
+            Channel bbc = new Channel(true, "bbc-radio-1", "BBC Radio 1");
+            bbc.logo = "https://cdn-radiotime-logos.tunein.com/s24939q.png";
+            bbc.sources.add(new Channel.Source("http://as-hls-ww-live.akamaized.net/pool_01505109/live/ww/bbc_radio_one/bbc_radio_one.isml/bbc_radio_one-audio%3d128000.norewind.m3u8", null, null, null, null, false));
+            scenario.onActivity(a -> {
+                Reach.call(a, "switchMode", true);
+                Reach.call(a, "play", Collections.singletonList(hair), 0, true);
+            });
+            assertTrue("House of Hair's picture never showed", Reach.waitFor(scenario, a -> stationPictureShown(a, hair), 60_000));
+            scenario.onActivity(a -> {
+                ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
+                View box = (View) art.getParent();
+                assertEquals("the square picture has a margin", 0, art.getPaddingLeft() + art.getPaddingTop() + art.getPaddingRight() + art.getPaddingBottom());
+                assertEquals("the square picture doesn't fill its box", ImageView.ScaleType.CENTER_CROP, art.getScaleType());
+                assertEquals(box.getWidth(), art.getWidth());
+                Reach.call(a, "play", Collections.singletonList(bbc), 0, true);
+            });
+            assertTrue("BBC Radio 1's logo never showed", Reach.waitFor(scenario, a -> stationPictureShown(a, bbc), 60_000));
+            scenario.onActivity(a -> {
+                ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
+                assertTrue("the see-through logo lost its margin", art.getPaddingLeft() > 0);
+                assertEquals(ImageView.ScaleType.FIT_CENTER, art.getScaleType());
+            });
+            Reach.exitFullScreen(scenario);
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+        }
+    }
 }

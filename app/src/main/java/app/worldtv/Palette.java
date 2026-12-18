@@ -20,6 +20,8 @@ final class Palette {
             TEXT = 0xFFF2F4F5, MUTED = 0xFF8B949E, LOGO_BG = 0xFFDCE1E8,
             /** The tile behind a logo too pale for LOGO_BG (LogoShade): apart from the rows' fills, so the tile still shows. */
             LOGO_DARK_BG = 0xFF3A4556,
+            /** The tile behind a logo in pale and middling colours alike, which LOGO_DARK_BG would lose too (LogoShade). */
+            LOGO_DEEP_BG = 0xFF1F242C,
             /**
              * Radio in Stats' charts, beside ACCENT for TV (the companion website draws them the same), and the
              * countries you've played something from on Stats' globe.

@@ -21,10 +21,12 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.database.DataSetObserver;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -292,8 +294,8 @@ public class MainActivity extends Activity {
         backupRestore = new BackupRestore(prefs, stats);
         prefs.registerOnSharedPreferenceChangeListener(prefsWatch);
         images = new ImageLoader(new File(getCacheDir(), "logos"));
-        images.onShown = (iv, dark) -> {
-            shadeLogoTile(iv, dark);
+        images.onShown = (iv, tile) -> {
+            shadeLogoTile(iv, tile);
             if (iv == radioStageLogo) fitStageArt();
         };
         File guideDir = new File(getFilesDir(), "guide");
@@ -8180,12 +8182,15 @@ public class MainActivity extends Activity {
     private String stageArtwork;
 
     /**
-     * The radio page's picture: album art fills its whole box, to the rounded corners; a station's logo (or the
-     * icon in place of one) sits on the box's tile with a margin, whatever its shape.
+     * The radio page's picture: album art fills its whole box, to the rounded corners, and so does a station's
+     * picture that is a square solid to its edges, a cover of its own; any other logo (or the icon in place of one)
+     * sits on the box's tile with a margin.
      */
     private void fitStageArt() {
-        boolean art = stageArtwork != null && ImageLoader.key(stageArtwork, RADIO_ART_PX).equals(radioStageLogo.getTag());
         Drawable now = radioStageLogo.getDrawable();
+        boolean art = now == stageShown ? stageShownArt // the same picture again: looked at already
+                : stageArtwork != null && ImageLoader.key(stageArtwork, RADIO_ART_PX).equals(radioStageLogo.getTag())
+                || fillsSquare(now);
         if (now != stageShown && stageShown != null && now != null && radioStage.isShown()) {
             // The picture before stays on top, as it looked, and fades away over the new one.
             styleStageArt(radioStageLogoBefore, stageShownArt);
@@ -8198,6 +8203,15 @@ public class MainActivity extends Activity {
         stageShown = now;
         stageShownArt = art;
         styleStageArt(radioStageLogo, art);
+    }
+
+    /** Whether a picture is a square solid to its edges ({@link LogoShade#fillsSquare}); an icon never is. */
+    private static boolean fillsSquare(Drawable d) {
+        if (!(d instanceof BitmapDrawable)) return false;
+        Bitmap b = ((BitmapDrawable) d).getBitmap();
+        if (b == null || b.isRecycled()) return false;
+        return !b.hasAlpha() ? LogoShade.fillsSquare(b.getWidth(), b.getHeight(), (x, y) -> 0xFF000000)
+                : LogoShade.fillsSquare(b.getWidth(), b.getHeight(), b::getPixel);
     }
 
     static final long STAGE_ART_FADE_MS = 450;
@@ -8905,22 +8919,25 @@ public class MainActivity extends Activity {
         GradientDrawable bg = round(LOGO_BG, 0, 0);
         bg.setCornerRadius(dp(6));
         logo.setBackground(bg);
-        logoTiles.put(logo, false);
+        logoTiles.put(logo, LogoShade.LIGHT_TILE);
         return logo;
     }
 
-    /** The logo tiles in rows, and whether each is dark now (for a pale logo); forgotten with their rows. */
-    private final Map<ImageView, Boolean> logoTiles = new java.util.WeakHashMap<>();
+    /** The logo tiles in rows, and the tile each shows now (LogoShade's); forgotten with their rows. */
+    private final Map<ImageView, Integer> logoTiles = new java.util.WeakHashMap<>();
+
+    /** The colour of each of LogoShade's tiles: light, dark and deep. */
+    private static final int[] LOGO_TILES = {LOGO_BG, Palette.LOGO_DARK_BG, Palette.LOGO_DEEP_BG};
 
     /**
-     * A logo too pale for the light tile, and the light icon in place of a missing logo, get a dark tile; any
-     * other logo the light one (ImageLoader.onShown).
+     * A logo too pale for the light tile, and the light icon in place of a missing logo, get the dark tile, a logo
+     * in pale and middling colours alike the deep one; any other logo the light one (ImageLoader.onShown).
      */
-    private void shadeLogoTile(ImageView logo, boolean dark) {
-        Boolean now = logoTiles.get(logo);
-        if (now == null || now == dark) return;
-        logoTiles.put(logo, dark);
-        ((GradientDrawable) logo.getBackground()).setColor(dark ? Palette.LOGO_DARK_BG : LOGO_BG);
+    private void shadeLogoTile(ImageView logo, int tile) {
+        Integer now = logoTiles.get(logo);
+        if (now == null || now == tile) return;
+        logoTiles.put(logo, tile);
+        ((GradientDrawable) logo.getBackground()).setColor(LOGO_TILES[tile]);
     }
 
     /** A panel on the right over full screen (the options, Change channel), with the picture still in view beside it. */

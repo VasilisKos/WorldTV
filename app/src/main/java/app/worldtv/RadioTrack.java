@@ -15,8 +15,12 @@ final class RadioTrack {
 
     /** Matches key="value" attributes in iHeartRadio / Revma ICY StreamTitle strings. */
     private static final Pattern ATTR = Pattern.compile("([A-Za-z][A-Za-z0-9_]*)=\"([^\"]*)\"");
-    /** Leading marker for the embedded song title in Revma metadata. */
-    private static final Pattern TEXT_ATTR = Pattern.compile("(?:^|\\s)text=\"");
+    /** Where the song's own name starts in Revma metadata: text="…", or title="…" in the comma-separated form. */
+    private static final Pattern TEXT_ATTR = Pattern.compile("(?:^|[\\s,])(?:text|title)=\"");
+    /** The kind of spot, found even where the comma-separated form packs it into its url="…" field. */
+    private static final Pattern SPOT = Pattern.compile("song_spot=\"([^\"]*)\"");
+    /** iHeartRadio's catalog numbers for the track: any above 0 names a real recording. */
+    private static final Pattern TRACK_ID = Pattern.compile("(?:TPID|MediaBaseId|amgTrackId|itunesTrackId)=\"([1-9][0-9]*)\"");
 
     final String title;
     final String artwork;
@@ -50,7 +54,10 @@ final class RadioTrack {
         return new RadioTrack(combine(artist, title), artwork);
     }
 
-    /** Revma / iHeartRadio sends {@code Artist - text="Song" song_spot="M" MediaBaseId="..." amgArtworkURL="..."}. */
+    /**
+     * Revma / iHeartRadio sends {@code Artist - text="Song" song_spot="M" MediaBaseId="..." amgArtworkURL="..."}, or
+     * {@code title="Song",artist="Artist",url="song_spot="F" MediaBaseId="..." TPID="..." amgArtworkURL="...""}.
+     */
     private static boolean isRevma(String s) {
         return TEXT_ATTR.matcher(s).find()
                 && (s.contains("song_spot=\"") || s.contains("MediaBaseId=\"")
@@ -63,22 +70,33 @@ final class RadioTrack {
         String prefix = textStart.find() ? raw.substring(0, textStart.start()) : "";
         String artist = stripTrailingSeparator(prefix);
 
-        String song = null, spot = null, art = null;
+        String song = null, art = null;
         Matcher m = ATTR.matcher(raw);
         while (m.find()) {
             String key = m.group(1), val = m.group(2);
-            if ("text".equals(key)) song = clean(val);
-            else if ("song_spot".equals(key)) spot = val != null ? val.trim() : "";
-            else if ("amgArtworkURL".equals(key)) art = httpUrl(val);
+            if ("text".equals(key) || "title".equals(key)) song = clean(val);
+            else if ("artist".equals(key) && clean(val) != null) artist = clean(val);
+            else if ("amgArtworkURL".equals(key) && !isPlaceholder(val)) art = httpUrl(val);
         }
-        // Non-music spots ("T" talk/station liner, "O"/"A"/"S"/"B" commercials/promos) are not songs.
-        if (spot != null && !spot.isEmpty() && !"M".equalsIgnoreCase(spot)) {
+        Matcher spotMatch = SPOT.matcher(raw);
+        String spot = spotMatch.find() ? spotMatch.group(1).trim() : "";
+        // Spots other than music ("T" a station liner, "O" and others ads and promos) are not songs, unless they
+        // name a recording in iHeartRadio's catalog: KIIS FM marks some songs "F" (owner, 2026-12-17).
+        if (!spot.isEmpty() && !"M".equalsIgnoreCase(spot) && !TRACK_ID.matcher(raw).find()) {
             return EMPTY;
         }
         String artwork = art != null ? art : fallbackArtwork;
         String display = combine(artist, song);
         if (display == null && artwork == null) return EMPTY;
         return new RadioTrack(display, artwork);
+    }
+
+    /**
+     * iHeartRadio's stand-in for a song it has no art for, a pale grey heart on white, named in place of the art
+     * (Bruno Mars's Risk It All on KIIS FM, owner 2026-12-17): the station's logo shows instead.
+     */
+    private static boolean isPlaceholder(String url) {
+        return url.toLowerCase(Locale.ROOT).contains("assets.iheart.com/default/");
     }
 
     private static String combine(String artist, String song) {

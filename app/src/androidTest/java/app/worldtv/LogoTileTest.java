@@ -1,5 +1,6 @@
 package app.worldtv;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.graphics.Bitmap;
@@ -25,7 +26,9 @@ public class LogoTileTest {
     private static final String BBC_FOOD = "https://i.imgur.com/kcmHcSx.png", BBC_HOME = "https://i.imgur.com/rC0pi1D.png",
             BBC_DRAMA = "https://i.imgur.com/HctHhLL.png",
             ONE_EDGE = "https://images.open-epg.com/x1761.png", // a small white logo in the middle of a large see-through picture
-            EURONEWS = Reach.EURONEWS_LOGO; // dark letters on see-through
+            EURONEWS = Reach.EURONEWS_LOGO, // dark letters on see-through
+            // 102.7 KIIS FM: a pale grey FM, a magenta KIIS and a grey 102.7, on see-through (owner, 2026-12-17)
+            KIIS = "https://i.iheart.com/v3/re/assets.brands/61d4a04fc786e58c38995162?ops=gravity(%22center%22),contain(360,360)&quality=80";
 
     @Before
     public void startOnTheMenu() {
@@ -40,6 +43,8 @@ public class LogoTileTest {
             assertTrue("BBC Home & Garden", Color.luminance(tileAfter(scenario, null, BBC_HOME)) < 0.3f);
             assertTrue("BBC Drama", Color.luminance(tileAfter(scenario, null, BBC_DRAMA)) < 0.3f);
             assertTrue("Euronews", Color.luminance(tileAfter(scenario, null, EURONEWS)) > 0.7f);
+            assertEquals("KIIS FM: neither the light tile nor the dark one shows all its colours", Palette.LOGO_DEEP_BG,
+                    tileAfter(scenario, null, KIIS));
             // A row reused for another channel: back to the light tile with a dark logo, at once while it downloads
             // (not in memory: forgotten first, so this is the reset before a download, not the one from memory).
             scenario.onActivity(a -> ((ImageLoader) Reach.field(a, "images")).clearCache());

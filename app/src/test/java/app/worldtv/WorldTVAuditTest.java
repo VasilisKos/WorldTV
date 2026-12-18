@@ -2801,13 +2801,35 @@ public class WorldTVAuditTest {
     }
 
     private static boolean darkTile(int scale, String[] rows, int... characterAndColour) {
+        return tileOf(scale, rows, characterAndColour) == LogoShade.DARK_TILE;
+    }
+
+    /** The tile a logo drawn in characters (a space is see-through) gets, at {@code scale} pixels a character. */
+    private static int tileOf(int scale, String[] rows, int... characterAndColour) {
         int width = rows[0].length() * scale, height = rows.length * scale;
         int[] px = new int[width * height];
         for (int i = 0; i < px.length; i++) {
             char c = rows[i / width / scale].charAt(i % width / scale);
             for (int k = 0; k < characterAndColour.length; k += 2) if (c == characterAndColour[k]) px[i] = characterAndColour[k + 1];
         }
-        return LogoShade.needsDarkTile(px, width, LogoShade.drawing(px, width, height));
+        return LogoShade.tile(px, width, LogoShade.drawing(px, width, height));
+    }
+
+    /**
+     * Owner (2026-12-17): KIIS FM's logo was hard to read. Its three colours, as its picture has them: a pale grey FM
+     * that the light tile loses, and a magenta KIIS and a grey 102.7 that the dark tile loses. The deep tile keeps all
+     * three; a logo of only one of those kinds keeps its usual tile.
+     */
+    @Test
+    public void aLogoInPaleAndMiddlingColoursGetsTheDeepTile() {
+        int pale = 0xFFBDBCC1, magenta = 0xFFD0007F, grey = 0xFF707070;
+        String[] kiis = {
+                "     ggg ggg ggg     ", "     g g g g g g     ", "     ggg g g ggg     ", "                     ",
+                "mmmm mmmm  pppp pppp ", "m  m m  m  p    p  p ", "mmmm mmmm  ppp  p  p ", "m    m     p    p  p "};
+        assertEquals("KIIS FM", LogoShade.DEEP_TILE, tileOf(8, kiis, 'g', grey, 'm', magenta, 'p', pale));
+        assertEquals("only its magenta and grey: the light tile shows them", LogoShade.LIGHT_TILE, tileOf(8, kiis, 'g', grey, 'm', magenta, 'p', grey));
+        assertEquals("all pale: the dark tile", LogoShade.DARK_TILE, tileOf(8, kiis, 'g', pale, 'm', pale, 'p', pale));
+        assertEquals("all black: the light tile", LogoShade.LIGHT_TILE, tileOf(8, kiis, 'g', 0xFF000000, 'm', 0xFF000000, 'p', 0xFF000000));
     }
 
     @Test

@@ -32,6 +32,48 @@ public class RadioTrackTest {
         assertEquals("https://i.iheart.com/v3/catalog/track/29401746?ops=fit(200,200),format(%22jpeg%22)", t.artwork);
     }
 
+    /**
+     * Owner (2026-12-17): KIIS FM showed this whole string instead of the song. It is what the station sent for Billie
+     * Eilish's Wildflower, word for word: the song's name and artist as title="…",artist="…", and the rest packed into
+     * url="…", marked "F" rather than "M" but naming a recording in iHeartRadio's catalog (TPID).
+     */
+    @Test
+    public void parsesTheCommaSeparatedFormAndASongMarkedF() {
+        String raw = "title=\"Wildflower\",artist=\"BILLIE EILISH\",url=\"song_spot=\"F\" MediaBaseId=\"0\" "
+                + "itunesTrackId=\"0\" amgTrackId=\"-1\" amgArtistId=\"0\" TAID=\"0\" TPID=\"270077609\" cartcutId=\"0\" "
+                + "amgArtworkURL=\"https://i.iheart.com/v3/catalog/track/270077609?ops=fit(200,200),format(%22jpeg%22)\" "
+                + "length=\"00:04:17\" unsID=\"-1\" spotInstanceId=\"6baa7bed-201f-414d-af73-485867f495eb\"\"";
+        RadioTrack t = RadioTrack.parse(raw, null, null);
+        assertEquals("BILLIE EILISH — Wildflower", t.title);
+        assertEquals("https://i.iheart.com/v3/catalog/track/270077609?ops=fit(200,200),format(%22jpeg%22)", t.artwork);
+    }
+
+    /**
+     * Owner (2026-12-17): the art for Bruno Mars's Risk It All on KIIS FM was hard to see: iHeartRadio named its
+     * stand-in, a pale grey heart on white, as the art. That is no art: the station's logo shows instead. The string
+     * is what the station sent, word for word.
+     */
+    @Test
+    public void iHeartsStandInArtIsNoArt() {
+        String raw = "Bruno Mars - text=\"Risk It All\" song_spot=\"M\" MediaBaseId=\"3206087\" itunesTrackId=\"0\" "
+                + "amgTrackId=\"-1\" amgArtistId=\"0\" TAID=\"0\" TPID=\"383258012\" cartcutId=\"0445994001\" "
+                + "amgArtworkURL=\"http://img.iheart.com/sca/imscale?w=195&img=http%3A//assets.iheart.com/default/Default-PlayerAlbumArt.png\" "
+                + "length=\"00:03:18\" unsID=\"-1\" spotInstanceId=\"-1\"";
+        RadioTrack t = RadioTrack.parse(raw, null, null);
+        assertEquals("Bruno Mars — Risk It All", t.title);
+        assertNull("the stand-in heart was kept as the song's art", t.artwork);
+    }
+
+    /** The same form for a spot that names no recording (every catalog number 0 or -1) is not a song. */
+    @Test
+    public void suppressesACommaSeparatedSpotWithoutARecording() {
+        String raw = "title=\"KIIS FM\",artist=\"LA's #1 Hit Music Station\",url=\"song_spot=\"F\" MediaBaseId=\"0\" "
+                + "itunesTrackId=\"0\" amgTrackId=\"-1\" TPID=\"0\" amgArtworkURL=\"\" length=\"00:00:30\" spotInstanceId=\"-1\"\"";
+        RadioTrack t = RadioTrack.parse(raw, null, null);
+        assertNull(t.title);
+        assertNull(t.artwork);
+    }
+
     @Test
     public void suppressesRevmaTalkLinersAndAds() {
         String liner = "LA's #1 Hit Music Station - text=\"102.7 KIIS FM\" song_spot=\"T\" MediaBaseId=\"0\" "

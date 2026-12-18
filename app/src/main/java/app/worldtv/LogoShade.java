@@ -25,6 +25,11 @@ final class LogoShade {
      * and the share it may lose at most: a logo in lime and navy has a part that's hard to read on either.
      */
     private static final double WORTH_IT = 0.2, MAX_LOST = 0.25;
+    /**
+     * The deep tile is used when the light one loses at least this share of the edges, and the deep one at most
+     * this share of what the light one loses.
+     */
+    private static final double SHOWS = 0.1, KEPT = 0.25;
 
     private LogoShade() {
     }
@@ -48,17 +53,54 @@ final class LogoShade {
         return right < 0 ? new int[]{0, 0, width, height} : new int[]{left, top, right - left + 1, bottom - top + 1};
     }
 
+    /** A picture this close to square, either way, is a cover rather than a banner. */
+    private static final double SQUARE = 1.1;
+
+    /**
+     * Whether a station's picture is a square solid to its edges, like an album cover (011.fm's House of Hair), so it
+     * can fill a square box as album art does: a logo with see-through margins or corners, or one wider or taller than
+     * square, keeps a margin, since filling would crop it.
+     * @param pixelAt the picture's colour at (x, y), as ARGB
+     */
+    static boolean fillsSquare(int width, int height, java.util.function.IntBinaryOperator pixelAt) {
+        if (width <= 0 || height <= 0 || width > height * SQUARE || height > width * SQUARE) return false;
+        for (int i = 0; i < SIDE; i++) { // along the four edges, corners included
+            int x = (int) ((long) i * (width - 1) / (SIDE - 1)), y = (int) ((long) i * (height - 1) / (SIDE - 1));
+            if (pixelAt.applyAsInt(x, 0) >>> 24 < 255 || pixelAt.applyAsInt(x, height - 1) >>> 24 < 255
+                    || pixelAt.applyAsInt(0, y) >>> 24 < 255 || pixelAt.applyAsInt(width - 1, y) >>> 24 < 255) return false;
+        }
+        return true;
+    }
+
     /**
      * @param argb the picture's pixels, row by row
      * @param width the picture's width
      * @param box the part to look at ({@link #drawing})
      */
     static boolean needsDarkTile(int[] argb, int width, int[] box) {
-        double[] edges = edges(argb, width, box);
-        return edges[0] > 0 && edges[1] - edges[2] >= WORTH_IT * edges[0] && edges[2] <= MAX_LOST * edges[0];
+        return tile(argb, width, box) == DARK_TILE;
     }
 
-    /** @return how many edges the logo has, and how many of them are lost on the light and on the dark tile */
+    /** The tiles a logo can have: {@link Palette#LOGO_BG}, {@link Palette#LOGO_DARK_BG} and {@link Palette#LOGO_DEEP_BG}. */
+    static final int LIGHT_TILE = 0, DARK_TILE = 1, DEEP_TILE = 2;
+
+    /**
+     * The tile a logo reads best on. The light one unless the dark one saves enough of it; and for a logo in pale and
+     * middling colours alike, which the dark tile loses too (KIIS FM's pale grey FM, magenta KIIS and grey 102.7,
+     * owner 2026-12-17), the deep one, when the light tile loses a share of it that shows and the deep one keeps it.
+     * @param argb the picture's pixels, row by row
+     * @param width the picture's width
+     * @param box the part to look at ({@link #drawing})
+     */
+    static int tile(int[] argb, int width, int[] box) {
+        double[] edges = edges(argb, width, box);
+        if (edges[0] <= 0) return LIGHT_TILE;
+        if (edges[1] - edges[2] >= WORTH_IT * edges[0] && edges[2] <= MAX_LOST * edges[0]) return DARK_TILE;
+        if (edges[1] >= SHOWS * edges[0] && edges[3] <= KEPT * edges[1]) return DEEP_TILE;
+        return LIGHT_TILE;
+    }
+
+    /** @return how many edges the logo has, and how many of them are lost on the light, the dark and the deep tile */
     private static double[] edges(int[] argb, int width, int[] box) {
         int w = Math.min(box[2], SIDE), h = Math.min(box[3], SIDE);
         double[] ink = new double[w * h]; // how bright each pixel is, or -1 where the tile shows through
@@ -69,7 +111,7 @@ final class LogoShade {
                 ink[i] = p >>> 24 < DRAWN ? -1 : brightness(p);
             }
         }
-        double[] edges = new double[3];
+        double[] edges = new double[4];
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 int i = y * w + x;
@@ -93,18 +135,21 @@ final class LogoShade {
         }
         boolean forward = ink[b] >= 0;
         int at = forward ? b : a, in = forward ? step : -step, room = Math.min(OUTLINE, (forward ? after : before) - 1);
-        double outer = ink[at], onLight = lost(outer, LIGHT, ON_LIGHT), onDark = lost(outer, DARK, ON_DARK);
-        for (int n = 1; n <= room && onLight + onDark > 0; n++) {
+        double outer = ink[at], onLight = lost(outer, LIGHT, ON_LIGHT), onDark = lost(outer, DARK, ON_DARK),
+                onDeep = lost(outer, DEEP, ON_DARK);
+        for (int n = 1; n <= room && onLight + onDark + onDeep > 0; n++) {
             double inner = ink[at + n * in];
             if (inner < 0) break;
             if (contrast(outer, inner) < ON_LIGHT[0]) continue;
             onLight = Math.min(onLight, lost(inner, LIGHT, ON_LIGHT));
             onDark = Math.min(onDark, lost(inner, DARK, ON_DARK));
+            onDeep = Math.min(onDeep, lost(inner, DEEP, ON_DARK));
             break;
         }
         edges[0]++;
         edges[1] += onLight;
         edges[2] += onDark;
+        edges[3] += onDeep;
     }
 
     /** How much of an edge is lost on a tile, from 0 (shows well) to 1. */
@@ -131,5 +176,6 @@ final class LogoShade {
         }
     }
 
-    private static final double LIGHT = brightness(Palette.LOGO_BG), DARK = brightness(Palette.LOGO_DARK_BG);
+    private static final double LIGHT = brightness(Palette.LOGO_BG), DARK = brightness(Palette.LOGO_DARK_BG),
+            DEEP = brightness(Palette.LOGO_DEEP_BG);
 }

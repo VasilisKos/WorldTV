@@ -261,7 +261,7 @@ public class PerformanceDeviceTest {
                 dir.mkdirs();
                 ImageLoader loader = new ImageLoader(dir);
                 try {
-                    loader.onShown = (iv, dark) -> onShownCalls.incrementAndGet();
+                    loader.onShown = (iv, tile) -> onShownCalls.incrementAndGet();
                     ImageView iv = new ImageView(a);
                     String url = "https://192.0.2.1/slow-logo.png"; // TEST-NET-1: won't resolve immediately
                     String key = url + "@" + ImageLoader.TILE_PX;
