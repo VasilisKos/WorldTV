@@ -112,12 +112,15 @@ final class TvRepository {
                 // made again below
             }
         }
-        data = arrange(update(dir, from, force, p));
+        data = arrange(update(dir, from, force, p, null));
     }
 
     /** Some list is older than the Refresh lists setting. */
     static boolean due(File dir) {
-        for (String name : FILES) if (!fresh(new File(dir, name))) return true;
+        for (String name : FILES) {
+            if (extraList(name) && !new File(dir, "blocklist.json").exists()) continue;
+            if (!fresh(new File(dir, name))) return true;
+        }
         return false;
     }
 
@@ -131,15 +134,7 @@ final class TvRepository {
      *             unchanged keeps its file as it is, and when none changed the merged catalog stays as it is too.
      */
     synchronized void refresh(File dir, String from) throws IOException {
-        String before = signature(dir);
-        for (String name : FILES) {
-            try {
-                fetch(from, name, dir, false, m -> { });
-            } catch (IOException e) {
-                if (!optional(name)) throw e;
-            }
-        }
-        if (!signature(dir).equals(before)) update(dir, from, false, m -> { });
+        update(dir, from, false, m -> { }, signature(dir));
     }
 
     /**
@@ -157,8 +152,11 @@ final class TvRepository {
 
     /** A list the catalog can do without: languages, and the lists that only add channels (with their blocklist). */
     private static boolean optional(String name) {
-        return name.equals("feeds.json") || name.equals("blocklist.json") || name.equals(ExtraChannels.FREE_TV)
-                || name.equals(ExtraChannels.FAMELACK);
+        return name.equals("feeds.json") || name.equals("blocklist.json") || extraList(name);
+    }
+
+    private static boolean extraList(String name) {
+        return name.equals(ExtraChannels.FREE_TV) || name.equals(ExtraChannels.FAMELACK);
     }
 
     /** A list the catalog can do without, or null when there is none to read. */
@@ -176,7 +174,7 @@ final class TvRepository {
         return new File(f.getPath() + ".tried");
     }
 
-    private static Catalog update(File dir, String from, boolean force, Progress p) throws IOException {
+    private static Catalog update(File dir, String from, boolean force, Progress p, String before) throws IOException {
         File fCountries = fetch(from, "countries.json", dir, force, p);
         File fCategories = fetch(from, "categories.json", dir, force, p);
         File fChannels = fetch(from, "channels.json", dir, force, p);
@@ -187,9 +185,20 @@ final class TvRepository {
         File fBlocklist = optionalFetch(from, "blocklist.json", dir, force, p);
         File fFreeTv = null, fFamelack = null;
         if (fBlocklist != null) { // only with what iptv-org took down at hand, to keep it out
-            fFreeTv = optionalFetch(from, ExtraChannels.FREE_TV, dir, force, p);
-            fFamelack = optionalFetch(from, ExtraChannels.FAMELACK, dir, force, p);
+            // Use one worker only when both downloads are due. Join before releasing the repository lock.
+            boolean bothDue = force || (!fresh(new File(dir, ExtraChannels.FREE_TV))
+                    && !fresh(new File(dir, ExtraChannels.FAMELACK)));
+            java.util.concurrent.Executor executor = bothDue
+                    ? task -> new Thread(task, "Free-TV download").start() : Runnable::run;
+            java.util.concurrent.CompletableFuture<File> free = java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> optionalFetch(from, ExtraChannels.FREE_TV, dir, force, p), executor);
+            try {
+                fFamelack = optionalFetch(from, ExtraChannels.FAMELACK, dir, force, p);
+            } finally {
+                fFreeTv = free.join();
+            }
         }
+        if (before != null && before.equals(signature(dir))) return null;
         p.update(I18n.t("Sorting channels…"));
         Catalog c = merge(fCountries, fCategories, fChannels, fLogos, fStreams, fFeeds, fBlocklist, fFreeTv, fFamelack);
         try {
@@ -405,6 +414,20 @@ final class TvRepository {
             ExtraChannels.addSource(c, new Channel.Source(url, ref, ua, quality, label, geo, feed));
         });
 
+        List<Channel> added = mergeExtras(blocklistRead.get(), freeTv, famelack, channels, known, countries, infos, blocked);
+
+        out.all = new ArrayList<>(channels.size() + added.size());
+        out.all.addAll(channels.values());
+        out.all.addAll(added);
+        for (Channel c : out.all) c.countryName = countryName(countries, c.country);
+        Collections.sort(out.all, (a, b) -> a.name.compareToIgnoreCase(b.name));
+        return out;
+    }
+
+    static List<Channel> mergeExtras(boolean blocklistRead, List<ExtraChannels.Entry> freeTv,
+            List<ExtraChannels.Entry> famelack, Map<String, Channel> channels, java.util.function.Function<String, Channel> known,
+            Map<String, String[]> countries, Map<String, Info> infos, Set<String> blocked) {
+        if (!blocklistRead || (freeTv.isEmpty() && famelack.isEmpty())) return Collections.emptyList();
         // Free-TV's channels first, then Famelack's: each list only adds what the catalog doesn't have yet.
         ExtraChannels extra = new ExtraChannels(channels, known, countries);
         for (Map.Entry<String, Info> e : infos.entrySet()) {
@@ -416,10 +439,6 @@ final class TvRepository {
             } else if (i.closed) extra.refuse(e.getKey(), null);
         }
         List<Channel> added = new ArrayList<>();
-        if (!blocklistRead.get()) { // what iptv-org took down can't be told apart
-            freeTv.clear();
-            famelack.clear();
-        }
         for (ExtraChannels.Entry e : freeTv) {
             Channel c = extra.add(e, "freetv:");
             if (c != null) added.add(c);
@@ -428,14 +447,7 @@ final class TvRepository {
             Channel c = extra.add(e, "famelack:");
             if (c != null) added.add(c);
         }
-        for (Channel c : channels.values()) c.countryName = countryName(countries, c.country);
-        for (Channel c : added) c.countryName = countryName(countries, c.country);
-
-        out.all = new ArrayList<>(channels.size() + added.size());
-        out.all.addAll(channels.values());
-        out.all.addAll(added);
-        Collections.sort(out.all, (a, b) -> a.name.compareToIgnoreCase(b.name));
-        return out;
+        return added;
     }
 
     private static String countryName(Map<String, String[]> countries, String code) {
@@ -592,7 +604,7 @@ final class TvRepository {
         File f = new File(dir, name);
         if (!force && fresh(f)) return f;
         p.update(I18n.f("Downloading the channel list (%s)…", name));
-        boolean extra = name.equals(ExtraChannels.FREE_TV) || name.equals(ExtraChannels.FAMELACK);
+        boolean extra = extraList(name);
         try {
             Http.download(extra ? ExtraChannels.url(from, name) : from + name, f, !force);
         } catch (IOException e) {

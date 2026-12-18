@@ -45,33 +45,46 @@ final class TestServer {
 
     /** Starts answering at once; close the socket to stop. */
     static ServerSocket start(Handler handler) throws IOException {
+        return start(handler, Runnable::run);
+    }
+
+    static ServerSocket start(Handler handler, java.util.concurrent.Executor executor) throws IOException {
         ServerSocket server = new ServerSocket(0, 8, InetAddress.getLoopbackAddress());
         Thread t = new Thread(() -> {
             while (!server.isClosed()) {
-                try (Socket s = server.accept()) {
-                    BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
-                    String first = in.readLine();
-                    if (first == null) continue;
-                    String[] parts = first.split(" ");
-                    Map<String, String> headers = new HashMap<>();
-                    int length = 0;
-                    for (String line; (line = in.readLine()) != null && !line.isEmpty(); ) {
-                        int colon = line.indexOf(':');
-                        if (colon > 0) headers.put(line.substring(0, colon).trim().toLowerCase(Locale.ROOT), line.substring(colon + 1).trim());
-                    }
-                    String declared = headers.get("content-length");
-                    if (declared != null) length = Integer.parseInt(declared);
-                    for (int i = 0; i < length; i++) in.read();
-                    OutputStream out = s.getOutputStream();
-                    out.write(handler.answer(new Request(parts.length > 1 ? parts[1] : "/", headers)));
-                    out.flush();
+                try {
+                    Socket socket = server.accept();
+                    executor.execute(() -> respond(socket, handler));
                 } catch (IOException ignored) {
-                    // closed, or the caller hung up
+                    // server closed
                 }
             }
         });
         t.setDaemon(true);
         t.start();
         return server;
+    }
+
+    private static void respond(Socket socket, Handler handler) {
+        try (Socket s = socket) {
+            BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+            String first = in.readLine();
+            if (first == null) return;
+            String[] parts = first.split(" ");
+            Map<String, String> headers = new HashMap<>();
+            int length = 0;
+            for (String line; (line = in.readLine()) != null && !line.isEmpty(); ) {
+                int colon = line.indexOf(':');
+                if (colon > 0) headers.put(line.substring(0, colon).trim().toLowerCase(Locale.ROOT), line.substring(colon + 1).trim());
+            }
+            String declared = headers.get("content-length");
+            if (declared != null) length = Integer.parseInt(declared);
+            for (int i = 0; i < length; i++) in.read();
+            OutputStream out = s.getOutputStream();
+            out.write(handler.answer(new Request(parts.length > 1 ? parts[1] : "/", headers)));
+            out.flush();
+        } catch (IOException ignored) {
+            // closed, or the caller hung up
+        }
     }
 }

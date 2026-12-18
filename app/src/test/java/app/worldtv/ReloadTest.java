@@ -12,6 +12,9 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Collections;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -276,6 +279,65 @@ public class ReloadTest {
         assertEquals("the catalog isn't merged again", old, catalog.lastModified());
         assertArrayEquals(catalogBytes, Files.readAllBytes(catalog.toPath()));
         assertFalse("checked just now", TvRepository.due(dir));
+    }
+
+    @Test
+    public void missingBlocklistDefersBothListsAndTheirRefreshUntilRetry() throws Exception {
+        File dir = Fakes.tempDir();
+        for (String name : TvRepository.FILES) {
+            if (!name.equals("blocklist.json") && !name.equals(ExtraChannels.FREE_TV) && !name.equals(ExtraChannels.FAMELACK))
+                Files.write(new File(dir, name).toPath(), "[]".getBytes(StandardCharsets.UTF_8));
+        }
+        new TvRepository().refresh(dir, base + "/api/");
+        assertEquals(1, count(hits, "/api/blocklist.json"));
+        assertEquals(0, count(hits, "/api/" + ExtraChannels.FREE_TV));
+        assertEquals(0, count(hits, "/api/" + ExtraChannels.FAMELACK));
+        assertFalse(TvRepository.due(dir));
+        assertTrue(new File(dir, "blocklist.json.tried").delete());
+        assertTrue(TvRepository.due(dir));
+    }
+
+    @Test
+    public void bothExtraDownloadsStartBeforeEitherFinishes() throws Exception {
+        CountDownLatch started = new CountDownLatch(2);
+        AtomicInteger overlapped = new AtomicInteger();
+        try (ServerSocket concurrent = TestServer.start(r -> {
+            if (r.path.equals("/" + ExtraChannels.FREE_TV) || r.path.equals("/" + ExtraChannels.FAMELACK)) {
+                started.countDown();
+                try {
+                    if (started.await(3, TimeUnit.SECONDS)) overlapped.incrementAndGet();
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+            }
+            return TestServer.reply(200, "", "[]");
+        }, task -> new Thread(task).start())) {
+            base = "http://127.0.0.1:" + concurrent.getLocalPort();
+            File dir = Fakes.tempDir();
+            try {
+                new TvRepository().refresh(dir, base + "/");
+            } catch (IOException ignored) {
+                // Android JSON reader unavailable here. Both files must already be saved.
+            }
+            assertEquals(2, overlapped.get());
+            assertEquals(2, new File(dir, ExtraChannels.FREE_TV).length());
+            assertEquals(2, new File(dir, ExtraChannels.FAMELACK).length());
+        }
+    }
+
+    @Test
+    public void unusableExtrasNeverScanTheBaseCatalog() {
+        Map<String, Channel> untouched = new HashMap<String, Channel>() {
+            @Override public java.util.Collection<Channel> values() {
+                throw new AssertionError("indexed the base catalog");
+            }
+        };
+        for (boolean readable : new boolean[]{true, false}) {
+            List<ExtraChannels.Entry> entries = readable ? Collections.emptyList()
+                    : Collections.singletonList(new ExtraChannels.Entry());
+            assertTrue(TvRepository.mergeExtras(readable, entries, Collections.emptyList(), untouched, id -> null,
+                    Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet()).isEmpty());
+        }
     }
 
     @Test

@@ -63,9 +63,7 @@ jobs:
           name: WorldTV-apk
           path: WorldTV.apk
 
-      # One release per version, tagged v<versionName> from app/build.gradle. Pushing again without
-      # changing the version replaces that release and moves its tag to the new commit, so the list
-      # stays one entry per version and the tag always names the code the APK was built from.
+      # Each version gets a new tag. Existing tags and releases must stay intact.
       # The newest APK (for Google TV / Android TV and Fire TV alike) is always at the same link:
       # https://github.com/<you>/<repo>/releases/latest/download/WorldTV.apk
       - name: Publish release
@@ -79,7 +77,8 @@ jobs:
           fi
           git log -1 --pretty=%B | grep -v '^Co-Authored-By:' > notes.md
           if gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release delete "v$VERSION" --cleanup-tag --yes
+            echo "::error::Release v$VERSION already exists"
+            exit 1
           fi
           gh release create "v$VERSION" WorldTV.apk --title "WorldTV $VERSION" \
             --notes-file notes.md --target "$GITHUB_SHA" --latest
