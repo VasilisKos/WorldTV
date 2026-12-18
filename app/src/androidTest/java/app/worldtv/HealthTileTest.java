@@ -58,6 +58,7 @@ public class HealthTileTest {
                 assertTrue("multi-view didn't start", Reach.waitFor(scenario, a -> (int) Reach.field(a, "splitCount") == 2
                         && ((View) Reach.field(a, "healthTile")).getWidth() > 0));
 
+                int[] dims = new int[4];
                 List<String> seen = new ArrayList<>();
                 scenario.onActivity(a -> {
                     View root = (View) Reach.field(a, "root");
@@ -71,6 +72,8 @@ public class HealthTileTest {
                     assertTrue("not at the screen's right edge: " + right + " px away", right > 0 && right < root.getWidth() / 20);
                     assertTrue("not at the screen's top: " + tile.getTop() + " px down", tile.getTop() > 0 && tile.getTop() < root.getHeight() / 10);
                     assertSame("they are for the highlighted stream", Reach.call(a, "active"), Reach.field(a, "healthPane"));
+                    dims[0] = tile.getWidth();
+                    dims[1] = tile.getHeight();
                     seen.add(tile.getText().toString());
 
                     Reach.call(a, "showSplitBar");
@@ -80,10 +83,21 @@ public class HealthTileTest {
                     assertSame("they move on with the highlight", Reach.call(a, "active"), Reach.field(a, "healthPane"));
                     seen.add(tile.getText().toString());
                 });
+                // Wait for layout to settle after switching active panes and verify tile dimensions stay steady.
+                assertTrue("health tile layout never settled", Reach.waitFor(scenario, a -> !((View) Reach.field(a, "healthTile")).isLayoutRequested()));
+                scenario.onActivity(a -> {
+                    View tile = (View) Reach.field(a, "healthTile");
+                    dims[2] = tile.getWidth();
+                    dims[3] = tile.getHeight();
+                });
+                assertEquals("stream health width must stay steady when toggling multi-view pane", dims[0], dims[2]);
+                assertEquals("stream health height must stay steady when toggling multi-view pane", dims[1], dims[3]);
                 assertTrue(seen.get(0), seen.get(0).contains("\n" + two.get(0).name + "\n"));
                 assertTrue(seen.get(1), seen.get(1).contains("\n" + two.get(1).name + "\n"));
 
                 scenario.onActivity(a -> Reach.call(a, "exitSplitScreen", true));
+                assertTrue("single-stream health tile should reset minLines to 0", Reach.waitFor(scenario, a ->
+                        ((TextView) Reach.field(a, "healthTile")).getMinLines() == 0));
                 scenario.onActivity(a -> {
                     List<TextView> tiles = new ArrayList<>();
                     tiles((View) Reach.field(a, "root"), tiles);

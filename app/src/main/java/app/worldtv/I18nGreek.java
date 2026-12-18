@@ -77,6 +77,10 @@ final class I18nGreek {
         g("Busiest month", "Πιο ενεργός μήνας");
         g("Busiest day", "Πιο ενεργή ημέρα");
         g("Streams that failed most", "Ροές με τις περισσότερες αποτυχίες");
+        g("Data used", "Χρήση δεδομένων");
+        g("Today", "Σήμερα");
+        g("This month", "Αυτόν τον μήνα");
+        g("Total", "Σύνολο");
         g("Failed %d of %d tries", "Απέτυχε σε %d από %d προσπάθειες");
         g("BACK  ·  back to Stats", "ΠΙΣΩ  ·  επιστροφή στα Στατιστικά");
         g("BACK  ·  close", "ΠΙΣΩ  ·  κλείσιμο");
@@ -106,7 +110,6 @@ final class I18nGreek {
         g("Previous station", "Προηγούμενος σταθμός");
         g("No previous station yet", "Δεν υπάρχει ακόμη προηγούμενος σταθμός");
         g("No previous channel yet", "Δεν υπάρχει ακόμη προηγούμενο κανάλι");
-        g("OK  ·  play something from your search", "OK  ·  αναπαραγωγή από την αναζήτησή σου");
         g("OK  ·  play something from this list", "OK  ·  αναπαραγωγή από αυτή τη λίστα");
         g("Groups", "Ομάδες");
         g("New group", "Νέα ομάδα");
@@ -152,7 +155,7 @@ final class I18nGreek {
         g("Hold OK  options", "Κράτα OK  επιλογές");
         g("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back", "◀ ▶  αλλαγή καρτέλας  ·  OK  επιλογή  ·  ΠΙΣΩ  επιστροφή");
         g("Random", "Τυχαία");
-        g("BACK  exit multi-view", "ΠΙΣΩ  έξοδος");
+        g("BACK  back, streams kept", "ΠΙΣΩ  πίσω, οι ροές μένουν");
         g("Companion website", "Συνοδευτικός ιστότοπος");
         g("Change settings, add channels, back up and more with a phone or computer", "Άλλαξε ρυθμίσεις, πρόσθεσε κανάλια, κράτησε αντίγραφα ασφαλείας και άλλα από κινητό ή υπολογιστή");
         g("From a phone or computer on your home network", "Από κινητό ή υπολογιστή στο οικιακό σου δίκτυο");
@@ -398,9 +401,7 @@ final class I18nGreek {
         g("Hold ▲ ▼  ·  jump by letter", "Κράτα ▲ ▼  ·  μετάβαση ανά γράμμα");
         g("Hold OK  ·  remove from this list", "Κράτα OK  ·  αφαίρεση από αυτή τη λίστα");
         g("◀ ▶  ·  TV or Radio", "◀ ▶  ·  TV ή ραδιόφωνο");
-        g("▼  ·  filters", "▼  ·  φίλτρα");
-        g("▼  ·  search box", "▼  ·  πλαίσιο αναζήτησης");
-        g("▼  ·  choose a group", "▼  ·  επιλογή ομάδας");
+        g("▶  ·  filters", "▶  ·  φίλτρα");
         g("▼  ·  back to the menu", "▼  ·  επιστροφή στο μενού");
         g("OK  ·  search", "OK  ·  αναζήτηση");
         g("Type a name, then ✓ on the keyboard", "Πληκτρολόγησε όνομα και πάτησε ✓ στο πληκτρολόγιο");
@@ -446,7 +447,7 @@ final class I18nGreek {
         g("Program guide", "Οδηγός προγράμματος");
         g("WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info.", "Το WorldTV κατεβάζει το πρόγραμμα των καναλιών από το iptv-org, το i.mjh.nz (στο GitHub) και το epg.kanya.io, για τον Οδηγό και τα στοιχεία καναλιού σε πλήρη οθόνη.");
         g("Over the internet", "Μέσω διαδικτύου");
-        g("Channel lists come from iptv-org and radio-browser.info, which also receives your radio searches. Streams and logos come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.", "Οι λίστες καναλιών προέρχονται από το iptv-org και το radio-browser.info, που λαμβάνει και τις αναζητήσεις σου για ραδιόφωνο. Οι ροές και τα λογότυπα έρχονται από τους δικούς τους διακομιστές, οι οδηγοί προγράμματος από το GitHub και το epg.kanya.io και οι ενημερώσεις από το GitHub. Όπως κάθε ιστότοπος, μπορούν να δουν τη διεύθυνσή σου στο διαδίκτυο.");
+        g("Channel lists come from iptv-org and radio-browser.info, which also receives your radio searches. Streams, logos and song artwork come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.", "Οι λίστες καναλιών προέρχονται από το iptv-org και το radio-browser.info, που λαμβάνει και τις αναζητήσεις σου για ραδιόφωνο. Οι ροές, τα λογότυπα και τα εξώφυλλα των τραγουδιών έρχονται από τους δικούς τους διακομιστές, οι οδηγοί προγράμματος από το GitHub και το epg.kanya.io και οι ενημερώσεις από το GitHub. Όπως κάθε ιστότοπος, μπορούν να δουν τη διεύθυνσή σου στο διαδίκτυο.");
         g("On your home network", "Στο οικιακό σου δίκτυο");
         g("While WorldTV is open, any device at home can use the companion website: see this TV's name, model, Android version and home network address, see stats and Recent, change settings, add channels and download backups.", "Όσο το WorldTV είναι ανοιχτό, κάθε συσκευή στο σπίτι μπορεί να χρησιμοποιεί τον συνοδευτικό ιστότοπο: να βλέπει το όνομα, το μοντέλο, την έκδοση Android και τη διεύθυνση αυτής της τηλεόρασης στο οικιακό δίκτυο, καθώς και τα στατιστικά και τα Πρόσφατα, να αλλάζει ρυθμίσεις, να προσθέτει κανάλια και να κατεβάζει αντίγραφα ασφαλείας.");
         g("Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you choose Allow on this TV.", "Άλλες τηλεοράσεις στο σπίτι με το WorldTV μπορούν να δουν το όνομα, το μοντέλο και τον αριθμό ομάδων αυτής της τηλεόρασης. Λαμβάνουν ή αντικαθιστούν τη διαμόρφωσή της μόνο αφού επιλέξεις «Να επιτραπεί» σε αυτή την τηλεόραση.");

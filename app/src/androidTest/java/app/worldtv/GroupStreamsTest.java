@@ -79,7 +79,7 @@ public class GroupStreamsTest {
                 assertEquals(Collections.singletonList(first), tiedStreams(scenario));
             } finally {
                 scenario.onActivity(a -> {
-                    groups(a).delete(GROUP);
+                    groups(a).delete(GROUP, false);
                     Reach.call(a, "hideListPicker");
                 });
             }
@@ -135,7 +135,7 @@ public class GroupStreamsTest {
                     Reach.set(pane, "channel", was[0]);
                     Reach.set(pane, "sourceIndex", was[1]);
                     if (last.get() != null) last.get().run();
-                    groups(a).delete(GROUP);
+                    groups(a).delete(GROUP, false);
                 });
             }
         }
@@ -151,7 +151,7 @@ public class GroupStreamsTest {
             for (Channel c : Reach.channels(a, c -> c.streams(-1).size() >= 3, Integer.MAX_VALUE)) {
                 if (found.get() == null || c.name.equals("BBC News")) found.set(c);
             }
-            groups(a).add(GROUP);
+            groups(a).add(GROUP, false);
         });
         assertNotNull("no channel with three streams", found.get());
         return found.get();

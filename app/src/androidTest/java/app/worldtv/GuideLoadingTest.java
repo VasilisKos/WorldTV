@@ -173,6 +173,87 @@ public class GuideLoadingTest {
     }
 
     /**
+     * Owner (2026-12-17): Discovery's and Destination America's descriptions seemed cut off. Every description in the
+     * real guides of those channels in the Guide shows whole beside the preview, with no "…".
+     */
+    @Test
+    public void discoveryDescriptionsShowWhole() {
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            assertAllWhole(scenario, discoveryDescriptions(scenario), "guideDescription", true);
+        }
+    }
+
+    /** The same descriptions in the full-screen info, under the program's name, whole too. */
+    @Test
+    public void discoveryDescriptionsShowWholeInFullScreen() {
+        Runnable plays = Reach.keepPlays();
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            List<String> descriptions = discoveryDescriptions(scenario);
+            scenario.onActivity(a -> Reach.call(a, "hideGuide"));
+            Reach.playFullScreen(scenario, 1);
+            scenario.onActivity(a -> {
+                ((View) Reach.field(a, "infoBar")).setVisibility(View.VISIBLE);
+                ((View) Reach.field(a, "infoDescription")).setVisibility(View.VISIBLE);
+            });
+            assertAllWhole(scenario, descriptions, "infoDescription", false);
+            Reach.exitFullScreen(scenario);
+        } finally {
+            plays.run();
+        }
+    }
+
+    /** The 40 longest descriptions in the real guides of the Guide's Discovery and Destination America channels. */
+    private static List<String> discoveryDescriptions(ActivityScenario<MainActivity> scenario) {
+        List<Object> refs = Reach.read(scenario, a -> {
+            List<Object> out = new ArrayList<>();
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) Reach.field(a, "guideRefs")).entrySet()) {
+                String name = ((Channel) e.getKey()).name.toLowerCase(java.util.Locale.ROOT);
+                if (name.contains("discovery") || name.contains("destination america")) out.add(e.getValue());
+            }
+            return out;
+        });
+        assertTrue("no Discovery channel with a guide", !refs.isEmpty());
+        assertTrue("their guides never loaded", Reach.waitFor(scenario, a -> {
+            Object guide = Reach.field(a, "guide");
+            for (Object r : refs) if (Reach.call(guide, "programs", r, (Runnable) () -> { }) == null) return false;
+            return true;
+        }, 60_000));
+        java.util.Set<String> longest = new java.util.TreeSet<>((x, y) -> y.length() != x.length() ? y.length() - x.length() : x.compareTo(y));
+        scenario.onActivity(a -> {
+            Object guide = Reach.field(a, "guide");
+            for (Object r : refs) {
+                for (Guide.Program p : (Guide.Program[]) Reach.call(guide, "programs", r, (Runnable) () -> { })) {
+                    if (!p.description.isEmpty()) longest.add(p.description);
+                }
+            }
+        });
+        assertTrue("no program has a description", !longest.isEmpty());
+        List<String> out = new ArrayList<>(longest);
+        return out.subList(0, Math.min(40, out.size()));
+    }
+
+    /** Each text, put in the view as the app does, shows whole: no "…" and no line cut by the view's edge. */
+    private static void assertAllWhole(ActivityScenario<MainActivity> scenario, List<String> texts, String view, boolean guide) {
+        List<String> cut = new ArrayList<>();
+        for (String text : texts) {
+            scenario.onActivity(a -> {
+                ((TextView) Reach.field(a, view)).setText(text);
+                if (guide) Reach.call(a, "fitGuideDescription"); // as showGuideDetails does for each new one
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(a -> {
+                TextView d = (TextView) Reach.field(a, view);
+                android.text.Layout shown = d.getLayout();
+                int last = shown.getLineCount() - 1;
+                if (shown.getEllipsisCount(last) > 0 || d.getPaddingTop() + shown.getLineBottom(last) > d.getHeight()) {
+                    cut.add(text.length() + ": " + text);
+                }
+            });
+        }
+        assertTrue(view + " cut off " + cut.size() + " of " + texts.size() + " (longest " + texts.get(0).length() + "): " + cut, cut.isEmpty());
+    }
+
+    /**
      * Owner (2026-12-17): the Guide's preview is the browse screen's size and in the same
      * place, 16:9, with nothing but text beside it (no progress bar: the rows show how far along), and the list under it shows one more channel than it did (four), every row whole.
      */

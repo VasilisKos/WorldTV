@@ -51,12 +51,15 @@ final class RadioGenres {
     /** Each matching station counts once in every genre it belongs to. */
     static int[] count(Iterable<Channel> stations) {
         int[] counts = new int[RADIO_GENRES.length];
-        for (Channel station : stations) {
-            for (int mask = station.genreMask; mask != 0; mask &= mask - 1) {
-                counts[Integer.numberOfTrailingZeros(mask)]++;
-            }
-        }
+        for (Channel station : stations) countInto(counts, station);
         return counts;
+    }
+
+    /** Adds one station to {@code counts} without allocating a filtered list. */
+    static void countInto(int[] counts, Channel station) {
+        for (int mask = station.genreMask; mask != 0; mask &= mask - 1) {
+            counts[Integer.numberOfTrailingZeros(mask)]++;
+        }
     }
 
     static boolean matches(int mask, String key) {

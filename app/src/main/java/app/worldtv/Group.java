@@ -40,7 +40,7 @@ public class Group {
     /** Both guides use the same left pane. */
     static List<Group> menu(boolean radio) {
         List<Group> g = new ArrayList<>();
-        g.add(new Group(Group.SEARCH, "search", "🔍  " + I18n.t("Search & browse"), 0));
+        g.add(new Group(Group.SEARCH, "search", "🔎  " + I18n.t("Search & browse"), 0));
         // Program guides are published for TV channels only.
         if (!radio) g.add(new Group(Group.GUIDE, "guide", "📅  " + I18n.t("Guide"), 0));
         g.add(new Group(Group.GLOBE, "globe", "🌍  " + I18n.t("Globe"), 0));

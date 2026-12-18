@@ -105,10 +105,11 @@ final class Stats {
 
     private final SharedPreferences prefs;
     private final Map<String, Entry> entries = new LinkedHashMap<>();
-    /** "yyyy-MM-dd" → {TV ms, radio ms}. */
+    /** "yyyy-MM-dd" → {TV ms, radio ms, TV bytes, radio bytes}. */
     private final Map<String, long[]> days = new HashMap<>();
     // Independent of the bounded channel and day histories. TV first, radio second.
     private final long[] lifetime = new long[2];
+    private final long[] lifetimeBytes = new long[2];
     private boolean dirty;
     /** Changes to what counts as failing since WorldTV started; see {@link #hiddenChanges}. */
     private final java.util.concurrent.atomic.AtomicInteger hiddenChanges = new java.util.concurrent.atomic.AtomicInteger();
@@ -118,6 +119,7 @@ final class Stats {
         try {
             JSONObject o = new JSONObject(prefs.getString("stats", "{}"));
             JSONArray totals = o.optJSONArray("lifetime");
+            JSONArray byteTotals = o.optJSONArray("lifetimeBytes");
             JSONArray a = o.optJSONArray("ch");
             if (a != null) {
                 for (int i = 0; i < a.length(); i++) {
@@ -164,7 +166,7 @@ final class Stats {
                     try {
                         String day = it.next();
                         JSONArray v = d.getJSONArray(day);
-                        days.put(day, new long[]{v.optLong(0), v.optLong(1)});
+                        days.put(day, new long[]{v.optLong(0), v.optLong(1), v.optLong(2), v.optLong(3)});
                     } catch (JSONException ignored) {
                     }
                 }
@@ -173,9 +175,13 @@ final class Stats {
             // so use the larger surviving total for each mode, never their sum.
             for (Entry e : entries.values()) lifetime[e.radio ? 1 : 0] += e.ms;
             for (int i = 0; i < lifetime.length; i++) {
-                long recent = 0;
-                for (long[] times : days.values()) recent += times[i];
+                long recent = 0, recentBytes = 0;
+                for (long[] times : days.values()) {
+                    recent += times[i];
+                    recentBytes += times[2 + i];
+                }
                 lifetime[i] = Math.max(lifetime[i], Math.max(recent, totals == null ? 0 : totals.optLong(i)));
+                lifetimeBytes[i] = Math.max(recentBytes, byteTotals == null ? 0 : byteTotals.optLong(i));
             }
         } catch (JSONException ignored) {
         }
@@ -260,9 +266,21 @@ final class Stats {
         if (total) {
             String today = day(new Date());
             long[] t = days.get(today);
-            if (t == null) days.put(today, t = new long[2]);
+            if (t == null) days.put(today, t = new long[4]);
             t[c.radio ? 1 : 0] += ms;
         }
+        dirty = true;
+    }
+
+    /** Adds real network bytes streamed for TV or radio playback. */
+    synchronized void addBytes(boolean radio, long bytes) {
+        if (bytes <= 0) return;
+        int idx = radio ? 1 : 0;
+        lifetimeBytes[idx] += bytes;
+        String today = day(new Date());
+        long[] t = days.get(today);
+        if (t == null) days.put(today, t = new long[4]);
+        t[2 + idx] += bytes;
         dirty = true;
     }
 
@@ -404,20 +422,82 @@ final class Stats {
         return lifetime[radio ? 1 : 0];
     }
 
-    private long[] dayTotals(Calendar cal) {
-        long[] t = days.get(day(cal.getTime()));
-        return t == null ? new long[2] : t;
+    long totalBytes(boolean radio) {
+        return lifetimeBytes[radio ? 1 : 0];
     }
 
-    /** Time over the last {@code n} days, today included. */
-    long lastDays(int n, boolean radio) {
+    long totalBytes() {
+        return lifetimeBytes[0] + lifetimeBytes[1];
+    }
+
+    private long[] dayTotals(Calendar cal) {
+        long[] t = days.get(day(cal.getTime()));
+        return t == null ? new long[4] : t;
+    }
+
+    /** What the given slots of each day add up to over the last {@code n} days, today included. */
+    private synchronized long recent(int n, int... slots) {
         Calendar cal = Calendar.getInstance();
         long sum = 0;
         for (int i = 0; i < n; i++) {
-            sum += dayTotals(cal)[radio ? 1 : 0];
+            long[] t = dayTotals(cal);
+            for (int slot : slots) sum += t[slot];
             cal.add(Calendar.DAY_OF_YEAR, -1);
         }
         return sum;
+    }
+
+    /** What the given slots add up to over the days whose "yyyy-MM-dd" starts with {@code prefix} (a year or a month). */
+    private synchronized long within(String prefix, int... slots) {
+        long sum = 0;
+        for (Map.Entry<String, long[]> d : days.entrySet()) {
+            if (d.getKey().startsWith(prefix)) for (int slot : slots) sum += d.getValue()[slot];
+        }
+        return sum;
+    }
+
+    private static final int TV_MS = 0, RADIO_MS = 1, TV_BYTES = 2, RADIO_BYTES = 3;
+
+    /** Time over the last {@code n} days, today included. */
+    long lastDays(int n, boolean radio) {
+        return recent(n, radio ? RADIO_MS : TV_MS);
+    }
+
+    /** Streamed bytes over the last {@code n} days, today included. */
+    long lastDaysBytes(int n, boolean radio) {
+        return recent(n, radio ? RADIO_BYTES : TV_BYTES);
+    }
+
+    long lastDaysBytes(int n) {
+        return recent(n, TV_BYTES, RADIO_BYTES);
+    }
+
+    /** Streamed bytes in the given calendar month (1 = January). */
+    long monthBytes(int year, int month) {
+        return within(String.format(Locale.ROOT, "%04d-%02d-", year, month), TV_BYTES, RADIO_BYTES);
+    }
+
+    /** Streamed bytes this calendar month. */
+    long thisMonthBytes() {
+        Calendar now = Calendar.getInstance();
+        return monthBytes(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1);
+    }
+
+    long yearBytes(int year, boolean radio) {
+        return within(year + "-", radio ? RADIO_BYTES : TV_BYTES);
+    }
+
+    long yearBytes(int year) {
+        return within(year + "-", TV_BYTES, RADIO_BYTES);
+    }
+
+    /** Formats a byte count cleanly using decimal units (KB / MB / GB), matching StreamHealth's Mbps/kbps units. */
+    static String formatBytes(long bytes) {
+        if (bytes <= 0) return "0 MB";
+        if (bytes < 1_000_000L) return Math.max(1, Math.round(bytes / 1_000.0)) + " KB";
+        if (bytes < 100_000_000L) return String.format(Locale.ROOT, "%.1f MB", bytes / 1_000_000.0);
+        if (bytes < 1_000_000_000L) return Math.round(bytes / 1_000_000.0) + " MB";
+        return String.format(Locale.ROOT, "%.2f GB", bytes / 1_000_000_000.0);
     }
 
     /** {TV, radio} for each of the last {@code n} days, oldest first, ending today. */
@@ -582,7 +662,7 @@ final class Stats {
     }
 
     /** Companion data is requested only when Stats is opened. Never serialize channel snapshots or keys. */
-    JSONObject summary(int year) throws JSONException {
+    synchronized JSONObject summary(int year) throws JSONException { // the website asks on its own thread
         JSONObject result = new JSONObject().put("year", year).put("streak", currentStreak())
                 .put("best", longestStreak(0)).put("average", averagePerActiveDay(30))
                 .put("days", new JSONArray(dailySeries(14))).put("months", new JSONArray(monthlySeries(year)))
@@ -601,7 +681,16 @@ final class Stats {
         for (Failing f : failing(5)) {
             failures.put(new JSONArray().put(displayName(f.entry, f.stream)).put(f.fails).put(f.tries));
         }
-        return result.put("countries", countries).put("failures", failures);
+        // Written out here, as the app shows them, so the website needs no copy of formatBytes.
+        long tvBytes = totalBytes(false), radioBytes = totalBytes(true);
+        JSONObject data = new JSONObject()
+                .put("today", formatBytes(lastDaysBytes(1)))
+                .put("week", formatBytes(lastDaysBytes(7)))
+                .put("month", formatBytes(thisMonthBytes()))
+                .put("total", formatBytes(totalBytes()))
+                .put("year", formatBytes(yearBytes(year)))
+                .put("split", tvBytes > 0 && radioBytes > 0 ? formatBytes(tvBytes) + " · " + formatBytes(radioBytes) : "");
+        return result.put("countries", countries).put("failures", failures).put("data", data);
     }
 
     private JSONArray topRows(boolean radio, int year) {
@@ -621,11 +710,7 @@ final class Stats {
     // ---- the year ----
 
     long yearTotal(int year, boolean radio) {
-        long sum = 0;
-        for (Map.Entry<String, long[]> d : days.entrySet()) {
-            if (d.getKey().startsWith(year + "-")) sum += d.getValue()[radio ? 1 : 0];
-        }
-        return sum;
+        return within(year + "-", radio ? RADIO_MS : TV_MS);
     }
 
     int activeDays(int year) {
@@ -684,12 +769,15 @@ final class Stats {
     }
 
     void clear() {
-        hiddenChanges.incrementAndGet();
-        entries.clear();
-        days.clear();
-        lifetime[0] = lifetime[1] = 0;
-        dirty = true;
-        save();
+        synchronized (this) {
+            hiddenChanges.incrementAndGet();
+            entries.clear();
+            days.clear();
+            lifetime[0] = lifetime[1] = 0;
+            lifetimeBytes[0] = lifetimeBytes[1] = 0;
+            dirty = true;
+        }
+        save(); // outside the lock: write() takes "writing" before this, so holding this here could deadlock
     }
 
     private boolean restoring;
@@ -801,9 +889,15 @@ final class Stats {
             }
             o.put("ch", a);
             o.put("lifetime", new JSONArray().put(lifetime[0]).put(lifetime[1]));
+            if (lifetimeBytes[0] > 0 || lifetimeBytes[1] > 0) {
+                o.put("lifetimeBytes", new JSONArray().put(lifetimeBytes[0]).put(lifetimeBytes[1]));
+            }
             JSONObject d = new JSONObject();
             for (Map.Entry<String, long[]> x : days.entrySet()) {
-                d.put(x.getKey(), new JSONArray().put(x.getValue()[0]).put(x.getValue()[1]));
+                long[] v = x.getValue();
+                JSONArray row = new JSONArray().put(v[0]).put(v[1]);
+                if (v[2] > 0 || v[3] > 0) row.put(v[2]).put(v[3]);
+                d.put(x.getKey(), row);
             }
             o.put("days", d);
             unwritten = o;

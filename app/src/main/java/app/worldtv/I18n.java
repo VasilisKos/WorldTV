@@ -21,6 +21,12 @@ final class I18n {
     private static int col = -1; // -1 = English
     private static Locale locale = Locale.ENGLISH;
     private static Collator collator = collator(Locale.ENGLISH);
+    private static final java.util.concurrent.atomic.AtomicInteger VERSION = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** Increments whenever menu language or catalog country names change, so cached row descriptions stay accurate. */
+    static int version() {
+        return VERSION.get();
+    }
 
     /** Sorting ignores case and accents, as the menu language does (Spanish keeps Ñ its own letter). */
     private static Collator collator(Locale locale) {
@@ -38,6 +44,7 @@ final class I18n {
         collator = collator(locale);
         SORT_KEYS.clear();
         COUNTRY_NAMES.clear();
+        VERSION.incrementAndGet();
     }
 
     static Locale locale() {
@@ -112,6 +119,7 @@ final class I18n {
 
     static void catalogCountryNames(Map<String, String> names) {
         catalogNames = names;
+        VERSION.incrementAndGet();
     }
 
     /** Those names, as set last: country() names countries with them, so lists named before are named again. */
@@ -344,6 +352,10 @@ final class I18n {
         m("Busiest month", "Mes más activo", "Mois le plus actif", "Aktivster Monat", "Mês mais ativo", "Mese più attivo");
         m("Busiest day", "Día más activo", "Jour le plus actif", "Aktivster Tag", "Dia mais ativo", "Giorno più attivo");
         m("Streams that failed most", "Transmisiones que más fallaron", "Flux qui ont le plus échoué", "Am häufigsten ausgefallen", "Transmissões que mais falharam", "Flussi che hanno fallito di più");
+        m("Data used", "Datos usados", "Données utilisées", "Datenverbrauch", "Dados usados", "Dati usati");
+        m("Today", "Hoy", "Aujourd'hui", "Heute", "Hoje", "Oggi");
+        m("This month", "Este mes", "Ce mois-ci", "Diesen Monat", "Este mês", "Questo mese");
+        m("Total", "Total", "Total", "Gesamt", "Total", "Totale");
         m("Failed %d of %d tries", "Falló %d de %d intentos", "Échec %d fois sur %d", "%d von %d Versuchen fehlgeschlagen", "Falhou %d de %d tentativas", "Fallito %d volte su %d");
         m("BACK  ·  back to Stats", "ATRÁS  ·  volver a Estadísticas", "RETOUR  ·  revenir aux statistiques", "ZURÜCK  ·  zur Statistik", "VOLTAR  ·  regressar às estatísticas", "INDIETRO  ·  torna alle statistiche");
         m("BACK  ·  close", "ATRÁS  ·  cerrar", "RETOUR  ·  fermer", "ZURÜCK  ·  schließen", "VOLTAR  ·  fechar", "INDIETRO  ·  chiudi");
@@ -373,7 +385,6 @@ final class I18n {
         m("Previous station", "Emisora anterior", "Station précédente", "Vorheriger Sender", "Estação anterior", "Stazione precedente");
         m("No previous station yet", "Aún no hay emisora anterior", "Aucune station précédente", "Noch kein vorheriger Sender", "Nenhuma estação anterior ainda", "Nessuna stazione precedente");
         m("No previous channel yet", "Aún no hay canal anterior", "Aucune chaîne précédente", "Noch kein vorheriger Sender", "Nenhum canal anterior ainda", "Nessun canale precedente");
-        m("OK  ·  play something from your search", "OK  ·  reproducir algo de tu búsqueda", "OK  ·  lire au hasard dans votre recherche", "OK  ·  etwas aus deiner Suche abspielen", "OK  ·  reproduzir algo da sua pesquisa", "OK  ·  riproduci qualcosa dalla tua ricerca");
         m("OK  ·  play something from this list", "OK  ·  reproducir algo de esta lista", "OK  ·  lire au hasard dans cette liste", "OK  ·  etwas aus dieser Liste abspielen", "OK  ·  reproduzir algo desta lista", "OK  ·  riproduci qualcosa da questo elenco");
         m("Groups", "Grupos", "Groupes", "Gruppen", "Grupos", "Gruppi");
         m("New group", "Nuevo grupo", "Nouveau groupe", "Neue Gruppe", "Novo grupo", "Nuovo gruppo");
@@ -419,7 +430,7 @@ final class I18n {
         m("Hold OK  options", "Mantén OK  opciones", "OK maintenu  options", "OK halten  Optionen", "Segure OK  opções", "Tieni OK  opzioni");
         m("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back", "◀ ▶  pestañas  ·  OK  elegir  ·  ATRÁS  volver", "◀ ▶  onglets  ·  OK  choisir  ·  RETOUR  revenir", "◀ ▶  Reiter  ·  OK  wählen  ·  ZURÜCK  zurückgehen", "◀ ▶  abas  ·  OK  escolher  ·  VOLTAR  voltar", "◀ ▶  schede  ·  OK  scegli  ·  INDIETRO  torna");
         m("Random", "Al azar", "Au hasard", "Zufall", "Aleatório", "A caso");
-        m("BACK  exit multi-view", "ATRÁS  salir", "RETOUR  quitter", "ZURÜCK  beenden", "VOLTAR  sair", "INDIETRO  esci");
+        m("BACK  back, streams kept", "ATRÁS  volver, se quedan", "RETOUR  revenir, ils restent", "ZURÜCK  zurück, sie bleiben", "VOLTAR  voltar, ficam", "INDIETRO  indietro, restano");
         m("Companion website", "Sitio web complementario", "Site web compagnon", "Begleit-Website", "Site complementar", "Sito web associato");
         m("Change settings, add channels, back up and more with a phone or computer", "Cambia ajustes, añade canales, haz copias y más con un teléfono u ordenador", "Réglages, ajout de chaînes, sauvegardes et plus depuis un téléphone ou un ordinateur", "Einstellungen, eigene Sender, Backups und mehr per Handy oder Computer", "Mude configurações, adicione canais, faça backup e mais com um celular ou computador", "Impostazioni, canali, backup e altro da telefono o computer");
         m("From a phone or computer on your home network", "Desde un móvil u ordenador de tu red doméstica", "Depuis un téléphone ou un ordinateur de votre réseau domestique", "Von einem Handy oder Computer im Heimnetz", "De um celular ou computador da sua rede doméstica", "Da un telefono o computer della rete di casa");
@@ -666,9 +677,7 @@ final class I18n {
         m("Hold ▲ ▼  ·  jump by letter", "Mantén ▲ ▼  ·  saltar por letra", "▲ ▼ maintenu  ·  sauter par lettre", "▲ ▼ halten  ·  nach Buchstaben springen", "Segure ▲ ▼  ·  pular por letra", "Tieni premuto ▲ ▼  ·  salta per lettera");
         m("Hold OK  ·  remove from this list", "Mantén OK  ·  quitar de esta lista", "OK maintenu  ·  retirer de cette liste", "OK halten  ·  aus dieser Liste entfernen", "Segure OK  ·  remover desta lista", "Tieni premuto OK  ·  togli da questo elenco");
         m("◀ ▶  ·  TV or Radio", "◀ ▶  ·  TV o Radio", "◀ ▶  ·  TV ou Radio", "◀ ▶  ·  TV oder Radio", "◀ ▶  ·  TV ou Rádio", "◀ ▶  ·  TV o Radio");
-        m("▼  ·  filters", "▼  ·  filtros", "▼  ·  filtres", "▼  ·  Filter", "▼  ·  filtros", "▼  ·  filtri");
-        m("▼  ·  search box", "▼  ·  cuadro de búsqueda", "▼  ·  champ de recherche", "▼  ·  Suchfeld", "▼  ·  caixa de pesquisa", "▼  ·  casella di ricerca");
-        m("▼  ·  choose a group", "▼  ·  elegir un grupo", "▼  ·  choisir un groupe", "▼  ·  Gruppe wählen", "▼  ·  escolher um grupo", "▼  ·  scegli un gruppo");
+        m("▶  ·  filters", "▶  ·  filtros", "▶  ·  filtres", "▶  ·  Filter", "▶  ·  filtros", "▶  ·  filtri");
         m("▼  ·  back to the menu", "▼  ·  volver al menú", "▼  ·  retour au menu", "▼  ·  zurück zum Menü", "▼  ·  voltar ao menu", "▼  ·  torna al menu");
         m("OK  ·  search", "OK  ·  buscar", "OK  ·  rechercher", "OK  ·  suchen", "OK  ·  pesquisar", "OK  ·  cerca");
         m("Type a name, then ✓ on the keyboard", "Escribe un nombre y pulsa ✓ en el teclado", "Tapez un nom, puis ✓ sur le clavier", "Namen eingeben, dann ✓ auf der Tastatur", "Digite um nome e depois ✓ no teclado", "Scrivi un nome, poi ✓ sulla tastiera");
@@ -711,7 +720,7 @@ final class I18n {
         m("Program guide", "Guía de programación", "Programme TV", "Programmführer", "Guia de programação", "Guida ai programmi");
         m("WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info.", "WorldTV descarga la programación de iptv-org, i.mjh.nz (en GitHub) y epg.kanya.io para la Guía y la información del canal en pantalla completa.", "WorldTV télécharge les programmes depuis iptv-org, i.mjh.nz (sur GitHub) et epg.kanya.io pour le guide et les infos de la chaîne en plein écran.", "WorldTV lädt Programmdaten von iptv-org, i.mjh.nz (auf GitHub) und epg.kanya.io für den Programmführer und die Senderinfos im Vollbild.", "O WorldTV baixa a programação de iptv-org, i.mjh.nz (no GitHub) e epg.kanya.io para o guia e os detalhes do canal em tela cheia.", "WorldTV scarica i palinsesti da iptv-org, i.mjh.nz (su GitHub) ed epg.kanya.io per la guida e le informazioni del canale a schermo intero.");
         m("Over the internet", "Por internet", "Sur Internet", "Über das Internet", "Pela internet", "Su Internet");
-        m("Channel lists come from iptv-org and radio-browser.info, which also receives your radio searches. Streams and logos come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.", "Las listas vienen de iptv-org y radio-browser.info, que también recibe tus búsquedas de radio. Las emisiones y logos vienen de sus propios servidores; las guías de programación, de GitHub y epg.kanya.io; las actualizaciones, de GitHub. Como cualquier web, pueden ver tu dirección de internet.", "Les listes viennent d'iptv-org et de radio-browser.info, qui reçoit aussi vos recherches de radios. Les flux et logos viennent de leurs propres serveurs, les guides des programmes de GitHub et d'epg.kanya.io, les mises à jour de GitHub. Comme tout site web, ils peuvent voir votre adresse Internet.", "Senderlisten kommen von iptv-org und radio-browser.info, das auch deine Radiosuchen erhält. Streams und Logos kommen von ihren eigenen Servern, Programmübersichten von GitHub und epg.kanya.io, Updates von GitHub. Wie jede Website können sie deine Internetadresse sehen.", "As listas vêm do iptv-org e do radio-browser.info, que também recebe suas buscas de rádio. Transmissões e logos vêm dos próprios servidores; guias de programação, do GitHub e do epg.kanya.io; atualizações, do GitHub. Como qualquer site, eles podem ver seu endereço de internet.", "Gli elenchi vengono da iptv-org e radio-browser.info, che riceve anche le tue ricerche radio. Flussi e loghi vengono dai rispettivi server, le guide TV da GitHub ed epg.kanya.io, gli aggiornamenti da GitHub. Come ogni sito, possono vedere il tuo indirizzo Internet.");
+        m("Channel lists come from iptv-org and radio-browser.info, which also receives your radio searches. Streams, logos and song artwork come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.", "Las listas vienen de iptv-org y radio-browser.info, que también recibe tus búsquedas de radio. Las emisiones, los logos y las portadas de las canciones vienen de sus propios servidores; las guías de programación, de GitHub y epg.kanya.io; las actualizaciones, de GitHub. Como cualquier web, pueden ver tu dirección de internet.", "Les listes viennent d'iptv-org et de radio-browser.info, qui reçoit aussi vos recherches de radios. Les flux, les logos et les pochettes des chansons viennent de leurs propres serveurs, les guides des programmes de GitHub et d'epg.kanya.io, les mises à jour de GitHub. Comme tout site web, ils peuvent voir votre adresse Internet.", "Senderlisten kommen von iptv-org und radio-browser.info, das auch deine Radiosuchen erhält. Streams, Logos und Song-Cover kommen von ihren eigenen Servern, Programmübersichten von GitHub und epg.kanya.io, Updates von GitHub. Wie jede Website können sie deine Internetadresse sehen.", "As listas vêm do iptv-org e do radio-browser.info, que também recebe suas buscas de rádio. Transmissões, logos e capas das músicas vêm dos próprios servidores; guias de programação, do GitHub e do epg.kanya.io; atualizações, do GitHub. Como qualquer site, eles podem ver seu endereço de internet.", "Gli elenchi vengono da iptv-org e radio-browser.info, che riceve anche le tue ricerche radio. Flussi, loghi e copertine dei brani vengono dai rispettivi server, le guide TV da GitHub ed epg.kanya.io, gli aggiornamenti da GitHub. Come ogni sito, possono vedere il tuo indirizzo Internet.");
         m("On your home network", "En tu red doméstica", "Sur votre réseau domestique", "In deinem Heimnetz", "Na sua rede doméstica", "Sulla tua rete di casa");
         m("While WorldTV is open, any device at home can use the companion website: see this TV's name, model, Android version and home network address, see stats and Recent, change settings, add channels and download backups.",
                 "Mientras WorldTV está abierto, cualquier dispositivo de casa puede usar el sitio web complementario: ver el nombre, el modelo, la versión de Android y la dirección en la red doméstica de este televisor, ver las estadísticas y Recientes, cambiar los ajustes, añadir canales y descargar copias de seguridad.",

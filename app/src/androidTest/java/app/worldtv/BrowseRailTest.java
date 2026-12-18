@@ -94,39 +94,112 @@ public class BrowseRailTest {
     }
 
     @Test
-    public void onlyRandomSitsOverTheList() {
+    public void searchIconExpandsOnHighlightWhileFilterIconsStayVisibleAndRandomSitsAfterRecentSearches() {
+        Runnable keepSearches = Reach.keep(Reach.prefs("worldtv_state"), "recentSearchesTv");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
+            // Seed a recent search so we can verify Random sits right after Recent searches.
+            scenario.onActivity(a -> {
+                Reach.call(a, "rememberSearch", "news");
+                Reach.call(a, "runSearch", "");
+            });
             Reach.focusTopChannel(scenario);
             assertTrue("the list never showed", Reach.waitFor(scenario, a -> Reach.channelList(a).getChildCount() > 0));
-            String pills = Reach.read(scenario, a -> {
-                List<String> found = new ArrayList<>();
-                pills((View) Reach.field(a, "midPane"), found);
-                return String.join(", ", found);
+            // While browsing the list: single compact row stays visible with 🔍 icon + filter icons (searchBox collapsed).
+            int[] listTop = new int[2];
+            scenario.onActivity(a -> {
+                View bar = (View) Reach.field(a, "browseBar");
+                TextView chip = (TextView) Reach.field(a, "searchChip");
+                View box = (View) Reach.field(a, "searchBox");
+                assertEquals("filter icon row stays visible while browsing", View.VISIBLE, bar.getVisibility());
+                assertEquals("search icon chip visible while collapsed", View.VISIBLE, chip.getVisibility());
+                assertEquals("🔍", chip.getText().toString());
+                assertEquals("searchBox collapsed until highlighted", View.GONE, box.getVisibility());
+                // Search chip and filter row sit on the same horizontal row.
+                int[] chipPos = new int[2], filterPos = new int[2], listPos = new int[2];
+                chip.getLocationOnScreen(chipPos);
+                filters(a, "browseCountryRow").getChildAt(0).getLocationOnScreen(filterPos);
+                Reach.channelList(a).getLocationOnScreen(listPos);
+                listTop[0] = listPos[1];
+                assertTrue("search icon and filter chips sit on the same row",
+                        Math.abs((chipPos[1] + chip.getHeight() / 2) - (filterPos[1] + filters(a, "browseCountryRow").getChildAt(0).getHeight() / 2)) < 12);
+                // Left menu Search & browse uses the distinct 🔎 icon.
+                assertEquals("🔎", labels(a).get(0));
             });
-            assertTrue("Random shows, by name: " + pills, pills.contains("🎲 Random"));
-            for (String other : new String[]{"🔍", "📁", "🕘"}) {
-                assertTrue("a pill repeating the left menu is over the list: " + pills, !pills.contains(other));
-            }
-            assertEquals("the Change channel pop-up keeps its four tabs", 4,
+
+            // ▲ from row 0 lands on the lit Country filter chip (or searchBox if no filter is lit).
+            press(KeyEvent.KEYCODE_DPAD_UP);
+            boolean landedOnFilter = Reach.read(scenario, a -> a.getCurrentFocus() != null
+                    && a.getCurrentFocus().getParent() == filters(a, "browseCountryRow"));
+            if (landedOnFilter) press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("highlighting search icon should expand and focus searchBox", Reach.waitFor(scenario, a ->
+                    ((View) Reach.field(a, "searchBox")).getVisibility() == View.VISIBLE
+                            && ((View) Reach.field(a, "searchBox")).hasFocus()
+                            && ((View) Reach.field(a, "searchChip")).getVisibility() == View.GONE));
+            scenario.onActivity(a -> {
+                int[] listPos = new int[2];
+                Reach.channelList(a).getLocationOnScreen(listPos);
+                listTop[1] = listPos[1];
+            });
+            assertEquals("expanding 🔍 must not shift the channel list vertically", listTop[0], listTop[1]);
+
+            // ▶ moves from the open searchBox to the Country filter chip: the box stays open along its row, so the
+            // chip taking the highlight doesn't jump sideways (owner, 2026-12-17).
+            int[] chipX = new int[2];
+            scenario.onActivity(a -> chipX[0] = layoutX(filters(a, "browseCountryRow").getChildAt(0)));
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ didn't reach the Country filter", Reach.waitFor(scenario, a ->
+                    filters(a, "browseCountryRow").getChildAt(0).hasFocus() && !((View) Reach.field(a, "browseBar")).isLayoutRequested()));
+            scenario.onActivity(a -> {
+                assertEquals("the box folded along its own row", View.VISIBLE, ((View) Reach.field(a, "searchBox")).getVisibility());
+                chipX[1] = layoutX(filters(a, "browseCountryRow").getChildAt(0));
+            });
+            assertEquals("the Country filter jumped as it took the highlight", chipX[0], chipX[1]);
+
+            // Random sits right after Recent searches and shows only its icon until highlighted.
+            List<String> tags = Reach.read(scenario, a -> {
+                ViewGroup row = filters(a, "browseCountryRow");
+                List<String> out = new ArrayList<>();
+                for (int i = 0; i < row.getChildCount(); i++) out.add(String.valueOf(row.getChildAt(i).getTag()));
+                return out;
+            });
+            int recentIdx = tags.indexOf("recent"), randomIdx = tags.indexOf("random");
+            assertTrue("recent searches chip should be present: " + tags, recentIdx >= 0);
+            assertEquals("Random should sit immediately after Recent searches: " + tags, recentIdx + 1, randomIdx);
+            assertEquals("Random shows only its icon when not highlighted", "🎲",
+                    Reach.read(scenario, a -> ((TextView) filters(a, "browseCountryRow").getChildAt(randomIdx)).getText().toString()));
+            scenario.onActivity(a -> filters(a, "browseCountryRow").getChildAt(randomIdx).requestFocus());
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertEquals("Random shows its name when highlighted", "🎲  Random",
+                    Reach.read(scenario, a -> ((TextView) filters(a, "browseCountryRow").getChildAt(randomIdx)).getText().toString()));
+
+            // ▼ returns straight to the list, keeping filter icons visible and searchBox collapsed.
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue("▼ returns to channelList", Reach.waitFor(scenario, a ->
+                    Reach.channelList(a).hasFocus()
+                            && ((View) Reach.field(a, "searchBox")).getVisibility() == View.GONE
+                            && ((View) Reach.field(a, "browseBar")).getVisibility() == View.VISIBLE));
+
+            // Change channel pop-up has its 3 tabs (Random moved into its filter chip row too).
+            assertEquals("the Change channel pop-up keeps its three tabs", 3,
                     (int) Reach.read(scenario, a -> ((ViewGroup) Reach.field(a, "splitPickerTabs")).getChildCount()));
+        } finally {
+            keepSearches.run();
         }
     }
 
-    /** ▲ from the top of the list climbs to Random (past the filters and the search box), and ← from it opens the menu. */
+    /** ▲ from the top of the list reaches the filter row; ◀ to the start expands searchBox; ◀ again opens the menu. */
     @Test
-    public void upFromTheListReachesRandomAndLeftFromItOpensTheMenu() {
+    public void upFromTheListReachesSearchAndLeftOpensTheMenu() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             Reach.focusTopChannel(scenario);
             assertTrue("the list never took the highlight", Reach.waitFor(scenario, a -> Reach.channelList(a).hasFocus() && menuOver(a) <= 0));
-            for (int i = 0; i < 4 && !Reach.read(scenario, a -> a.getCurrentFocus() == Reach.field(a, "browseRandom")); i++) {
-                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
-            }
-            assertEquals("▲ from the list's top", "🎲 Random", Reach.read(scenario, a -> String.valueOf(a.getCurrentFocus() instanceof TextView
-                    ? ((TextView) a.getCurrentFocus()).getText() : a.getCurrentFocus())));
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertTrue("← from Random should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus() && menuOver(a) > 0));
+            press(KeyEvent.KEYCODE_DPAD_UP);
+            if (!"searchBox".equals(focused(scenario))) press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertEquals("reaching the left end of the filter row should expand and focus searchBox", "searchBox", focused(scenario));
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("← from searchBox should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus() && menuOver(a) > 0));
         }
     }
 
@@ -208,7 +281,7 @@ public class BrowseRailTest {
     /** Which of the browse screen's views has the highlight. */
     private static String focused(ActivityScenario<MainActivity> scenario) {
         return Reach.read(scenario, a -> {
-            for (String name : new String[]{"leftList", "modeTv", "modeRadio", "channelList", "searchBox", "browseRandom"}) {
+            for (String name : new String[]{"leftList", "modeTv", "modeRadio", "channelList", "searchBox"}) {
                 if (a.getCurrentFocus() == Reach.field(a, name)) return name;
             }
             return String.valueOf(a.getCurrentFocus());
@@ -303,11 +376,11 @@ public class BrowseRailTest {
     }
 
     /**
-     * Random from Recent in Radio, with a country chosen, goes back to the search as always and waits for its stations
-     * (they arrive a moment later), rather than finding none in the list still loading.
+     * Random in Radio's Search & browse, chosen as a country's stations start loading, waits for them (they arrive a
+     * moment later), rather than finding none in the list still loading.
      */
     @Test
-    public void randomFromRecentInRadioWaitsForTheSearchsStations() {
+    public void randomInRadioWaitsForTheSearchsStations() {
         Runnable plays = Reach.keepPlays(), country = Reach.keep(Reach.prefs("worldtv_state"), "radioCountry");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             try {
@@ -315,7 +388,7 @@ public class BrowseRailTest {
                 assertTrue("the radio menu never loaded", Reach.waitFor(scenario, a -> recent(a) != null));
                 scenario.onActivity(a -> {
                     Reach.call(Reach.field(a, "radioBrowse"), "country", "FR");
-                    Reach.call(a, "openGroup", recent(a));
+                    Reach.call(a, "openBrowse", false); // the country's stations start loading
                     Reach.call(a, "playRandomHere");
                 });
                 assertTrue("Random never played a station", Reach.waitFor(scenario, a -> {
@@ -332,6 +405,13 @@ public class BrowseRailTest {
             plays.run();
             country.run();
         }
+    }
+
+    /** Where layout put a view across the window: its lift and zoom while highlighted left out. */
+    private static int layoutX(View v) {
+        int x = 0;
+        for (View p = v; p != null; p = p.getParent() instanceof View ? (View) p.getParent() : null) x += p.getLeft();
+        return x;
     }
 
     /** The left menu's Recent entry, once the menu has loaded. */

@@ -55,8 +55,8 @@ details>b{display:block;margin-top:8px}.bad{color:var(--bad)}#sessions pre{margi
 .offc img{display:block;margin:0 auto 18px;border-radius:15px}.spin{width:44px;height:44px;margin:0 auto;border-radius:50%;border:4px solid var(--card2);border-top-color:var(--acc);animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:0 12px}
 .chart{display:flex;height:130px;margin:14px 0 4px}
-.chart button{flex:1;min-width:0;align-items:end;margin:0;padding:4px 2px;background:transparent;border-radius:8px}
-.chart button[aria-pressed=true]{background:var(--field);border-color:var(--acc)}
+.chart>div{flex:1;min-width:0;display:flex;justify-content:center;align-items:end;padding:4px 2px;border:1px solid transparent;border-radius:8px}
+.chart>div.now{background:var(--field);border-color:var(--acc)}
 .chart span{width:100%;max-width:22px;min-height:2px;background:var(--card2);border-radius:3px}
 .reading{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:14px;font-variant-numeric:tabular-nums}
 .reading span:first-of-type{color:var(--acc)}.reading span:last-of-type{color:RADIO_COLOR}
@@ -161,30 +161,20 @@ function card(title,rows){
   const row=el('div',undefined,'hrow');row.append(el('span',label),el('b',value));box.append(row)}
  return box}
 function chart(title,series,monthly){
+ // Only to read, as in the app (owner, 2026-12-17): the bars can't be chosen; under them, today's (or this month's) time.
  const box=card(title,[]),bars=el('div',undefined,'chart'),reading=el('div',undefined,'reading');
  bars.setAttribute('role','group');bars.setAttribute('aria-label',title);
- reading.setAttribute('aria-live','polite');
  const peak=Math.max(1,...series.map(([a,b])=>a+b));
  const months='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
- let selected;
+ const now=monthly?new Date().getMonth():series.length-1;
  series.forEach(([a,b],i)=>{
   const day=monthly?months[i]:i===13?'Today':i===12?'Yesterday':(13-i)+' days ago';
-  const button=el('button'),bar=el('span'),tv='TV '+duration(a),radio='Radio '+duration(b);
-  button.type='button';button.setAttribute('aria-label',day+' · '+tv+' · '+radio);
-  button.setAttribute('aria-pressed','false');button.tabIndex=-1;
+  const col=el('div',undefined,i===now?'now':undefined),bar=el('span'),tv='TV '+duration(a),radio='Radio '+duration(b);
+  col.setAttribute('role','img');col.setAttribute('aria-label',day+' · '+tv+' · '+radio);
   bar.style.height=100*(a+b)/peak+'%';
   if(a+b)bar.style.background='linear-gradient(to top,var(--acc) '+100*a/(a+b)+'%,RADIO_COLOR 0)';
-  function select(){
-   if(selected===button)return;
-   if(selected){selected.setAttribute('aria-pressed','false');selected.tabIndex=-1}
-   selected=button;button.setAttribute('aria-pressed','true');button.tabIndex=0;
-   reading.replaceChildren(el('b',day),el('span',tv),el('span',radio))}
-  button.onclick=button.onfocus=select;
-  button.onkeydown=e=>{
-   if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
-   e.preventDefault();const next=bars.children[i+(e.key==='ArrowLeft'?-1:1)];if(next){next.click();next.focus()}};
-  button.append(bar);bars.append(button);
-  if(i===(monthly?new Date().getMonth():series.length-1))select()});
+  col.append(bar);bars.append(col);
+  if(i===now)reading.append(el('b',day),el('span',tv),el('span',radio))});
  box.append(bars,reading);return box}
 function renderStats(box,d){
  const times=rows=>rows.map(([name,ms])=>[name,duration(ms)]);
@@ -198,12 +188,15 @@ function renderStats(box,d){
  box.append(chart('Last 14 days',d.days,false));
  pair(card('Habits',[['Current streak',d.streak+' days'],['Longest streak',d.best+' days'],['Daily average · active days in last 30',duration(d.average)]]),
  card('Stream failures',d.failures.length?d.failures.map(([n,f,t])=>[n,f+' of '+t]):[['No failures recorded','']]));
+ const u=[['Today',d.data.today],['Last 7 days',d.data.week],['This month',d.data.month],['Total',d.data.total]];
+ if(d.data.split)u.push(['TV / Radio',d.data.split]);
+ box.append(card('Data used',u)); // after Habits, as in the app
  if(d.countries.length){
   const names=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null;
   const rows=times(d.countries).map(([c,t],i)=>['#'+(i+1)+' · '+(names&&/^[A-Z]{2}$/.test(c)?names.of(c):c),t]);
   box.append(card('Countries explored · '+rows.length,rows))}
  box.append(el('h2',d.year+' in WorldTV','grp'),chart('Month by month',d.months,true));
- const recap=[['Active days',d.active],['Longest streak',d.yearBest+' days']];
+ const recap=[['Data used',d.data.year],['Active days',d.active],['Longest streak',d.yearBest+' days']]; // as in the app's recap
  if(d.busiest)recap.push(['Busiest day · '+d.busiest,duration(d.peak)]);
  box.append(card('Year highlights',recap));pair(mode('TV',d.tv,true),mode('Radio',d.radio,true))}
 function renderLibrary(box,sections){

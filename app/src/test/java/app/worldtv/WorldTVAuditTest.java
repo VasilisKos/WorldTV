@@ -349,29 +349,34 @@ public class WorldTVAuditTest {
         assertEquals(1, g.list("Favorites", true).size());
         assertFalse(prefs.contains("favorites"));
 
-        assertTrue(g.add(" News "));
-        assertFalse(g.add("news")); // the same name
+        // The favorites, TV's and Radio's, became a TV group and a Radio group (owner, 2026-12-17).
+        assertEquals(java.util.Arrays.asList("Favorites"), g.names(false));
+        assertEquals(java.util.Arrays.asList("Favorites"), g.names(true));
+        assertTrue(g.add(" News ", false));
+        assertFalse(g.add("news", false)); // the same name
         assertTrue(g.toggle("News", tv, -1));
         assertFalse(g.toggle("Favorites", tv, -1));
         assertTrue(g.contains(tv.key()));
         assertEquals(java.util.Arrays.asList("News"), g.namesWith(tv, -1));
-        assertEquals(java.util.Arrays.asList("News"), g.names(false));
+        assertEquals(java.util.Arrays.asList("Favorites", "News"), g.names(false)); // TV's Favorites, empty now
         assertEquals(java.util.Arrays.asList("Favorites"), g.names(true));
-        assertFalse(g.rename("News", "favorites"));
-        assertTrue(g.rename("News", "NEWS"));
+        assertFalse(g.rename("News", "favorites", false));
+        assertTrue(g.rename("News", "NEWS", false));
 
         // Through a backup, and from one made by an older version
         MemoryPrefs other = new MemoryPrefs();
         new BackupRestore(other, new Stats(other)).apply(BackupServer.exportBackup(prefs));
         ChannelGroups copy = new ChannelGroups(other, "Favorites");
-        assertEquals(java.util.Arrays.asList("Favorites", "NEWS"), copy.names());
+        assertEquals(java.util.Arrays.asList("Favorites", "NEWS"), copy.names(false));
+        assertEquals(java.util.Arrays.asList("Favorites"), copy.names(true));
         assertEquals(tv.key(), copy.list("NEWS", false).get(0).key());
         assertEquals(fm.key(), copy.list("Favorites", true).get(0).key());
         new BackupRestore(other, new Stats(other)).apply(new JSONObject().put("app", "WorldTV")
                 .put("favorites", new JSONArray().put(tv.toJson())).toString());
-        assertEquals(java.util.Arrays.asList("Starred"), new ChannelGroups(other, "Starred").names());
+        assertEquals(java.util.Arrays.asList("Starred"), new ChannelGroups(other, "Starred").names(false));
+        assertEquals(java.util.Collections.emptyList(), new ChannelGroups(other, "Starred").names(true));
 
-        g.delete("NEWS");
+        g.delete("NEWS", false);
         assertFalse(g.contains(tv.key()));
         g.clear();
         assertEquals(0, new ChannelGroups(prefs, "Favorites").size());
@@ -698,8 +703,8 @@ public class WorldTVAuditTest {
         c.sources.add(new Channel.Source("https://x.example/2", null, null, "480p", null, false));
         MemoryPrefs prefs = new MemoryPrefs();
         ChannelGroups g = new ChannelGroups(prefs, "Favorites");
-        g.add("News");
-        g.add("Any");
+        g.add("News", false);
+        g.add("Any", false);
         g.toggle("News", c, 1);
         g.toggle("Any", c, -1);
         g = new ChannelGroups(prefs, "Favorites");
@@ -729,7 +734,7 @@ public class WorldTVAuditTest {
         one.sources.add(new Channel.Source("https://y.example/", null, null, "720p", null, false));
         MemoryPrefs prefs = new MemoryPrefs();
         ChannelGroups g = new ChannelGroups(prefs, "Favorites");
-        g.add("News");
+        g.add("News", false);
         assertTrue(g.toggle("News", c, 0));
         assertTrue(g.toggle("News", one, -1));
         assertTrue(g.toggle("News", c, 2)); // a second stream of the same channel: added, not taken out
@@ -755,7 +760,7 @@ public class WorldTVAuditTest {
         assertEquals(1, g.everything(false).size());
 
         // One added by an older version without its stream counts for each stream, and goes out as one.
-        g.add("Old");
+        g.add("Old", false);
         assertTrue(g.toggle("Old", c, -1));
         assertEquals(java.util.Arrays.asList("Old"), g.namesWith(c, 1));
         assertFalse(g.toggle("Old", c, 1));
@@ -763,7 +768,7 @@ public class WorldTVAuditTest {
         // Tied to a stream later, it keeps its place, and isn't there twice when that stream is there already.
         assertTrue(g.toggle("Old", c, -1));
         assertTrue(g.toggle("Old", one, -1));
-        assertEquals(1, g.setStream("Old", c.key(), "https://x.example/2").groupStream());
+        assertEquals(1, g.setStream("Old", false, c.key(), "https://x.example/2").groupStream());
         assertEquals(java.util.Arrays.asList("a", "b"), idsOf(g.list("Old", false)));
         assertEquals(1, g.list("Old", false).get(0).groupStream());
         // Saved by an older version with the channel twice, untied and tied to stream 2: tying the first drops it.
@@ -772,7 +777,7 @@ public class WorldTVAuditTest {
                         .put(c.withStream("https://x.example/2").toJsonWithStream()))).toString()).commit();
         g = new ChannelGroups(prefs, "Favorites");
         assertEquals(2, g.list("Twice", false).size());
-        assertEquals(1, g.setStream("Twice", c.key(), "https://x.example/2").groupStream());
+        assertEquals(1, g.setStream("Twice", false, c.key(), "https://x.example/2").groupStream());
         assertEquals(1, g.list("Twice", false).size());
     }
 
@@ -3640,8 +3645,8 @@ public class WorldTVAuditTest {
     @Test
     public void filterChipsShowEverythingThatChangesTheirLook() {
         // Each of filterChipsShow's arguments as the chips start, and changed: one changed at a time below.
-        Object[] start = {"🌍  All countries  ▾", false, "🏷  All categories  ▾", false, "🗣  All languages  ▾", false, false, false};
-        Object[] other = {"France  ▾", true, "🏷  News  ▾", true, "🗣  French  ▾", true, true, true};
+        Object[] start = {"🌍  All countries  ▾", false, "🏷  All categories  ▾", false, "🗣  All languages  ▾", false, false, false, false};
+        Object[] other = {"France  ▾", true, "🏷  News  ▾", true, "🗣  French  ▾", true, true, true, true};
         String base = chipsShow(start);
         assertEquals(base, chipsShow(start.clone()));
         String[] changed = new String[start.length];
@@ -3654,13 +3659,13 @@ public class WorldTVAuditTest {
         all.add(base);
         assertEquals("each change makes a different signature", changed.length + 1, all.size());
         // A label can't pass for the one beside it.
-        assertNotEquals(MainActivity.filterChipsShow("a", false, "b\nfalse", false, "c", false, false, false),
-                MainActivity.filterChipsShow("a", false, "b", false, "false\nc", false, false, false));
+        assertNotEquals(MainActivity.filterChipsShow("a", false, "b\nfalse", false, "c", false, false, false, false),
+                MainActivity.filterChipsShow("a", false, "b", false, "false\nc", false, false, false, false));
     }
 
-    /** filterChipsShow with its eight arguments in an array. */
+    /** filterChipsShow with its nine arguments in an array. */
     private static String chipsShow(Object[] a) {
         return MainActivity.filterChipsShow((String) a[0], (boolean) a[1], (String) a[2], (boolean) a[3], (String) a[4],
-                (boolean) a[5], (boolean) a[6], (boolean) a[7]);
+                (boolean) a[5], (boolean) a[6], (boolean) a[7], (boolean) a[8]);
     }
 }

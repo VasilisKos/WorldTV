@@ -47,6 +47,38 @@ public class SongChangeTest {
         Reach.startOnTheMenu();
     }
 
+    /**
+     * Owner (2026-12-17): the radio page's minute shift against burn-in is too small and slow to notice: at most
+     * 8 dp from its place, gliding for 3 seconds or more, and it still moves.
+     */
+    @Test
+    public void burnInShiftIsSmallAndSlow() throws InterruptedException {
+        Runnable restore = Reach.keep(Reach.prefs("worldtv"), "recents");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            playStation(scenario);
+            assertTrue("the radio page never showed", Reach.waitFor(scenario, a -> ((android.view.View) Reach.field(a, "radioStageCard")).isShown()));
+            float limit = Reach.read(scenario, a -> 8 * a.getResources().getDisplayMetrics().density + 0.5f);
+            float most = 0;
+            for (int step = 0; step < 6; step++) { // every place it goes to
+                scenario.onActivity(a -> ((Runnable) Reach.field(a, "radioStageTick")).run());
+                Thread.sleep(5000);
+                float[] end = Reach.read(scenario, a -> {
+                    android.view.View card = (android.view.View) Reach.field(a, "radioStageCard");
+                    return new float[]{card.getTranslationX(), card.getTranslationY()};
+                });
+                assertTrue("the shift is more than 8 dp: " + end[0] + ", " + end[1], Math.abs(end[0]) <= limit && Math.abs(end[1]) <= limit);
+                most = Math.max(most, Math.max(Math.abs(end[0]), Math.abs(end[1])));
+            }
+            assertTrue("the page never shifted", most > 1);
+            scenario.onActivity(a -> assertTrue("the glide is quicker than 3 seconds",
+                    ((android.view.View) Reach.field(a, "radioStageCard")).animate().getDuration() >= 3000));
+            Reach.exitFullScreen(scenario);
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+        } finally {
+            restore.run();
+        }
+    }
+
     @Test
     public void pausedStationClockRunsOnlyWhileOnScreen() {
         Runnable restore = Reach.keep(Reach.prefs("worldtv"), "recents");

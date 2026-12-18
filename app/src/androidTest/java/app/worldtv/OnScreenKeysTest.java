@@ -91,13 +91,16 @@ public class OnScreenKeysTest {
             press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ should go back to the menu", on(scenario, "leftList"));
 
-            scenario.onActivity(a -> ((View) Reach.field(a, "browseRandom")).requestFocus());
-            assertTrue("the keys: " + hints(scenario), hints(scenario).contains("▼ search box"));
-            press(KeyEvent.KEYCODE_DPAD_DOWN);
-            assertTrue("▼ should go to the search box", on(scenario, "searchBox"));
-            assertTrue("the keys: " + hints(scenario), hints(scenario).contains("▼ filters"));
-            press(KeyEvent.KEYCODE_DPAD_DOWN);
-            assertTrue("▼ should go to the filters", Reach.waitFor(scenario, a -> a.getCurrentFocus() != null
+            press(KeyEvent.KEYCODE_DPAD_RIGHT); // into the channel list
+            assertTrue("▶ should go to the list", on(scenario, "channelList"));
+            press(KeyEvent.KEYCODE_DPAD_UP); // lands on the lit Country filter chip (or searchBox if none lit)
+            boolean onFilter = Reach.read(scenario, a -> a.getCurrentFocus() != null
+                    && a.getCurrentFocus().getParent() == Reach.field(a, "browseCountryRow"));
+            if (onFilter) press(KeyEvent.KEYCODE_DPAD_LEFT); // expands 🔍 onto search box on the same row
+            assertTrue("◀ from first filter should expand the search box", on(scenario, "searchBox"));
+            assertTrue("the keys: " + hints(scenario), hints(scenario).contains("▶ filters"));
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ should go to the filters", Reach.waitFor(scenario, a -> a.getCurrentFocus() != null
                     && a.getCurrentFocus().getParent() == Reach.field(a, "browseCountryRow")));
             assertTrue("the keys: " + hints(scenario), hints(scenario).startsWith("OK choose\n◀ ▶ other filters\n▼ results"));
             press(KeyEvent.KEYCODE_DPAD_DOWN);
@@ -318,6 +321,10 @@ public class OnScreenKeysTest {
                 assertEquals(page + ": the rows to choose", recap ? "Countries explored; "
                         : "Your " + java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + " in WorldTV; Countries explored; ", opens);
                 assertTrue(page + ": the channels are listed", Reach.read(scenario, a -> texts((ViewGroup) Reach.field(a, "statsCol")).contains("4.  ")));
+                if (!recap) {
+                    assertTrue("Stats: failing streams are listed (read-only)",
+                            Reach.read(scenario, a -> texts((ViewGroup) Reach.field(a, "statsCol")).contains("Failed 1 of 1 tries")));
+                }
                 assertTrue("the keys: " + keys(scenario, "statsKeys"), keys(scenario, "statsKeys").contains("OK open"));
 
                 // Down until a press changes nothing more: the first row may have the highlight from the start, the last only at the end.
@@ -397,7 +404,12 @@ public class OnScreenKeysTest {
         openMenu(scenario);
         scenario.onActivity(a -> {
             Stats stats = new Stats(own);
-            for (Channel c : Reach.channels(a, c -> "US".equals(c.country), 4)) stats.add(c, null, null, 3_600_000L);
+            List<Channel> us = Reach.channels(a, c -> "US".equals(c.country), 4);
+            for (Channel c : us) stats.add(c, null, null, 3_600_000L);
+            if (!us.isEmpty()) {
+                stats.tried(us.get(0));
+                stats.failed(us.get(0));
+            }
             Reach.set(a, "stats", stats);
         });
         choose(scenario, Group.STATS);

@@ -61,10 +61,10 @@ WorldTV hosts no video or audio; it only plays publicly listed streams.
 
 ### Watching and listening
 - **Live TV:** thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv), from news and sports to movies, music and local stations.
-- **Radio:** tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info). A Now Playing page shows the station's logo, the song and a clock.
+- **Radio:** tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info). A Now Playing page shows the song with its album art, the station's logo and a clock.
 - **Live preview:** watch or listen beside the list while you look for something else.
 - **Channel surfing:** go up and down the list in full screen. Broken channels are skipped.
-- **Multi-view:** up to 4 channels at once, in the layout you like, or a whole group with one press.
+- **Multi-view:** up to 4 channels at once, in the layout you like, or a whole group with one press. They keep playing in the preview when you go back to the list.
 - **Several streams per channel:** choose by name and quality, and switch any time.
 - **Automatic recovery:** a stuck stream reloads or moves to the channel's next one. Streams that fail can be hidden from the lists.
 - **Captions, quality and audio track:** change them while watching, and set how captions look.
@@ -78,7 +78,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams.
 - **📅 Guide:** what's on now, how far along it is and what's next, up to three days ahead, with descriptions.
 - **🌍 Globe:** spin a 3D globe and explore channels and stations country by country, with the same filters.
 - **🔥 Popular worldwide:** the most listened-to radio stations.
-- **📁 Groups:** your own lists, such as news, kids or jazz, down to the exact stream you want.
+- **📁 Groups:** your own TV and radio lists, such as news, kids or jazz, down to the exact stream you want.
 - **🕘 Recent:** the channels and stations you played last.
 - **🎲 Random:** a surprise from the filters you've chosen.
 - **➕ My channels / My stations:** add stream links, or whole `.m3u` and `.pls` playlists.
@@ -91,7 +91,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams.
 - **Light and fast:** an app of about 1 MB that runs well on small streaming sticks.
 
 ### Stats, languages and more
-- **📊 Stats:** time watched and listened, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap, all kept on the TV.
+- **📊 Stats:** time watched and listened, data used, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap, all kept on the TV.
 - **14 languages:** English, Español, Français, Deutsch, Português, Italiano, Ελληνικά, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
 - **Companion website:** change settings, add channels, see stats and groups, and save or restore backups from a phone or computer on your home network. Scan the QR code in **Settings → About & updates** to open it.
 - **Sync with another TV:** copy your settings, groups and channels between TVs on your home network.
@@ -162,7 +162,7 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 ## Notes
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
-- **Privacy** — no accounts, ads or tracking. Settings, groups, your channels, Recent, stats and diagnostics stay on the TV unless you back up, sync or download them. Channel lists come from iptv-org and radio-browser.info, which also receives radio searches; streams and logos from their own servers; program guides from GitHub (i.mjh.nz) and epg.kanya.io; updates from GitHub. Like any website, they can see your internet address. While WorldTV is open, any device on your home network can use the companion website: see this TV's name, model, Android version and address, see stats and Recent, change settings, add channels and download backups. Other TVs with WorldTV at home can see this TV's name, model and number of groups, and get or replace its setup only after you choose Allow on this TV.
+- **Privacy** — no accounts, ads or tracking. Settings, groups, your channels, Recent, stats and diagnostics stay on the TV unless you back up, sync or download them. Channel lists come from iptv-org and radio-browser.info, which also receives radio searches; streams, logos and song artwork from their own servers; program guides from GitHub (i.mjh.nz) and epg.kanya.io; updates from GitHub. Like any website, they can see your internet address. While WorldTV is open, any device on your home network can use the companion website: see this TV's name, model, Android version and address, see stats and Recent, change settings, add channels and download backups. Other TVs with WorldTV at home can see this TV's name, model and number of groups, and get or replace its setup only after you choose Allow on this TV.
 - **Country names** in English follow the data sources (for example Turkiye). Search also accepts other familiar names ("turkey", "czechia", "holland").
 - **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java), [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java) and [`I18nGreek.java`](app/src/main/java/app/worldtv/I18nGreek.java); corrections are welcome.
 - **Lists** are cached and downloaded again once a week by default (**Settings → Sync & data → Refresh lists**). **Refresh lists now**, in the same place, fetches them straight away. So does **Refresh channel list** or **Refresh stations** at the bottom of the menu, for the mode you're in.

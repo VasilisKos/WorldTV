@@ -119,17 +119,18 @@ public class ModernLookTest {
             scenario.onActivity(a -> ((View) Reach.field(a, "splitPickerOverlay")).setVisibility(View.VISIBLE));
             assertTrue("the tabs never laid out", Reach.waitFor(scenario, a -> tabs(a).getChildAt(0).getWidth() > 0));
             int[] room = {0};
+            int tabCount = Reach.read(scenario, a -> tabs(a).getChildCount());
             List<String> outside = new ArrayList<>();
-            for (int open = -1; open < 4; open++) {
+            for (int open = -1; open < tabCount; open++) {
                 final int chosen = open;
                 scenario.onActivity(a -> {
-                    for (int i = 0; i < 4; i++) Reach.call(a, "selectTab", tabs(a).getChildAt(i), i == chosen);
+                    for (int i = 0; i < tabCount; i++) Reach.call(a, "selectTab", tabs(a).getChildAt(i), i == chosen);
                 });
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync();
                 scenario.onActivity(a -> {
                     View scroll = (View) tabs(a).getParent();
                     room[0] = scroll.getWidth() - scroll.getPaddingLeft() - scroll.getPaddingRight();
-                    for (int i = 0; i < 4; i++) {
+                    for (int i = 0; i < tabCount; i++) {
                         View tab = tabs(a).getChildAt(i);
                         int right = tab.getRight() + ((ViewGroup.MarginLayoutParams) tab.getLayoutParams()).rightMargin;
                         if (right > room[0]) outside.add("English, tab " + chosen + " open: tab " + i + " ends at " + right + " of " + room[0]);
@@ -143,8 +144,9 @@ public class ModernLookTest {
                         I18n.set(longest);
                         LinearLayout parent = new LinearLayout(a);
                         LinearLayout row = (LinearLayout) Reach.call(a, "tabRow", parent, (IntConsumer) t -> { });
-                        for (int open = -1; open < 4; open++) {
-                            for (int i = 0; i < 4; i++) Reach.call(a, "selectTab", row.getChildAt(i), i == open);
+                        int n = row.getChildCount();
+                        for (int open = -1; open < n; open++) {
+                            for (int i = 0; i < n; i++) Reach.call(a, "selectTab", row.getChildAt(i), i == open);
                             row.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
                                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
                             if (row.getMeasuredWidth() > room[0]) {

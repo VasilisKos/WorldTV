@@ -50,6 +50,26 @@ final class Guide {
     private static final long MAX_DOWNLOAD = 40L * 1024 * 1024;
     private static final int CACHE_FORMAT = 6;
     private static final int MAX_DESCRIPTION = 512;
+    /** Where some guides stop every description (tvguide.com's, through epg.kanya.io), often in the middle of a word. */
+    static final int SOURCE_CUT = 199;
+
+    /**
+     * A description as it is best shown: one a guide stopped short at its limit ends on its last whole word with
+     * "…", rather than in the middle of a word ("…and the winners g"); a stand-in such as "no info available" is
+     * no description at all.
+     */
+    static String tidyDescription(String d) {
+        if (d.isEmpty()) return d;
+        if (d.equalsIgnoreCase("no info available") || d.equalsIgnoreCase("no description available")) return "";
+        if (d.length() < SOURCE_CUT || d.length() > SOURCE_CUT + 1) return d;
+        char last = d.charAt(d.length() - 1);
+        if (".!?…\"'”’)]".indexOf(last) >= 0) return d; // a sentence that happens to end there
+        int space = d.lastIndexOf(' ');
+        String kept = space > d.length() / 2 ? d.substring(0, space) : d;
+        int end = kept.length();
+        while (end > 0 && ",;:-–—".indexOf(kept.charAt(end - 1)) >= 0) end--;
+        return kept.substring(0, end).trim() + "…";
+    }
     private static final Program[] EMPTY = new Program[0];
     static final long HALF_HOUR = 30L * 60 * 1000;
 
@@ -115,6 +135,10 @@ final class Guide {
     private final Map<String, Long> loadedAt = new ConcurrentHashMap<>();
     private final Map<String, Long> failedAt = new ConcurrentHashMap<>();
     private final Set<String> pending = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    /** Files that finished loading (or failed) since the Guide last processed arrivals. */
+    /** Each file once, in the order they arrived: while the Guide is closed nothing drains it, so it mustn't grow. */
+    private final Set<String> arrivedFiles = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
+    private volatile int scheduleReset;
     /** One file at a time, behind everything else: the guide never slows down playback or the lists. */
     private final ExecutorService work = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "guide");
@@ -138,6 +162,29 @@ final class Guide {
     synchronized void clearSchedules() {
         schedules.clear();
         loadedAt.clear();
+        arrivedFiles.clear();
+        scheduleReset++;
+    }
+
+    int scheduleReset() {
+        return scheduleReset;
+    }
+
+    Object indexToken() {
+        return index;
+    }
+
+    /** Drains files that finished loading since the last call, deduplicated in arrival order. */
+    Set<String> drainArrivedFiles() {
+        synchronized (arrivedFiles) {
+            Set<String> out = new java.util.LinkedHashSet<>(arrivedFiles);
+            arrivedFiles.clear();
+            return out;
+        }
+    }
+
+    void clearArrivedFiles() {
+        arrivedFiles.clear();
     }
 
     long aheadMs() {
@@ -153,32 +200,65 @@ final class Guide {
     }
 
     private List<Channel> withGuides = Collections.emptyList(), withGuidesFrom;
+    private Map<String, List<Channel>> channelsByFile = Collections.emptyMap();
+    private List<String> guideFiles = Collections.emptyList();
     private Index withGuidesIndex;
 
     /**
      * The channels in {@code all} that have a guide published anywhere, in the same order. Worked out once for
-     * each channel list and index: the Guide asks again each time a file arrives, and most channels have none.
+     * each channel list and index, together with the reverse file index used for incremental program arrivals.
      * On the UI thread only.
      */
     List<Channel> withGuides(List<Channel> all) {
         Index i = index;
         if (all != withGuidesFrom || i != withGuidesIndex) {
             List<Channel> out = new ArrayList<>();
-            if (i != null) for (Channel c : all) {
-                List<Ref> r = i.byChannel.get(c.id);
-                if (r != null && !r.isEmpty()) out.add(c);
+            Map<String, List<Channel>> byFile = new HashMap<>();
+            java.util.LinkedHashSet<String> files = new java.util.LinkedHashSet<>();
+            if (i != null) {
+                Set<String> seen = new HashSet<>();
+                for (Channel c : all) {
+                    List<Ref> r = i.byChannel.get(c.id);
+                    if (r == null || r.isEmpty()) continue;
+                    out.add(c);
+                    seen.clear();
+                    for (Ref ref : r) {
+                        if (seen.add(ref.file)) {
+                            byFile.computeIfAbsent(ref.file, k -> new ArrayList<>()).add(c);
+                            files.add(ref.file);
+                        }
+                    }
+                }
             }
             withGuides = out;
+            channelsByFile = byFile;
+            guideFiles = new ArrayList<>(files);
             withGuidesFrom = all;
             withGuidesIndex = i;
         }
         return withGuides;
     }
 
+    /** Channels in {@code all} whose guide index references {@code file}. On the UI thread only. */
+    List<Channel> channelsInFile(List<Channel> all, String file) {
+        withGuides(all);
+        List<Channel> list = channelsByFile.get(file);
+        return list != null ? list : Collections.emptyList();
+    }
+
+    /** Distinct guide files referenced by {@code all}, in encounter order. On the UI thread only. */
+    List<String> filesFor(List<Channel> all) {
+        withGuides(all);
+        return guideFiles;
+    }
+
     /** The Guide closed: the channel list it was worked out from need not stay. */
     void forgetChannels() {
         withGuides = Collections.emptyList();
+        channelsByFile = Collections.emptyMap();
+        guideFiles = Collections.emptyList();
         withGuidesFrom = null;
+        arrivedFiles.clear();
     }
 
     /** Where a channel's streams' guides are published, the preferred ones first; empty when none is. */
@@ -272,9 +352,17 @@ final class Guide {
         return file != null && hasListings(file.get(ref.id), now);
     }
 
+    boolean fileNeedsCheck(String file, long now) {
+        Long at = loadedAt.get(file);
+        return (at == null || now - at > KEEP_MS) && !failed(file);
+    }
+
     boolean needsCheck(Ref ref, long now) {
-        Long at = loadedAt.get(ref.file);
-        return (at == null || now - at > KEEP_MS) && !failed(ref.file);
+        return fileNeedsCheck(ref.file, now);
+    }
+
+    void requestFile(String file, Runnable loaded) {
+        if (fileNeedsCheck(file, System.currentTimeMillis())) request(file, loaded);
     }
 
     private void request(String file, Runnable loaded) {
@@ -287,6 +375,7 @@ final class Guide {
                 Diagnostics.log("A program guide from " + Customs.hostName(file) + " couldn't be loaded: " + e);
             } finally {
                 pending.remove(file);
+                arrivedFiles.add(file);
             }
             loaded.run();
         });
@@ -643,7 +732,7 @@ final class Guide {
                             summary.setLength(cut);
                             summary.append('…');
                         }
-                        description = summary.toString().trim();
+                        description = tidyDescription(summary.toString().trim());
                     } else if ("title".equals(tag)) inTitle = false;
                     else if ("programme".equals(tag)) {
                         if (wanted && title != null) title = title.trim();
@@ -735,7 +824,7 @@ final class Guide {
                 Program[] p = new Program[in.readInt()];
                 for (int i = 0; i < p.length; i++) {
                     long start = in.readLong(), stop = in.readLong();
-                    String description = DataFile.get(in, same);
+                    String description = tidyDescription(DataFile.get(in, same)); // also in guides saved before it
                     p[i] = new Program(start, stop, DataFile.get(in, same), description);
                 }
                 s.put(id, p);

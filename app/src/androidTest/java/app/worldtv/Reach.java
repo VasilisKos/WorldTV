@@ -69,11 +69,11 @@ final class Reach {
     }
 
     /**
-     * For a test that plays real channels: what playing changes (Recent, Stats, the last channel and the streams
-     * chosen), to put back once the test's activity has closed (from an @After).
+     * For a test that plays real channels: what playing changes (Recent, Stats, the last channel, the streams
+     * chosen and the multi-view streams kept for next time), to put back once the test's activity has closed (from an @After).
      */
     static Runnable keepPlays() {
-        Runnable played = keep(prefs("worldtv"), "recents", "stats"), state = keep(prefs("worldtv_state"), "last", "streamChoices");
+        Runnable played = keep(prefs("worldtv"), "recents", "stats"), state = keep(prefs("worldtv_state"), "last", "streamChoices", "leftOff");
         return () -> {
             played.run();
             state.run();

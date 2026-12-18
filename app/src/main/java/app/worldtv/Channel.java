@@ -163,7 +163,27 @@ public class Channel {
         boolean test(Channel c, int stream);
     }
 
-    static Hidden hidden = (c, stream) -> false;
+    static final Hidden NONE = (c, stream) -> false;
+    static volatile Hidden hidden = NONE;
+
+    /** Cached {@link #meta()} line for list scrolling, validated cheaply against inputs that can change it. */
+    private static final class MetaCache {
+        final int i18n, sourceCount;
+        final long hiddenMask;
+        final String country, countryName, tags, value;
+
+        MetaCache(int i18n, int sourceCount, long hiddenMask, String country, String countryName, String tags, String value) {
+            this.i18n = i18n;
+            this.sourceCount = sourceCount;
+            this.hiddenMask = hiddenMask;
+            this.country = country;
+            this.countryName = countryName;
+            this.tags = tags;
+            this.value = value;
+        }
+    }
+
+    private volatile MetaCache metaCache;
 
     /**
      * The streams to choose from and to count: without the ones that failed, when those are hidden. All of them
@@ -190,17 +210,48 @@ public class Channel {
         return I18n.f("Stream %d of %d", streams.indexOf(stream) + 1, streams.size());
     }
 
+    /** Bitmask of hidden streams for channels with up to 64 streams; 0 when no streams can be hidden. */
+    private long hiddenMask(Hidden h, int n) {
+        if (n <= 1 || h == NONE) return 0L;
+        long mask = 0L;
+        for (int i = 0; i < n; i++) {
+            if (h.test(this, i)) mask |= 1L << i;
+        }
+        return mask;
+    }
+
     /** The line under the name in lists: what the channel has to offer, the same whatever filters are in use (owner). */
     public String meta() {
-        if (groupStream() >= 0) return meta(groupStream());
-        StringBuilder sb = about();
-        List<Integer> streams = streams(-1);
-        if (streams.size() > 1) sep(sb).append(I18n.f("%d streams", streams.size()));
-        String qualities = qualities(streams);
-        if (!qualities.isEmpty()) sep(sb).append(qualities);
-        boolean locked = !streams.isEmpty();
-        for (int i : streams) locked &= sources.get(i).geoBlocked;
-        return locked(sb, locked);
+        int n = sources.size();
+        Hidden h = hidden;
+        boolean cacheable = n <= 64 || h == NONE;
+        long mask = cacheable ? hiddenMask(h, n) : 0L;
+        int i18n = I18n.version();
+        if (cacheable) {
+            MetaCache m = metaCache;
+            if (m != null && m.i18n == i18n && m.sourceCount == n && m.hiddenMask == mask
+                    && java.util.Objects.equals(m.country, country)
+                    && java.util.Objects.equals(m.countryName, countryName)
+                    && java.util.Objects.equals(m.tags, tags)) {
+                return m.value;
+            }
+        }
+        String value;
+        int gs = groupStream();
+        if (gs >= 0) {
+            value = meta(gs);
+        } else {
+            StringBuilder sb = about();
+            List<Integer> streams = streams(-1);
+            if (streams.size() > 1) sep(sb).append(I18n.f("%d streams", streams.size()));
+            String qualities = qualities(streams);
+            if (!qualities.isEmpty()) sep(sb).append(qualities);
+            boolean locked = !streams.isEmpty();
+            for (int i : streams) locked &= sources.get(i).geoBlocked;
+            value = locked(sb, locked);
+        }
+        if (cacheable) metaCache = new MetaCache(i18n, n, mask, country, countryName, tags, value);
+        return value;
     }
 
     /** The line under the name while it plays: only what is true of the stream on screen. */

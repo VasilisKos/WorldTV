@@ -58,15 +58,16 @@ final class RadioBrowse {
             normalized = Channel.norm(search);
         }
 
+        boolean matches(Channel station) {
+            if (country != null && !normalized.isEmpty() && !station.searchName().contains(normalized)) return false;
+            return genre == null || RadioGenres.matches(station.genreMask, genre);
+        }
+
         List<Channel> filter(List<Channel> stations) {
             boolean byName = country != null && !normalized.isEmpty();
             if (!byName && genre == null) return stations;
             List<Channel> out = new ArrayList<>();
-            for (Channel station : stations) {
-                if (byName && !station.searchName().contains(normalized)) continue;
-                if (genre != null && !RadioGenres.matches(station.genreMask, genre)) continue;
-                out.add(station);
-            }
+            for (Channel station : stations) if (matches(station)) out.add(station);
             return out;
         }
 

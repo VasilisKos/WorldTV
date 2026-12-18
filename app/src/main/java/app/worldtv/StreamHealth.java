@@ -29,8 +29,15 @@ final class StreamHealth {
     static final String[] CORNERS = {"top-left", "top-right", "bottom-left", "bottom-right"};
     static final String[] CORNER_NAMES = {"Top left", "Top right", "Bottom left", "Bottom right"};
     static final String DEFAULT_CORNER = "top-right";
+    /** Fixed width (dp) in multi-view so switching between panes does not resize the overlay. */
+    static final int MULTI_VIEW_WIDTH_DP = 310;
     /** Samples further apart than this came from a hidden or stopped pane, so the gap isn't counted. */
     static final long MAX_GAP_MS = 2500;
+
+    /** Maximum number of single-line rows shown in multi-view (header, channel name, video/codec, audio, optional even volume, buffer, delay, drops, buffering). */
+    static int multiViewLines(boolean evenVolume) {
+        return evenVolume ? 10 : 9;
+    }
 
     private State previous;
     private long lastSample, bufferedMs;
