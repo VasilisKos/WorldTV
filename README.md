@@ -160,10 +160,18 @@ Or open the folder in Android Studio and choose **Build → Build APK(s)**.
 
 To sign with your own release key, create `~/.config/worldtv-signing/keystore.properties` (see **Notes** below). If you fork this repository, add your own key (with the alias `worldtv`) as the two repository secrets so GitHub Actions can publish releases, and point `UPDATE_API` and `UPDATE_PAGE` in `MainActivity.java` at your repository.
 
+## Privacy
+
+- **No accounts, ads or tracking:** WorldTV collects no data about you.
+- **Kept on the TV:** settings, groups, your channels, Recent, stats and diagnostics stay there unless you back up, sync or download them.
+- **Over the internet:** channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives radio searches. Streams, logos and song artwork come from their own servers, and updates from GitHub. Like any website, they can see your internet address.
+- **Program guide:** listings for the Guide and the full-screen channel info come from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io.
+- **On your home network:** while WorldTV is open, any device at home can use the companion website: see this TV's name, model, Android version and address, see stats and Recent, change settings, add channels and download backups.
+- **Other TVs:** other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you choose Allow on this TV.
+
 ## Notes
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
-- **Privacy** — no accounts, ads or tracking. Settings, groups, your channels, Recent, stats and diagnostics stay on the TV unless you back up, sync or download them. Channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives radio searches; streams, logos and song artwork from their own servers; program guides from GitHub (i.mjh.nz) and epg.kanya.io; updates from GitHub. Like any website, they can see your internet address. While WorldTV is open, any device on your home network can use the companion website: see this TV's name, model, Android version and address, see stats and Recent, change settings, add channels and download backups. Other TVs with WorldTV at home can see this TV's name, model and number of groups, and get or replace its setup only after you choose Allow on this TV.
 - **Country names** in English follow the data sources (for example Turkiye). Search also accepts other familiar names ("turkey", "czechia", "holland").
 - **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java), [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java) and [`I18nGreek.java`](app/src/main/java/app/worldtv/I18nGreek.java); corrections are welcome.
 - **Lists** are cached and downloaded again once a week by default (**Settings → Sync & data → Refresh lists**). **Refresh lists now**, in the same place, fetches them straight away. So does **Refresh channel list** or **Refresh stations** at the bottom of the menu, for the mode you're in.
