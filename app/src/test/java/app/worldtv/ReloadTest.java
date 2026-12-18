@@ -279,6 +279,35 @@ public class ReloadTest {
     }
 
     @Test
+    public void aListThatOnlyAddsChannelsAndCantBeHadWaitsForTheNextRefresh() throws Exception {
+        for (String n : TvRepository.FILES) if (!n.equals(ExtraChannels.FAMELACK)) serve("/api/" + n, new String[]{"[]", "\"" + n + "\"", null});
+        File dir = Fakes.tempDir();
+        TvRepository.maxAgeMs = 24L * 60 * 60_000;
+        refreshIgnoringTheMerge(dir);
+        assertEquals("asked for", 1, count(hits, "/api/" + ExtraChannels.FAMELACK));
+        assertFalse("its list isn't there", new File(dir, ExtraChannels.FAMELACK).exists());
+        // (In unit tests the merge itself fails, so other lists are due: only this one counts here.)
+        assertTrue("not due again at the next start", TvRepository.fresh(new File(dir, ExtraChannels.FAMELACK)));
+        refreshIgnoringTheMerge(dir);
+        assertEquals("not asked for again before the Refresh lists interval", 1, count(hits, "/api/" + ExtraChannels.FAMELACK));
+
+        // A list the catalog can't do without is asked for again at the next start.
+        assertTrue(new File(dir, "channels.json").delete());
+        routes.remove("/api/channels.json");
+        refreshIgnoringTheMerge(dir);
+        assertFalse(TvRepository.fresh(new File(dir, "channels.json")));
+    }
+
+    /** Unit tests have no Android JSON reader to merge with: what counts here is what was downloaded. */
+    private void refreshIgnoringTheMerge(File dir) {
+        try {
+            new TvRepository().refresh(dir, base + "/api/");
+        } catch (IOException ignored) {
+            // merged on the device
+        }
+    }
+
+    @Test
     public void conditionalDownloadsFollowTheServer() throws Exception {
         File dir = Fakes.tempDir();
         // ETag: unchanged → 304; changed → the new content and, next time, the new ETag.

@@ -86,7 +86,10 @@ final class I18nGreek {
         g("BACK  ·  close", "ΠΙΣΩ  ·  κλείσιμο");
         g("Countries you've tuned in to", "Χώρες που έχεις εξερευνήσει");
         g("Hide streams that failed", "Απόκρυψη αποτυχημένων ροών");
-        g("Channels and stations that didn't play the last time; they're tried again after a week", "Κανάλια και σταθμοί που δεν έπαιξαν την τελευταία φορά. Δοκιμάζονται ξανά μετά από μία εβδομάδα");
+        g("Channels and stations that didn't play the last time", "Κανάλια και σταθμοί που δεν έπαιξαν την τελευταία φορά");
+        g("Skip failed streams for", "Παράλειψη αποτυχημένων ροών για");
+        g("How long a channel or station that didn't play is passed over before it's tried again", "Για πόσο παραλείπεται ένα κανάλι ή σταθμός που δεν έπαιξε πριν δοκιμαστεί ξανά");
+        g("Forever", "Για πάντα");
         g("That channel isn't working. Trying another…", "Αυτό το κανάλι δεν λειτουργεί. Δοκιμή άλλου…");
         g("That station isn't working. Trying another…", "Αυτός ο σταθμός δεν λειτουργεί. Δοκιμή άλλου…");
         g("All countries", "Όλες οι χώρες");
@@ -423,7 +426,7 @@ final class I18nGreek {
         g("Press OK again", "Πάτησε ξανά OK");
 
         // ---- About and privacy
-        g("TV channels: iptv-org  ·  Radio: radio-browser.info", "Κανάλια TV: iptv-org  ·  Ραδιόφωνο: radio-browser.info");
+        g("TV channels: iptv-org, Free-TV and Famelack  ·  Radio: radio-browser.info", "Κανάλια TV: iptv-org, Free-TV και Famelack  ·  Ραδιόφωνο: radio-browser.info");
         g("Privacy", "Απόρρητο");
         g("No accounts, ads or tracking", "Χωρίς λογαριασμούς, διαφημίσεις ή παρακολούθηση χρήσης");
         g("WorldTV collects no data about you.", "Το WorldTV δεν συλλέγει δεδομένα για σένα.");
@@ -432,10 +435,11 @@ final class I18nGreek {
         g("%d hours", "%d ώρες");
         g("Download the guide ahead", "Λήψη του Οδηγού από πριν");
         g("How far ahead the Guide lists programs; some channels publish less", "Για πόσες ώρες μπροστά δείχνει εκπομπές ο Οδηγός. Ορισμένα κανάλια δημοσιεύουν λιγότερες");
-        g("Clear failed streams", "Εκκαθάριση αποτυχημένων ροών");
-        g("Brings back channels and stations that were hidden because they failed", "Επαναφέρει κανάλια και σταθμούς που είχαν κρυφτεί επειδή δεν λειτουργούσαν");
+        g("Restore failed streams", "Επαναφορά αποτυχημένων ροών");
+        g("Restore", "Επαναφορά");
+        g("Brings back channels and stations that were skipped or hidden because they failed", "Επαναφέρει κανάλια και σταθμούς που παραλείφθηκαν ή κρύφτηκαν επειδή δεν λειτουργούσαν");
         g("No failed streams", "Δεν υπάρχουν αποτυχημένες ροές");
-        g("Failed streams cleared", "Οι αποτυχημένες ροές διαγράφηκαν");
+        g("Failed streams restored", "Οι αποτυχημένες ροές επανήλθαν");
         g("Guide", "Οδηγός");
         g("Only streams with a published program guide are listed.", "Εμφανίζονται μόνο ροές με δημοσιευμένο οδηγό προγράμματος.");
         g("Loading the guide…", "Φόρτωση του Οδηγού…");
@@ -447,7 +451,7 @@ final class I18nGreek {
         g("Program guide", "Οδηγός προγράμματος");
         g("WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info.", "Το WorldTV κατεβάζει το πρόγραμμα των καναλιών από το iptv-org, το i.mjh.nz (στο GitHub) και το epg.kanya.io, για τον Οδηγό και τα στοιχεία καναλιού σε πλήρη οθόνη.");
         g("Over the internet", "Μέσω διαδικτύου");
-        g("Channel lists come from iptv-org and radio-browser.info, which also receives your radio searches. Streams, logos and song artwork come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.", "Οι λίστες καναλιών προέρχονται από το iptv-org και το radio-browser.info, που λαμβάνει και τις αναζητήσεις σου για ραδιόφωνο. Οι ροές, τα λογότυπα και τα εξώφυλλα των τραγουδιών έρχονται από τους δικούς τους διακομιστές, οι οδηγοί προγράμματος από το GitHub και το epg.kanya.io και οι ενημερώσεις από το GitHub. Όπως κάθε ιστότοπος, μπορούν να δουν τη διεύθυνσή σου στο διαδίκτυο.");
+        g("Channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives your radio searches. Streams, logos and song artwork come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.", "Οι λίστες καναλιών προέρχονται από το iptv-org, το Free-TV και το Famelack (στο GitHub) και το radio-browser.info, που λαμβάνει και τις αναζητήσεις σου για ραδιόφωνο. Οι ροές, τα λογότυπα και τα εξώφυλλα των τραγουδιών έρχονται από τους δικούς τους διακομιστές, οι οδηγοί προγράμματος από το GitHub και το epg.kanya.io και οι ενημερώσεις από το GitHub. Όπως κάθε ιστότοπος, μπορούν να δουν τη διεύθυνσή σου στο διαδίκτυο.");
         g("On your home network", "Στο οικιακό σου δίκτυο");
         g("While WorldTV is open, any device at home can use the companion website: see this TV's name, model, Android version and home network address, see stats and Recent, change settings, add channels and download backups.", "Όσο το WorldTV είναι ανοιχτό, κάθε συσκευή στο σπίτι μπορεί να χρησιμοποιεί τον συνοδευτικό ιστότοπο: να βλέπει το όνομα, το μοντέλο, την έκδοση Android και τη διεύθυνση αυτής της τηλεόρασης στο οικιακό δίκτυο, καθώς και τα στατιστικά και τα Πρόσφατα, να αλλάζει ρυθμίσεις, να προσθέτει κανάλια και να κατεβάζει αντίγραφα ασφαλείας.");
         g("Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you choose Allow on this TV.", "Άλλες τηλεοράσεις στο σπίτι με το WorldTV μπορούν να δουν το όνομα, το μοντέλο και τον αριθμό ομάδων αυτής της τηλεόρασης. Λαμβάνουν ή αντικαθιστούν τη διαμόρφωσή της μόνο αφού επιλέξεις «Να επιτραπεί» σε αυτή την τηλεόραση.");

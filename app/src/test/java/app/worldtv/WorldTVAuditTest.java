@@ -909,9 +909,9 @@ public class WorldTVAuditTest {
         assertFalse(data.toString().contains("example"));
         assertEquals(2, data.getJSONObject("tv").getJSONArray("yearTop").length());
         assertEquals("Demo · West", data.getJSONObject("tv").getJSONArray("top").getJSONArray(0).getString(0));
-        assertEquals(10 * Stats.MINUTE, data.getJSONArray("days").getJSONArray(13).getLong(0));
+        assertEquals(10 * Stats.MINUTE, data.getJSONObject("days").getJSONArray("bars").getJSONArray(13).getLong(0));
         assertEquals(Stats.MINUTE, data.getJSONObject("radio").getLong("week"));
-        assertEquals(12, data.getJSONArray("months").length());
+        assertEquals(12, data.getJSONObject("months").getJSONArray("bars").length());
         assertEquals(1, data.getJSONArray("countries").length());
     }
 

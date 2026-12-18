@@ -96,8 +96,14 @@ final class Stats {
 
     /** One minute: shorter plays don't count as having watched or listened. */
     static final long MINUTE = 60_000;
-    /** A stream that failed the last time it was tried stays hidden (when that's turned on) for a week. */
-    static final long HIDE_FAILED_FOR = 7L * 24 * 3600 * 1000;
+    static final long DAY = 24L * 3600 * 1000;
+    /** How long a stream that failed is skipped by default (Settings, Skip failed streams for). */
+    static final int DEFAULT_SKIP_DAYS = 7;
+    /**
+     * A stream that failed the last time it was tried is skipped (and hidden, when that's turned on) for this
+     * long; {@link Long#MAX_VALUE} until it is restored.
+     */
+    private volatile long skipFailedFor = DEFAULT_SKIP_DAYS * DAY;
 
     private static final int MAX_ENTRIES = 300;
     private static final int MAX_STREAMS = 10; // kept per channel, besides as many that failed
@@ -352,11 +358,23 @@ final class Stats {
         return hiddenChanges.get();
     }
 
-    /** The stream failed the last time it was tried, within the last week. */
+    /**
+     * @param days how long what failed is skipped; 0 for until it is restored
+     * @return whether that changed
+     */
+    boolean skipFailedFor(int days) {
+        long ms = days <= 0 ? Long.MAX_VALUE : days * DAY;
+        if (ms == skipFailedFor) return false;
+        skipFailedFor = ms;
+        hiddenChanges.incrementAndGet(); // what counts as failing changed
+        return true;
+    }
+
+    /** The stream failed the last time it was tried, within the time it is skipped for. */
     boolean streamFailing(Channel c, int stream) {
         Entry e = entries.get(c.key());
         Stream s = e == null ? null : e.streams.get(c.sources.get(stream).url);
-        return s != null && s.failing && System.currentTimeMillis() - s.lastFail < HIDE_FAILED_FOR;
+        return s != null && s.failing && System.currentTimeMillis() - s.lastFail < skipFailedFor;
     }
 
     /**
@@ -368,13 +386,13 @@ final class Stats {
     }
 
     /**
-     * Didn't play the last time, within the last week: every stream in one go, or one by one over several
+     * Didn't play the last time, within the time it is skipped for: every stream in one go, or one by one over several
      * visits (nobody waits for a long list of broken streams to be tried to the end).
      */
     boolean recentlyFailed(Channel c) {
         Entry e = entries.get(c.key());
         if (e == null) return false;
-        if (e.failStreak > 0 && System.currentTimeMillis() - e.lastFail < HIDE_FAILED_FOR) return true;
+        if (e.failStreak > 0 && System.currentTimeMillis() - e.lastFail < skipFailedFor) return true;
         if (c.sources.size() < 2 || e.streams.size() < c.sources.size()) return false;
         for (int i = 0; i < c.sources.size(); i++) if (!streamFailing(c, i)) return false;
         return true;
@@ -382,7 +400,7 @@ final class Stats {
 
     /** Whether anything counts as not working now. */
     boolean hasFailing() {
-        long since = System.currentTimeMillis() - HIDE_FAILED_FOR;
+        long since = System.currentTimeMillis() - skipFailedFor; // no overflow: the clock is past 0
         for (Entry e : entries.values()) {
             if (e.failStreak > 0 && e.lastFail > since) return true;
             for (Stream s : e.streams.values()) if (s.failing && s.lastFail > since) return true;
@@ -490,6 +508,31 @@ final class Stats {
     long yearBytes(int year) {
         return within(year + "-", TV_BYTES, RADIO_BYTES);
     }
+
+    /** The steps a chart's time scale can go up by, in minutes: round amounts of time. */
+    private static final int[] CHART_STEPS = {1, 2, 5, 10, 15, 20, 30, 60, 120, 180, 240, 300, 360, 600, 720, 1200, 1500,
+            3000, 6000, 12000, 15000, 30000, 60000};
+
+    /**
+     * How far apart a chart's time scale marks are, in ms: a round amount of time, as few marks as the tallest bar
+     * needs, at most {@value #CHART_MARKS}. The app's and the website's Stats charts both use it.
+     *
+     * @param series pairs of times (TV, radio), each bar the two together
+     */
+    static long chartStep(List<long[]> series) {
+        long tallest = 0;
+        for (long[] v : series) tallest = Math.max(tallest, v[0] + v[1]);
+        for (int minutes : CHART_STEPS) {
+            long step = minutes * 60_000L;
+            if (tallest <= step * CHART_MARKS) return step;
+        }
+        long step = CHART_STEPS[CHART_STEPS.length - 1] * 60_000L;
+        while (tallest > step * CHART_MARKS) step *= 10;
+        return step;
+    }
+
+    /** The most marks a chart's time scale has, above 0. */
+    static final int CHART_MARKS = 4;
 
     /** Formats a byte count cleanly using decimal units (KB / MB / GB), matching StreamHealth's Mbps/kbps units. */
     static String formatBytes(long bytes) {
@@ -661,11 +704,16 @@ final class Stats {
         return out.size() > n ? out.subList(0, n) : out;
     }
 
+    /** A chart for the website: its bars, and its time scale's step as in the app's (see {@link #chartStep}). */
+    private static JSONObject chart(List<long[]> series) throws JSONException {
+        return new JSONObject().put("bars", new JSONArray(series)).put("step", chartStep(series));
+    }
+
     /** Companion data is requested only when Stats is opened. Never serialize channel snapshots or keys. */
     synchronized JSONObject summary(int year) throws JSONException { // the website asks on its own thread
         JSONObject result = new JSONObject().put("year", year).put("streak", currentStreak())
                 .put("best", longestStreak(0)).put("average", averagePerActiveDay(30))
-                .put("days", new JSONArray(dailySeries(14))).put("months", new JSONArray(monthlySeries(year)))
+                .put("days", chart(dailySeries(14))).put("months", chart(monthlySeries(year)))
                 .put("active", activeDays(year)).put("yearBest", longestStreak(year));
         String busiest = busiestDay(year);
         if (busiest != null) result.put("busiest", busiest).put("peak", dayTotal(busiest));

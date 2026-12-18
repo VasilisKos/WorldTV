@@ -54,9 +54,11 @@ details>b{display:block;margin-top:8px}.bad{color:var(--bad)}#sessions pre{margi
 .offc{max-width:440px;text-align:center}.offc h2{font-size:22px;margin:18px 0 6px}.offc ol{text-align:left;color:var(--soft);padding-left:22px;margin:18px 0}.offc li{margin:8px 0}
 .offc img{display:block;margin:0 auto 18px;border-radius:15px}.spin{width:44px;height:44px;margin:0 auto;border-radius:50%;border:4px solid var(--card2);border-top-color:var(--acc);animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:0 12px}
-.chart{display:flex;height:130px;margin:14px 0 4px}
-.chart>div{flex:1;min-width:0;display:flex;justify-content:center;align-items:end;padding:4px 2px;border:1px solid transparent;border-radius:8px}
-.chart>div.now{background:var(--field);border-color:var(--acc)}
+.plot{display:flex;gap:8px;margin:14px 0 4px}
+.scale{display:flex;flex-direction:column;justify-content:space-between;height:144px;margin:-7px 0;font-size:12px;line-height:14px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chart{flex:1;min-width:0;display:flex;height:130px;border-bottom:1px solid var(--line);background:linear-gradient(var(--line) 1px,transparent 1px) 0 0/100% 25%}
+.chart>div{flex:1;min-width:0;display:flex;justify-content:center;align-items:end;padding:0 2px;border-radius:8px}
+.chart>div.now{background:var(--field);box-shadow:inset 0 0 0 1px var(--acc)}
 .chart span{width:100%;max-width:22px;min-height:2px;background:var(--card2);border-radius:3px}
 .reading{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:14px;font-variant-numeric:tabular-nums}
 .reading span:first-of-type{color:var(--acc)}.reading span:last-of-type{color:RADIO_COLOR}
@@ -160,11 +162,14 @@ function card(title,rows){
  for(const [label,value] of rows){
   const row=el('div',undefined,'hrow');row.append(el('span',label),el('b',value));box.append(row)}
  return box}
-function chart(title,series,monthly){
+function chart(title,{bars:series,step},monthly){
  // Only to read, as in the app (owner, 2026-12-17): the bars can't be chosen; under them, today's (or this month's) time.
- const box=card(title,[]),bars=el('div',undefined,'chart'),reading=el('div',undefined,'reading');
- bars.setAttribute('role','group');bars.setAttribute('aria-label',title);
- const peak=Math.max(1,...series.map(([a,b])=>a+b));
+ // Beside them, a time scale in the app's steps (owner, 2026-12-17: without one, a bar's height said nothing).
+ const box=card(title,[]),plot=el('div',undefined,'plot'),scale=el('div',undefined,'scale'),bars=el('div',undefined,'chart'),reading=el('div',undefined,'reading');
+ bars.setAttribute('role','group');bars.setAttribute('aria-label',title);scale.setAttribute('aria-hidden','true');
+ const marks=Math.max(1,Math.ceil(Math.max(...series.map(([a,b])=>a+b))/step)),peak=marks*step;
+ for(let i=marks;i>=0;i--){const m=i*step/60000;scale.append(el('span',!m?'0':m%60?duration(i*step):m/60+' h'))}
+ bars.style.backgroundSize='100% '+100/marks+'%';
  const months='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
  const now=monthly?new Date().getMonth():series.length-1;
  series.forEach(([a,b],i)=>{
@@ -175,7 +180,7 @@ function chart(title,series,monthly){
   if(a+b)bar.style.background='linear-gradient(to top,var(--acc) '+100*a/(a+b)+'%,RADIO_COLOR 0)';
   col.append(bar);bars.append(col);
   if(i===now)reading.append(el('b',day),el('span',tv),el('span',radio))});
- box.append(bars,reading);return box}
+ plot.append(scale,bars);box.append(plot,reading);return box}
 function renderStats(box,d){
  const times=rows=>rows.map(([name,ms])=>[name,duration(ms)]);
  const pair=(a,b)=>{const row=el('div',undefined,'pair');row.append(a,b);box.append(row)};

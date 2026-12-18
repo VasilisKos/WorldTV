@@ -78,8 +78,22 @@ final class Customs {
         return c;
     }
 
-    private static final Pattern LOGO = Pattern.compile("tvg-logo=\"([^\"]*)\"");
-    private static final Pattern GROUP = Pattern.compile("group-title=\"([^\"]*)\"");
+    private static final Pattern ATTRIBUTE = Pattern.compile("([a-z-]+)=\"([^\"]*)\"");
+
+    /** An #EXTINF line's quoted attributes (tvg-logo, group-title…); an empty one is left out. */
+    static java.util.Map<String, String> extinfAttributes(String line) {
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        Matcher m = ATTRIBUTE.matcher(line);
+        while (m.find()) if (!m.group(2).isEmpty()) out.put(m.group(1), m.group(2));
+        return out;
+    }
+
+    /** The name on an #EXTINF line: after the comma that follows the last quoted attribute, so it may hold commas. */
+    static String extinfTitle(String line) {
+        int q = line.lastIndexOf('"');
+        int comma = line.indexOf(',', Math.max(q, 0));
+        return comma >= 0 ? line.substring(comma + 1).trim() : null;
+    }
     private static final Pattern PLS_FILE = Pattern.compile("(?i)^File(\\d+)=(.+)$");
     private static final Pattern PLS_TITLE = Pattern.compile("(?i)^Title(\\d+)=(.+)$");
 
@@ -129,15 +143,11 @@ final class Customs {
             String line = raw.trim();
             if (line.isEmpty()) continue;
             if (line.startsWith("#EXTINF")) {
-                // #EXTINF:-1 tvg-logo="…" group-title="…",Channel name — the name follows the comma
-                // after the last quoted attribute.
-                Matcher lm = LOGO.matcher(line);
-                logo = lm.find() && !lm.group(1).isEmpty() ? lm.group(1) : null;
-                Matcher gm = GROUP.matcher(line);
-                group = gm.find() && !gm.group(1).isEmpty() ? groups(gm.group(1)) : null;
-                int q = line.lastIndexOf('"');
-                int comma = line.indexOf(',', Math.max(q, 0));
-                title = comma >= 0 ? line.substring(comma + 1).trim() : null;
+                // #EXTINF:-1 tvg-logo="…" group-title="…",Channel name
+                java.util.Map<String, String> a = extinfAttributes(line);
+                logo = a.get("tvg-logo");
+                group = a.containsKey("group-title") ? groups(a.get("group-title")) : null;
+                title = extinfTitle(line);
                 continue;
             }
             Matcher f = PLS_FILE.matcher(line);

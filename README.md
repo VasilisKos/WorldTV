@@ -60,7 +60,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams.
 ## Features
 
 ### Watching and listening
-- **Live TV:** thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv), from news and sports to movies, music and local stations.
+- **Live TV:** thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv), [Free-TV](https://github.com/Free-TV/IPTV) and [Famelack](https://github.com/famelack/famelack-data), from news and sports to movies, music and local stations.
 - **Radio:** tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info). A Now Playing page shows the song with its album art, the station's logo and a clock.
 - **Live preview:** watch or listen beside the list while you look for something else.
 - **Channel surfing:** go up and down the list in full screen. Broken channels are skipped.
@@ -162,14 +162,14 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 ## Notes
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
-- **Privacy** — no accounts, ads or tracking. Settings, groups, your channels, Recent, stats and diagnostics stay on the TV unless you back up, sync or download them. Channel lists come from iptv-org and radio-browser.info, which also receives radio searches; streams, logos and song artwork from their own servers; program guides from GitHub (i.mjh.nz) and epg.kanya.io; updates from GitHub. Like any website, they can see your internet address. While WorldTV is open, any device on your home network can use the companion website: see this TV's name, model, Android version and address, see stats and Recent, change settings, add channels and download backups. Other TVs with WorldTV at home can see this TV's name, model and number of groups, and get or replace its setup only after you choose Allow on this TV.
+- **Privacy** — no accounts, ads or tracking. Settings, groups, your channels, Recent, stats and diagnostics stay on the TV unless you back up, sync or download them. Channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives radio searches; streams, logos and song artwork from their own servers; program guides from GitHub (i.mjh.nz) and epg.kanya.io; updates from GitHub. Like any website, they can see your internet address. While WorldTV is open, any device on your home network can use the companion website: see this TV's name, model, Android version and address, see stats and Recent, change settings, add channels and download backups. Other TVs with WorldTV at home can see this TV's name, model and number of groups, and get or replace its setup only after you choose Allow on this TV.
 - **Country names** in English follow the data sources (for example Turkiye). Search also accepts other familiar names ("turkey", "czechia", "holland").
 - **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java), [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java) and [`I18nGreek.java`](app/src/main/java/app/worldtv/I18nGreek.java); corrections are welcome.
 - **Lists** are cached and downloaded again once a week by default (**Settings → Sync & data → Refresh lists**). **Refresh lists now**, in the same place, fetches them straight away. So does **Refresh channel list** or **Refresh stations** at the bottom of the menu, for the mode you're in.
 
 ## Credits
 
-- TV channels: [iptv-org/iptv](https://github.com/iptv-org/iptv) and the [iptv-org API](https://github.com/iptv-org/api)
+- TV channels: [iptv-org/iptv](https://github.com/iptv-org/iptv), the [iptv-org API](https://github.com/iptv-org/api), [Free-TV/IPTV](https://github.com/Free-TV/IPTV) and [Famelack](https://github.com/famelack/famelack-data)
 - Radio stations: [radio-browser.info](https://www.radio-browser.info)
 - Program guide: [i.mjh.nz](https://github.com/matthuisman/i.mjh.nz) and epg.kanya.io, found through the iptv-org API
 - Country borders: [Natural Earth](https://www.naturalearthdata.com) country shapes (public domain), simplified for the globe

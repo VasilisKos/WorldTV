@@ -6,6 +6,7 @@ import android.util.JsonToken;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -20,9 +21,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Live TV channels from the iptv-org community database (https://github.com/iptv-org/api),
- * the same source Famelack uses. Files are cached on the device and refreshed as often
- * as Settings says.
+ * Live TV channels from the iptv-org community database (https://github.com/iptv-org/api), with the channels
+ * Free-TV/IPTV's playlist and Famelack's list add to it ({@link ExtraChannels}). Files are cached on the device and
+ * refreshed as often as Settings says.
  */
 final class TvRepository {
     static final String API = "https://iptv-org.github.io/api/";
@@ -65,7 +66,7 @@ final class TvRepository {
 
     private static final class Info {
         String name, country;
-        String[] categories;
+        String[] categories, altNames;
         boolean nsfw, closed;
     }
 
@@ -79,10 +80,11 @@ final class TvRepository {
         return data;
     }
 
-    static final String[] FILES = {"countries.json", "categories.json", "channels.json", "logos.json", "streams.json", "feeds.json"};
+    static final String[] FILES = {"countries.json", "categories.json", "channels.json", "logos.json", "streams.json", "feeds.json",
+            "blocklist.json", ExtraChannels.FREE_TV, ExtraChannels.FAMELACK};
     private static final String CATALOG = "catalog.bin";
     /** Raise when the layout or what is merged into the catalog changes. */
-    private static final int CATALOG_FORMAT = 2;
+    private static final int CATALOG_FORMAT = 3;
 
     /** Everything taken from the downloaded files, before anything that depends on the menu language. */
     static final class Catalog {
@@ -134,7 +136,7 @@ final class TvRepository {
             try {
                 fetch(from, name, dir, false, m -> { });
             } catch (IOException e) {
-                if (!name.equals("feeds.json")) throw e; // the only one the lists can do without
+                if (!optional(name)) throw e;
             }
         }
         if (!signature(dir).equals(before)) update(dir, from, false, m -> { });
@@ -153,20 +155,43 @@ final class TvRepository {
         return b.toString();
     }
 
+    /** A list the catalog can do without: languages, and the lists that only add channels (with their blocklist). */
+    private static boolean optional(String name) {
+        return name.equals("feeds.json") || name.equals("blocklist.json") || name.equals(ExtraChannels.FREE_TV)
+                || name.equals(ExtraChannels.FAMELACK);
+    }
+
+    /** A list the catalog can do without, or null when there is none to read. */
+    private static File optionalFetch(String from, String name, File dir, boolean force, Progress p) {
+        try {
+            File f = fetch(from, name, dir, force, p);
+            return f.exists() ? f : null; // asked for lately and not to be had
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** Beside an optional list: its time says when it was last asked for, had or not. */
+    private static File tried(File f) {
+        return new File(f.getPath() + ".tried");
+    }
+
     private static Catalog update(File dir, String from, boolean force, Progress p) throws IOException {
         File fCountries = fetch(from, "countries.json", dir, force, p);
         File fCategories = fetch(from, "categories.json", dir, force, p);
         File fChannels = fetch(from, "channels.json", dir, force, p);
         File fLogos = fetch(from, "logos.json", dir, force, p);
         File fStreams = fetch(from, "streams.json", dir, force, p);
-        File fFeeds = null;
-        try {
-            fFeeds = fetch(from, "feeds.json", dir, force, p);
-        } catch (IOException ignored) {
-            // Feeds are optional: broadcast language filtering degrades gracefully if offline.
+        // Optional: without feeds, broadcast languages are unknown; without the other lists, their channels are missing.
+        File fFeeds = optionalFetch(from, "feeds.json", dir, force, p);
+        File fBlocklist = optionalFetch(from, "blocklist.json", dir, force, p);
+        File fFreeTv = null, fFamelack = null;
+        if (fBlocklist != null) { // only with what iptv-org took down at hand, to keep it out
+            fFreeTv = optionalFetch(from, ExtraChannels.FREE_TV, dir, force, p);
+            fFamelack = optionalFetch(from, ExtraChannels.FAMELACK, dir, force, p);
         }
         p.update(I18n.t("Sorting channels…"));
-        Catalog c = merge(fCountries, fCategories, fChannels, fLogos, fStreams, fFeeds);
+        Catalog c = merge(fCountries, fCategories, fChannels, fLogos, fStreams, fFeeds, fBlocklist, fFreeTv, fFamelack);
         try {
             write(c, new File(dir, CATALOG), signature(dir));
         } catch (IOException e) {
@@ -175,8 +200,8 @@ final class TvRepository {
         return c;
     }
 
-    private static Catalog merge(File fCountries, File fCategories, File fChannels, File fLogos, File fStreams, File fFeeds)
-            throws IOException {
+    private static Catalog merge(File fCountries, File fCategories, File fChannels, File fLogos, File fStreams, File fFeeds,
+                                 File fBlocklist, File fFreeTv, File fFamelack) throws IOException {
         final Catalog out = new Catalog();
         final Map<String, String[]> countries = out.countries;
         forEachObject(fCountries, r -> {
@@ -206,8 +231,8 @@ final class TvRepository {
         });
 
         final Map<String, Info> infos = new HashMap<>(60000);
-        // Three large files that don't depend on each other: read side by side.
-        java.util.concurrent.ExecutorService readers = java.util.concurrent.Executors.newFixedThreadPool(3);
+        // Large files that don't depend on each other: read side by side.
+        java.util.concurrent.ExecutorService readers = java.util.concurrent.Executors.newFixedThreadPool(4);
         List<java.util.concurrent.Future<?>> reading = new ArrayList<>();
         reading.add(readers.submit(parse(fChannels, r -> {
             String id = null;
@@ -218,6 +243,7 @@ final class TvRepository {
                     case "name": info.name = str(r); break;
                     case "country": info.country = str(r); break;
                     case "categories": info.categories = strArray(r); break;
+                    case "alt_names": info.altNames = strArray(r); break;
                     case "is_nsfw": info.nsfw = bool(r); break;
                     case "closed": info.closed = str(r) != null; break;
                     default: r.skipValue();
@@ -274,6 +300,44 @@ final class TvRepository {
                 }
             })));
         }
+        // The lists that only add channels are read alongside; what they add is worked out once iptv-org's is known.
+        final List<ExtraChannels.Entry> freeTv = new ArrayList<>(), famelack = new ArrayList<>();
+        final Set<String> blocked = new java.util.HashSet<>();
+        final java.util.concurrent.atomic.AtomicBoolean blocklistRead = new java.util.concurrent.atomic.AtomicBoolean();
+        if (fBlocklist != null) reading.add(readers.submit(() -> {
+            try {
+                forEachObject(fBlocklist, r -> {
+                    while (r.hasNext()) {
+                        if (r.nextName().equals("channel")) {
+                            String id = str(r);
+                            if (id != null) blocked.add(id);
+                        } else r.skipValue();
+                    }
+                });
+                blocklistRead.set(true);
+            } catch (IOException e) {
+                Diagnostics.log("iptv-org's blocklist couldn't be read: " + e); // so nothing is added this time
+            }
+            return null;
+        }));
+        if (fFreeTv != null) reading.add(readers.submit(() -> {
+            try (java.io.Reader in = new InputStreamReader(new BufferedInputStream(new FileInputStream(fFreeTv), 65536),
+                    StandardCharsets.UTF_8)) {
+                freeTv.addAll(ExtraChannels.freeTv(in));
+            } catch (IOException | RuntimeException e) {
+                Diagnostics.log("Free-TV's list couldn't be read: " + e);
+            }
+            return null;
+        }));
+        if (fFamelack != null) reading.add(readers.submit(() -> {
+            try {
+                forEachObject(fFamelack, r -> famelack.add(famelackEntry(r)));
+            } catch (IOException e) {
+                famelack.clear();
+                Diagnostics.log("Famelack's list couldn't be read: " + e);
+            }
+            return null;
+        }));
         readers.shutdown();
         try {
             for (java.util.concurrent.Future<?> f : reading) f.get();
@@ -284,6 +348,18 @@ final class TvRepository {
             throw new java.io.InterruptedIOException();
         }
 
+        // A channel iptv-org knows, as its own lists describe it, or null for one it doesn't know or WorldTV leaves out.
+        java.util.function.Function<String, Channel> known = ch -> {
+            Info info = infos.get(ch);
+            if (info == null || info.nsfw || info.closed) return null;
+            Channel c = new Channel(false, ch, info.name != null ? info.name : ch);
+            c.country = info.country != null ? info.country : UNSORTED;
+            c.categories = info.categories != null ? info.categories : new String[0];
+            c.logo = logos.get(ch);
+            Set<String> ls = channelLangs.get(ch);
+            if (ls != null && !ls.isEmpty()) c.languages = ls.toArray(new String[0]);
+            return c;
+        };
         final Map<String, Channel> channels = new LinkedHashMap<>();
         forEachObject(fStreams, r -> {
             String ch = null, feed = null, title = null, url = null, ref = null, ua = null, quality = null;
@@ -306,19 +382,10 @@ final class TvRepository {
             if (labels != null) for (String l : labels) if (l != null && l.toLowerCase(Locale.ROOT).contains("geo")) geo = true;
             Channel c;
             if (ch != null) {
-                Info info = infos.get(ch);
-                if (info == null || info.nsfw || info.closed) return;
                 c = channels.get(ch);
                 if (c == null) {
-                    c = new Channel(false, ch, info.name != null ? info.name : ch);
-                    String code = info.country != null ? info.country : UNSORTED;
-                    c.country = code;
-                    String[] cn = countries.get(code);
-                    c.countryName = cn != null ? cn[0] : code;
-                    c.categories = info.categories != null ? info.categories : new String[0];
-                    c.logo = logos.get(ch);
-                    Set<String> ls = channelLangs.get(ch);
-                    if (ls != null && !ls.isEmpty()) c.languages = ls.toArray(new String[0]);
+                    c = known.apply(ch);
+                    if (c == null) return;
                     channels.put(ch, c);
                 }
             } else {
@@ -335,18 +402,86 @@ final class TvRepository {
             // The title names the edition ("BBC One East"); without one the feed's name has to do.
             String label = title != null && !title.equalsIgnoreCase(c.name) ? title
                     : feed != null && !PLAIN_FEED.matcher(feed).matches() ? feed : null; // "SD" says nothing, and is often wrong
-            Channel.Source s = new Channel.Source(url, ref, ua, quality, label, geo, feed);
-            if (geo) c.sources.add(s);
-            else { // non-geo-blocked sources first
-                int i = 0;
-                while (i < c.sources.size() && !c.sources.get(i).geoBlocked) i++;
-                c.sources.add(i, s);
-            }
+            ExtraChannels.addSource(c, new Channel.Source(url, ref, ua, quality, label, geo, feed));
         });
 
-        out.all = new ArrayList<>(channels.values());
+        // Free-TV's channels first, then Famelack's: each list only adds what the catalog doesn't have yet.
+        ExtraChannels extra = new ExtraChannels(channels, known, countries);
+        for (Map.Entry<String, Info> e : infos.entrySet()) {
+            Info i = e.getValue();
+            if (i.nsfw || blocked.contains(e.getKey())) {
+                String code = i.country != null ? i.country : UNSORTED;
+                extra.refuse(e.getKey(), code, i.name);
+                if (i.altNames != null) extra.refuse(e.getKey(), code, i.altNames);
+            } else if (i.closed) extra.refuse(e.getKey(), null);
+        }
+        List<Channel> added = new ArrayList<>();
+        if (!blocklistRead.get()) { // what iptv-org took down can't be told apart
+            freeTv.clear();
+            famelack.clear();
+        }
+        for (ExtraChannels.Entry e : freeTv) {
+            Channel c = extra.add(e, "freetv:");
+            if (c != null) added.add(c);
+        }
+        for (ExtraChannels.Entry e : famelack) {
+            Channel c = extra.add(e, "famelack:");
+            if (c != null) added.add(c);
+        }
+        for (Channel c : channels.values()) c.countryName = countryName(countries, c.country);
+        for (Channel c : added) c.countryName = countryName(countries, c.country);
+
+        out.all = new ArrayList<>(channels.size() + added.size());
+        out.all.addAll(channels.values());
+        out.all.addAll(added);
         Collections.sort(out.all, (a, b) -> a.name.compareToIgnoreCase(b.name));
         return out;
+    }
+
+    private static String countryName(Map<String, String[]> countries, String code) {
+        if (code.equals(UNSORTED)) return "";
+        String[] cn = countries.get(code);
+        return cn != null ? cn[0] : code;
+    }
+
+    /** One of Famelack's channels: its name, country, languages and direct streams (its YouTube pages are left out). */
+    private static ExtraChannels.Entry famelackEntry(JsonReader r) throws IOException {
+        ExtraChannels.Entry e = new ExtraChannels.Entry();
+        while (r.hasNext()) {
+            switch (r.nextName()) {
+                case "nanoid": e.ownId = str(r); break;
+                case "name": e.name = str(r); break;
+                case "country": e.country = str(r); break;
+                case "isGeoBlocked": e.geo = bool(r); break;
+                case "languages": {
+                    String[] codes = strArray(r);
+                    List<String> iso2 = new ArrayList<>();
+                    if (codes != null) for (String code : codes) {
+                        String l = toIso2Language(code);
+                        if (l != null && !iso2.contains(l)) iso2.add(l);
+                    }
+                    e.languages = iso2.toArray(new String[0]);
+                    break;
+                }
+                case "sources": {
+                    if (r.peek() != JsonToken.BEGIN_OBJECT) {
+                        r.skipValue();
+                        break;
+                    }
+                    r.beginObject();
+                    while (r.hasNext()) {
+                        if (r.nextName().equals("streams")) {
+                            String[] urls = strArray(r);
+                            if (urls != null) java.util.Collections.addAll(e.urls, urls);
+                        } else r.skipValue();
+                    }
+                    r.endObject();
+                    break;
+                }
+                default: r.skipValue();
+            }
+        }
+        return e;
     }
 
     /** The lists by country and category, named in the menu language. */
@@ -446,7 +581,10 @@ final class TvRepository {
 
     /** Downloaded, or found unchanged on the server, within the Refresh lists interval. */
     static boolean fresh(File f) {
-        return System.currentTimeMillis() - Http.checkedAt(f) < maxAgeMs;
+        long at = Http.checkedAt(f);
+        // An optional list that couldn't be had is asked for again with the rest, not at every start.
+        if (optional(f.getName())) at = Math.max(at, tried(f).lastModified());
+        return System.currentTimeMillis() - at < maxAgeMs;
     }
 
     /** @param force downloaded in full in any case (Refresh channel list), which also repairs a damaged copy */
@@ -454,13 +592,20 @@ final class TvRepository {
         File f = new File(dir, name);
         if (!force && fresh(f)) return f;
         p.update(I18n.f("Downloading the channel list (%s)…", name));
+        boolean extra = name.equals(ExtraChannels.FREE_TV) || name.equals(ExtraChannels.FAMELACK);
         try {
-            Http.download(from + name, f, !force);
+            Http.download(extra ? ExtraChannels.url(from, name) : from + name, f, !force);
         } catch (IOException e) {
+            if (optional(name)) Util.succeeds(() -> touch(tried(f)));
             if (f.exists()) return f; // fall back to the stale copy
             throw e;
         }
         return f;
+    }
+
+    private static void touch(File f) throws IOException {
+        if (!f.exists()) new FileOutputStream(f).close();
+        if (!f.setLastModified(System.currentTimeMillis())) throw new IOException("Can't note the time on " + f);
     }
 
     private static java.util.concurrent.Callable<Void> parse(File f, ObjectHandler h) {
@@ -470,7 +615,11 @@ final class TvRepository {
         };
     }
 
-    /** A list that can't be read (cut short, damaged) is downloaded in full the next time; see {@link Http#forget}. */
+    /**
+     * A list that can't be read (cut short, damaged) is downloaded in full the next time; see {@link Http#forget}.
+     * An optional one is kept as it came, to be asked for again with the rest: what only adds to the catalog
+     * isn't downloaded and merged again at every start because its makers changed how it's written.
+     */
     private static void forEachObject(File f, ObjectHandler h) throws IOException {
         try (JsonReader r = new JsonReader(new InputStreamReader(
                 new BufferedInputStream(new FileInputStream(f), 65536), StandardCharsets.UTF_8))) {
@@ -482,7 +631,7 @@ final class TvRepository {
             }
             r.endArray();
         } catch (IOException | RuntimeException e) {
-            Http.forget(f);
+            if (!optional(f.getName())) Http.forget(f);
             throw e instanceof IOException ? (IOException) e : new IOException("Unreadable " + f.getName(), e);
         }
     }

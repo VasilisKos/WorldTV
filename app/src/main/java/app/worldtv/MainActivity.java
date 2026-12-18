@@ -290,6 +290,7 @@ public class MainActivity extends Activity {
         recents = new Recents(prefs);
         customs = new Customs(prefs);
         stats = new Stats(prefs);
+        applySkipFailed();
         syncHiddenStreams();
         backupRestore = new BackupRestore(prefs, stats);
         prefs.registerOnSharedPreferenceChangeListener(prefsWatch);
@@ -1113,6 +1114,22 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Settings, Skip failed streams for: days, or 0 for until they are restored. */
+    static final String[] SKIP_FAILED_DAYS = {"7", "30", "90", "0"};
+
+    /** @return whether what is skipped changed */
+    private boolean applySkipFailed() {
+        return stats.skipFailedFor(settingInt("skipFailedDays", Stats.DEFAULT_SKIP_DAYS));
+    }
+
+    /** What failed is skipped, hidden or shown otherwise now: the lists, counts and Guide show it so. */
+    private void showFailedAnew() {
+        radioCounts.clear(); // counted without the ones that failed
+        reopenCurrentGroup();
+        updateNowPlaying(); // counts the streams
+        if (guideShowing()) fillGuide();
+    }
+
     /** Settings, Refresh lists: hours between downloads of the TV and radio lists (default weekly). */
     private void applyRefreshInterval() {
         long ms = settingInt("refreshHours", 168) * 60L * 60 * 1000;
@@ -1298,21 +1315,21 @@ public class MainActivity extends Activity {
                     if (guideShowing()) fillGuide();
                 });
 
-        choice("hideFailed", "Hide streams that failed", "Channels and stations that didn't play the last time; they're tried again after a week",
+        choice("hideFailed", "Hide streams that failed", "Channels and stations that didn't play the last time",
                 ON_OFF, new String[]{"On", "Off"}, "off", () -> {
                     syncHiddenStreams();
-                    reopenCurrentGroup();
-                    updateNowPlaying(); // counts the streams
-                    if (guideShowing()) fillGuide();
+                    showFailedAnew();
                 });
-        clearAction("Clear failed streams", () -> I18n.t(stats.hasFailing() ? "Brings back channels and stations that were hidden because they failed"
+        choice("skipFailedDays", "Skip failed streams for", "How long a channel or station that didn't play is passed over before it's tried again",
+                SKIP_FAILED_DAYS, new String[]{I18n.f("%d days", 7), I18n.f("%d days", 30), I18n.f("%d days", 90), "Forever"},
+                String.valueOf(Stats.DEFAULT_SKIP_DAYS), () -> {
+                    if (applySkipFailed()) showFailedAnew(); // the same choice again changes nothing
+                });
+        clearAction("Restore failed streams", "Restore", () -> I18n.t(stats.hasFailing() ? "Brings back channels and stations that were skipped or hidden because they failed"
                 : "No failed streams"), stats::hasFailing, () -> {
                     stats.forgetFailing();
-                    radioCounts.clear(); // counted without the ones that failed
-                    toast(I18n.t("Failed streams cleared"));
-                    reopenCurrentGroup();
-                    updateNowPlaying();
-                    if (guideShowing()) fillGuide(); // cleared from the website
+                    toast(I18n.t("Failed streams restored"));
+                    showFailedAnew(); // also when restored from the website
                 });
 
         header("Playback");
@@ -1411,11 +1428,11 @@ public class MainActivity extends Activity {
         action("Companion website", () -> I18n.t("Change settings, add channels, back up and more with a phone or computer"),
                 () -> "›", this::showBackup, () -> { }).appOnly();
 
-        notes("TV channels: iptv-org  ·  Radio: radio-browser.info", "WorldTV hosts no video or audio; it only plays publicly listed streams.");
+        notes("TV channels: iptv-org, Free-TV and Famelack  ·  Radio: radio-browser.info", "WorldTV hosts no video or audio; it only plays publicly listed streams.");
         subheader("Privacy");
         notes("No accounts, ads or tracking", "WorldTV collects no data about you.",
                 "Kept on this TV", "Your settings, groups, own channels, Recent, stats and diagnostics stay here unless you back up, sync or download them.",
-                "Over the internet", "Channel lists come from iptv-org and radio-browser.info, which also receives your radio searches. Streams, logos and song artwork come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.",
+                "Over the internet", "Channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives your radio searches. Streams, logos and song artwork come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.",
                 "Program guide", "WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info.",
                 "On your home network", "While WorldTV is open, any device at home can use the companion website: see this TV's name, model, Android version and home network address, see stats and Recent, change settings, add channels and download backups.",
                 "Other TVs", "Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you choose Allow on this TV.");
@@ -2377,8 +2394,13 @@ public class MainActivity extends Activity {
 
     /** A row that clears something after a second press. */
     private void clearAction(String title, java.util.function.Supplier<String> desc, java.util.function.Supplier<Boolean> available, Runnable clear) {
+        clearAction(title, "Clear", desc, available, clear);
+    }
+
+    /** @param verb what pressing it does, shown at the row's end ("Clear", "Restore") */
+    private void clearAction(String title, String verb, java.util.function.Supplier<String> desc, java.util.function.Supplier<Boolean> available, Runnable clear) {
         final int[] presses = {0};
-        action(title, desc, () -> presses[0] == 1 ? I18n.t("Press OK again") : available.get() ? I18n.t("Clear") : "", () -> {
+        action(title, desc, () -> presses[0] == 1 ? I18n.t("Press OK again") : available.get() ? I18n.t(verb) : "", () -> {
             if (!available.get() || ++presses[0] < 2) return;
             presses[0] = 0;
             clear.run();
@@ -3332,11 +3354,19 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    /** A stacked bar chart (TV below, radio on top) with a label under each bar. */
-    private static final class BarChart extends View {
+    /**
+     * A stacked bar chart (TV below, radio on top) with a label under each bar, and a time scale beside the bars
+     * (owner, 2026-12-17: without one, a bar's height said nothing). The scale is worked out once, not at each draw.
+     */
+    static final class BarChart extends View {
         private final List<long[]> data;
         private final String[] labels;
         private final int highlight;
+        /** The time at the top of the scale, and its marks' labels from 0 up. */
+        private final long top;
+        private final String[] marks;
+        /** How wide the widest mark's label is. */
+        private final float scaleW;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.RectF r = new android.graphics.RectF();
 
@@ -3345,25 +3375,46 @@ public class MainActivity extends Activity {
             this.data = data;
             this.labels = labels;
             this.highlight = highlight;
+            long step = Stats.chartStep(data), tallest = 0;
+            for (long[] v : data) tallest = Math.max(tallest, v[0] + v[1]);
+            int n = (int) Math.max(1, (tallest + step - 1) / step);
+            top = n * step;
+            marks = new String[n + 1];
+            for (int i = 0; i <= n; i++) marks[i] = scaleLabel(i * step);
+            paint.setTextSize(11 * ctx.getResources().getDisplayMetrics().density);
+            float widest = 0;
+            for (String m : marks) widest = Math.max(widest, paint.measureText(m));
+            scaleW = widest;
+        }
+
+        /** "0", "30 min", "2 h": a mark is always a round amount of time. */
+        static String scaleLabel(long ms) {
+            long min = ms / 60_000;
+            if (min == 0) return "0";
+            return min % 60 == 0 ? I18n.f("%d h", min / 60) : duration(ms);
         }
 
         @Override
         protected void onDraw(Canvas c) {
             float d = getResources().getDisplayMetrics().density;
             float w = getWidth(), h = getHeight();
-            float labelH = 22 * d, top = 6 * d, base = h - labelH;
-            long max = 1;
-            for (long[] v : data) max = Math.max(max, v[0] + v[1]);
+            float labelH = 22 * d, top = 10 * d, base = h - labelH;
+            float left = scaleW + 10 * d;
+            paint.setTextAlign(Paint.Align.RIGHT);
+            for (int i = 0; i < marks.length; i++) {
+                float y = base - (base - top) * i / (marks.length - 1);
+                paint.setColor(i == 0 ? 0x22FFFFFF : 0x14FFFFFF);
+                c.drawRect(left, y, w, y + Math.max(1, d), paint);
+                paint.setColor(MUTED);
+                c.drawText(marks[i], scaleW, y + 4 * d, paint);
+            }
             int n = data.size();
-            float slot = w / n, bw = Math.min(slot * 0.62f, 26 * d), rad = 3 * d;
-            paint.setColor(0x22FFFFFF);
-            c.drawRect(0, base, w, base + Math.max(1, d), paint);
+            float slot = (w - left) / n, bw = Math.min(slot * 0.62f, 26 * d), rad = 3 * d;
             paint.setTextAlign(Paint.Align.CENTER);
-            paint.setTextSize(11 * d);
             for (int i = 0; i < n; i++) {
-                float cx = slot * i + slot / 2, x0 = cx - bw / 2, x1 = cx + bw / 2;
+                float cx = left + slot * i + slot / 2, x0 = cx - bw / 2, x1 = cx + bw / 2;
                 long tv = data.get(i)[0], radio = data.get(i)[1];
-                float hTv = (base - top) * tv / max, hRadio = (base - top) * radio / max;
+                float hTv = (base - top) * tv / this.top, hRadio = (base - top) * radio / this.top;
                 if (tv + radio > 0 && hTv + hRadio < 2 * d) hTv = 2 * d; // a sliver still shows
                 if (hTv > 0) {
                     paint.setColor(ACCENT);
